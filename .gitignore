@@ -1,0 +1,18 @@
+# Echte Konfiguration, Daten und Sicherungen liegen außerhalb des Repos.
+# Diese Zeilen fangen nur Versehen ab.
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+consume/
+export/
+media/
+data/
+backup/
+sperrliste*.txt
+CLAUDE.local.md
+.claude/
+__pycache__/
+.DS_Store
