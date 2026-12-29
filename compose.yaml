@@ -1,5 +1,5 @@
 # Paperless-ngx mit PostgreSQL und Valkey, nach der offiziellen Vorlage.
-# Vorbereiten: scripts/einrichten.sh <Datenordner>, dann
+# Im Betrieb startet sie der Dienst aus scripts/dienst.sh, zum Ausprobieren:
 #   docker compose --env-file <Datenordner>/konfiguration/archiv.conf up -d --wait
 name: steuerarchiv
 

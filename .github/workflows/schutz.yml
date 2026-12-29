@@ -33,14 +33,24 @@ jobs:
     # Je Änderung nur einmal, nicht für den Zweig und den Pull Request doppelt.
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        probe: [archiv, anhalten, laufwerk]
+        probe: [archiv, anhalten, laufwerk, dienst anlegen, dienst ausfall, dienst docker]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Schlüsseldienst und Entsperren installieren
+        if: startsWith(matrix.probe, 'dienst')
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y --no-install-recommends clevis clevis-luks tang
       - name: Wegwerf-Archiv mit erfundenen Belegen erproben
-        run: tests/test_${{ matrix.probe }}.sh
+        # Das zweite Wort nennt den Teil des Probelaufs.
+        run: |
+          read -r name teil <<< "${{ matrix.probe }}"
+          "tests/test_$name.sh" ${teil:+"$teil"}
+        env:
+          ARCHIV_WEGWERFRECHNER: ja

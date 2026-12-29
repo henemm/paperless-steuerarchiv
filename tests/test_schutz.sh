@@ -17,7 +17,7 @@ GEHEIM="ghp""_$(printf 'aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6')"
 mkdir "$T/repo"; cd "$T/repo" || exit 1
 git init -q -b main; git init -q --bare "$T/fern.git"; git remote add origin "$T/fern.git"
 git config user.name test; git config user.email test@example.invalid
-cp -r "$QUELLE/.githooks" "$QUELLE/scripts" .; git config core.hooksPath .githooks
+cp -R "$QUELLE/.githooks" "$QUELLE/scripts" .; git config core.hooksPath .githooks
 git config schutz.sperrliste "$T/liste.txt"
 
 echo a > a.txt; git add .

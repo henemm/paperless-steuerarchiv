@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Schließt das Laufwerk auf und startet das Archiv, bei jedem Neustart und nur in dieser Reihenfolge.
+# Aufruf mit sudo: dienst.sh einrichten   Startdienst einrichten oder nach einer neuen Version auffrischen
+#   start und stop ruft nur systemd auf; von Hand: systemctl start|stop steuerarchiv
+set -euo pipefail
+
+ZIEL=/usr/local/lib/steuerarchiv
+KONF=/etc/steuerarchiv/laufwerk.conf
+# Eigenes Programm des Betreibers, bekommt die Störung als Satz. Fehlt es, steht sie nur im Systemprotokoll.
+MELDEN=/etc/steuerarchiv/melden
+STOERUNG=/run/steuerarchiv-stoerung
+OFFEN=/dev/mapper/archiv
+
+fehler() { echo "ARCHIV: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || fehler "Bitte mit sudo aufrufen"
+[ -r "$KONF" ] || fehler "$KONF fehlt, zuerst scripts/laufwerk-anlegen.sh"
+# shellcheck source=/dev/null
+. "$KONF"
+# Hat Vorrang vor dem Wert in archiv.conf: Die Daten landen immer auf diesem Laufwerk.
+export ARCHIV_DATEN
+
+# systemd versucht es jede Minute neu. Dauert die Störung an, geht genau eine Meldung hinaus.
+scheitert() {
+    local seit
+    read -r seit < "$STOERUNG"
+    if [ -x "$MELDEN" ] && [ ! -e "$STOERUNG.gemeldet" ] && (( EPOCHSECONDS - seit >= ${ARCHIV_MELDEFRIST:-900} )); then
+        if timeout 60 "$MELDEN" "Das Dokumentenarchiv startet nicht: $*"; then touch "$STOERUNG.gemeldet"; fi
+    fi
+    fehler "$*"
+}
+
+haenge_ein() {
+    [ -z "$(ls -A "$ARCHIV_DATEN")" ] || scheitert "Unter $ARCHIV_DATEN liegen Dateien, obwohl das Laufwerk fehlt"
+    chattr +i "$ARCHIV_DATEN" || scheitert "$ARCHIV_DATEN lässt sich nicht gegen Schreiben sperren"
+    # Schon offen ist es, wenn jemand das Notfall-Passwort eingegeben hat.
+    if [ ! -e "$OFFEN" ]; then
+        timeout 60 clevis luks unlock -d "$ARCHIV_LAUFWERK" -n archiv ||
+            scheitert "Das Laufwerk lässt sich nicht aufschließen. Ist der zweite Rechner erreichbar?"
+    fi
+    # 1 heißt: kleine Fehler behoben.
+    e2fsck -p "$OFFEN" || [ $? = 1 ] || scheitert "Das Dateisystem ist beschädigt oder wird gerade benutzt"
+    mount -o nodev,nosuid "$OFFEN" "$ARCHIV_DATEN" || scheitert "Das Laufwerk lässt sich nicht einhängen"
+}
+
+unser_laufwerk() { [ "$(findmnt -n -v -o SOURCE --mountpoint "$ARCHIV_DATEN")" = "$OFFEN" ]; }
+
+start() {
+    local compose=(docker compose -f "$ZIEL/compose.yaml" --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf") ende
+    [ -s "$STOERUNG" ] || echo "$EPOCHSECONDS" > "$STOERUNG"
+    mountpoint -q "$ARCHIV_DATEN" || haenge_ein
+    unser_laufwerk || scheitert "Unter $ARCHIV_DATEN ist ein anderes Laufwerk eingehängt"
+    [ -z "$(find "$ARCHIV_DATEN" -maxdepth 1 -type l)" ] || scheitert "In $ARCHIV_DATEN führt ein Verweis womöglich vom Laufwerk herunter"
+    timeout 20m "${compose[@]}" up -d --quiet-pull || scheitert "Docker kann Paperless nicht starten"
+    # Docker hält Paperless nach gut zwei Minuten für krank. Eine Umstellung der Datenbank nach einem
+    # Update dauert womöglich länger und soll nicht abgebrochen werden.
+    ende=$((SECONDS + 900))
+    until "${compose[@]}" up -d --wait --wait-timeout 300; do
+        [ $SECONDS -lt $ende ] || scheitert "Paperless wird nicht gesund"
+        sleep 10
+    done
+    rm -f "$STOERUNG" "$STOERUNG.gemeldet"
+}
+
+# Läuft nach jedem Anhalten und nach jedem gescheiterten Start.
+stop() {
+    # Ist Docker abgestürzt, wartet sein Neustart auf dieses Skript und dieses vergeblich auf Docker:
+    # Alle Container des Servers stünden still. Der nächste Start kommt mit dem offenen Laufwerk zurecht.
+    systemctl is-active --quiet docker.service || { echo "Docker läuft nicht, das Laufwerk bleibt offen"; return 0; }
+    docker compose -p steuerarchiv stop || fehler "Paperless lässt sich nicht anhalten, das Laufwerk bleibt offen"
+    if unser_laufwerk; then umount "$ARCHIV_DATEN" || fehler "$ARCHIV_DATEN wird noch benutzt und bleibt offen"; fi
+    if [ -e "$OFFEN" ]; then cryptsetup close archiv; fi
+}
+
+# Der Dienst arbeitet mit Kopien: Änderungen im Projektordner wirken erst nach erneutem Einrichten.
+einrichten() {
+    cd "$(dirname "$0")/.."
+    [ -s "$ARCHIV_DATEN/konfiguration/archiv.conf" ] || fehler "Zuerst ohne sudo: scripts/einrichten.sh $ARCHIV_DATEN"
+    install -D -m 755 scripts/dienst.sh "$ZIEL/dienst.sh"
+    install -m 644 compose.yaml "$ZIEL/compose.yaml"
+    install -m 644 systemd/steuerarchiv.service /etc/systemd/system/steuerarchiv.service
+    systemctl daemon-reload
+    systemctl enable --quiet steuerarchiv.service
+    echo "Archiv startet, beim ersten Mal dauert das einige Minuten."
+    systemctl reload-or-restart steuerarchiv.service || fehler "Start gescheitert, Grund: journalctl -u steuerarchiv"
+    echo "Archiv läuft und startet künftig von selbst."
+}
+
+case "${1:-}" in
+    einrichten|start|stop) "$1" ;;
+    *) fehler "Aufruf: dienst.sh einrichten" ;;
+esac

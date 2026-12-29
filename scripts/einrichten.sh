@@ -60,4 +60,5 @@ done
     -e "s|^ARCHIV_UID=.*|ARCHIV_UID=$(id -u)|" -e "s|^ARCHIV_GID=.*|ARCHIV_GID=$(id -g)|" "$WURZEL/archiv.conf.example" > "$KONF"
 
 echo "Bereit. Konfiguration prüfen: $KONF"
-echo "Danach: docker compose --env-file $KONF up -d --wait"
+if [ "$pruefen" = ja ]; then echo "Danach: sudo scripts/dienst.sh einrichten"
+else echo "Danach: docker compose --env-file $KONF up -d --wait"; fi

@@ -1,0 +1,29 @@
+# Eingerichtet von scripts/dienst.sh. Bewusst ohne Eintrag in fstab und crypttab:
+# Fehlt das Laufwerk oder der zweite Rechner, startet der Server trotzdem ungestört.
+[Unit]
+Description=Dokumentenarchiv: Laufwerk aufschließen, dann Paperless starten
+Wants=network-online.target
+# Hält Docker an oder startet es neu, geschieht dasselbe vorher geordnet mit dem Archiv.
+Requires=docker.service
+After=docker.service network-online.target tailscaled.service
+# Ohne Obergrenze weiter versuchen.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=HOME=/root
+ExecStart=/usr/local/lib/steuerarchiv/dienst.sh start
+ExecReload=/usr/local/lib/steuerarchiv/dienst.sh start
+# Nicht ExecStop: Das liefe nach einem gescheiterten oder abgebrochenen Start nicht, und das Laufwerk bliebe offen.
+ExecStopPost=/usr/local/lib/steuerarchiv/dienst.sh stop
+Restart=on-failure
+RestartSec=60
+# Muss über den Fristen in dienst.sh liegen (20 Minuten Herunterladen, 20 Minuten bis Paperless antwortet).
+TimeoutStartSec=45min
+# Muss über der Frist in compose.yaml liegen (5 Minuten), sonst geht ein gerade gelesener Beleg verloren.
+TimeoutStopSec=8min
+
+[Install]
+# Nicht multi-user.target: Der Serverstart soll nie auf das Archiv warten.
+WantedBy=docker.service
