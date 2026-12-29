@@ -1,0 +1,132 @@
+# paperless-steuerarchiv
+
+[Deutsch](README.md) · English
+
+A private archive for household and tax documents built on [Paperless-ngx](https://docs.paperless-ngx.com/), reachable only through [Tailscale](https://tailscale.com/), with encrypted backups and a yearly list per tax year.
+
+**Status:** under construction, not ready to install yet.
+
+The scripts print their messages in German. Text recognition is set to German and English. If this guide and the German one differ, the German one applies.
+
+## Setup
+
+Requirements: a Linux server with systemd, nftables, Docker 28 or later and a current Docker Compose, signed in to your Tailscale network, about 5 GB of space for the programs and up to 2.7 GB of memory. You also need an empty drive for the data (such as an extra volume from your provider) and a second computer in your own network that helps with unlocking.
+
+Run all commands in the project folder: `git clone https://github.com/henemm/paperless-steuerarchiv.git && cd paperless-steuerarchiv`
+
+1. **Second computer:** Install the key service [Tang](https://github.com/latchset/tang) (Debian, Ubuntu: `apt install tang`, then `systemctl enable --now tangd.socket`), make it reachable for the server only, and back up its keys (`/var/db/tang` or `/var/lib/tang`). If they are deleted, only the emergency passphrase will help. `tang-show-keys <port>` shows the fingerprint there.
+2. **Encrypt the drive:** On the server, run `sudo apt install clevis clevis-luks`, look up the name of the empty drive with `lsblk`, then
+   `sudo scripts/laufwerk-anlegen.sh /dev/<drive> http://<second computer>:<port> <fingerprint>`
+   You choose an emergency passphrase in this step. Keep it in your password manager.
+3. **Prepare the data folder,** without sudo: `scripts/einrichten.sh /srv/archiv`
+4. Edit `/srv/archiv/konfiguration/archiv.conf`: `ARCHIV_PORT` is a free port, `ARCHIV_URL` the future address `https://<server>.<your-network>.ts.net:<port>`. `tailscale status --json | jq -r .Self.DNSName` shows the name (leave out the trailing dot). Template: [archiv.conf.example](archiv.conf.example).
+5. **Start:** `sudo scripts/dienst.sh einrichten`. Run it again after every new version.
+6. **Create the admin account** before other devices can connect: `sudo docker exec -it steuerarchiv-webserver-1 createsuperuser`. As long as there is no account, anyone who reaches the address can create it.
+7. **Share it** as described in the next section. Until then the archive is reachable only on the server itself.
+
+To stop and start it by hand: `sudo systemctl stop steuerarchiv` and `sudo systemctl start steuerarchiv`. Stopping also locks the drive, unless it is still in use, for example by a terminal in that folder. Check with `systemctl status steuerarchiv`.
+
+### Share it with your own devices
+
+The archive is reachable only inside your own Tailscale network, never from the internet.
+
+1. In the Tailscale admin console, under “DNS”, turn on MagicDNS and “HTTPS Certificates”. The server's name will then appear in public certificate logs. That does not make it reachable.
+2. Under “Access controls”, define who may open the archive. This example allows only the owner of the network:
+
+   ```json
+   "hosts":  { "archiv": "<Tailscale address of the server>" },
+   "grants": [ { "src": ["autogroup:owner"], "dst": ["archiv"], "ip": ["tcp:<port>"] } ],
+   "tests":  [ { "src": "<your login>",   "accept": ["archiv:<port>"] },
+               { "src": "<someone else>", "deny":   ["archiv:<port>"] } ]
+   ```
+
+   Rules add up: as long as another rule allows everything (`"src": ["*"], "dst": ["*"]`, the default in new networks), this one restricts nothing. The second test reveals that. For `<someone else>`, use another account or, if you are on your own, a tag such as `tag:server`. All of the owner's devices without a tag count as the owner too, so servers that should not open the archive need one. Before you remove the general rule, create rules for everything else you use, including your own access to the server.
+3. On the server, run `sudo tailscale serve --bg --https=<port> http://127.0.0.1:<port>` with the port from `archiv.conf`. This survives restarts. Never use `tailscale funnel`: it opens the archive to the whole internet. `tailscale serve status` must show “tailnet only”.
+4. Open the address from `ARCHIV_URL` in your browser and sign in.
+5. **Check from outside:** From another network, for example over your mobile phone and without Tailscale, run `nmap -Pn -p- <public address>` and for IPv6 `nmap -6 -Pn -p- <public IPv6 address>`, once before step 3 and once after it. No port may have been added.
+
+To undo this: `sudo tailscale serve --https=<port> off`.
+
+### After a restart
+
+The startup service gets help from the second computer, unlocks the drive and only then starts Paperless. The second computer cannot open the drive on its own, and the finished key never travels over the network.
+
+If the second computer does not answer, the archive stays locked and nothing is written. The server itself starts normally. The attempt is repeated every minute. If you want to be notified after 15 minutes, place an executable program at `/etc/steuerarchiv/melden`: it is given the problem once, as a sentence, which it can send by mail, for example. `journalctl -u steuerarchiv` shows the reason too.
+
+If the second computer is lost, use the emergency passphrase: `sudo cryptsetup open "$(. /etc/steuerarchiv/laufwerk.conf; echo "$ARCHIV_LAUFWERK")" archiv`, then `sudo systemctl start steuerarchiv`. This lasts until the next stop or restart. To make unlocking automatic again, enroll a new second computer (`<drive>` is the value from `/etc/steuerarchiv/laufwerk.conf`):
+
+1. `sudo clevis luks list -d <drive>` shows the number of the old entry.
+2. `sudo clevis luks bind -d <drive> tang '{"url":"http://<new computer>:<port>","thp":"<fingerprint>"}'` asks for the emergency passphrase.
+3. `sudo clevis luks unbind -d <drive> -s <old number>` removes the old one. This matters after a theft, because otherwise the old computer keeps helping to unlock the drive.
+
+If the drive moves to a new server, do not encrypt it again. All you need is the empty folder, locked with `sudo chattr +i /srv/archiv`, and the file `/etc/steuerarchiv/laufwerk.conf` with two lines, `ARCHIV_LAUFWERK=/dev/disk/by-uuid/<ID from sudo cryptsetup luksUUID>` and `ARCHIV_DATEN=/srv/archiv`. Then unlock it, mount it with `sudo mount /dev/mapper/archiv /srv/archiv` and run `sudo scripts/dienst.sh einrichten`.
+
+If a power failure interrupts the encryption, the script will consider the drive in use the next time. After any other interruption it cleans up by itself.
+
+Encryption protects the drive and copies of it whenever the second computer cannot be reached. It does not protect against someone who breaks into the running server.
+
+## Backups
+
+Every night at about 01:40 (the server's time zone) Paperless writes a full export, along with a dump of the database. [restic](https://restic.net/) sends both, encrypted, to a second computer. If the server was off at that time, the backup is made up for later.
+
+1. **Destination:** On the second computer, set up [rest-server](https://github.com/restic/rest-server) with `--append-only --private-repos` and a separate login for the archive, reachable for the server only. Nothing can then be deleted or overwritten with this login. That only protects you as long as the server has no other way into the second computer, not even through a third one.
+2. **Login:** Run `sudo apt install restic`, then create `/etc/steuerarchiv/sicherung.conf`, readable by root only (`sudo install -m 600 /dev/null /etc/steuerarchiv/sicherung.conf`), with three lines: `RESTIC_REPOSITORY=rest:http://<second computer>:<port>/<login>/`, `RESTIC_REST_USERNAME=<login>` and `RESTIC_REST_PASSWORD=<password>`.
+3. **Turn it on:** `sudo scripts/dienst.sh einrichten`, then `sudo scripts/sicherung.sh einrichten`. You choose a backup password in this step. Keep it in your password manager: on the server it is stored only on the encrypted drive, and without it the backup is worthless.
+4. **Practice restoring:** `sudo scripts/sicherung.sh probe` loads the latest backup into a second, isolated Paperless, compares every entry, every checksum and the search with the export, and deletes the copy again. For the duration this needs up to another 2.7 GB of memory and twice the space of the export. Repeat it after every new version and otherwise every few months.
+
+Good to know:
+
+- The export doubles the space your documents take up on the drive. A backup only runs if there is also free space equal to the size of the documents, because renamed documents are in the export twice for a while. The practice restore needs about twice that.
+- All old backups are kept, nothing is cleaned up automatically. Unchanged files take up space at the destination only once.
+- If the nightly backup fails, `/etc/steuerarchiv/melden` is given a sentence about it. `journalctl -u steuerarchiv-sicherung` states the reason, `/srv/archiv/sicherung/protokoll` has the details. They are not in the system log because they can contain file names.
+- If no backup runs at all, nothing will tell you. Have your monitoring check `/var/lib/steuerarchiv/sicherung-ok`: it holds the time of the last complete backup in seconds since 1970.
+
+### Emergency: server or drive lost
+
+You need the backup password and the login for the destination, both from your password manager, and this project in the version that made the backup: Paperless reliably imports only exports from its own version.
+
+1. Encrypt a new drive as described under “Setup”, steps 1 and 2.
+2. Install restic and create `/etc/steuerarchiv/sicherung.conf` as above.
+3. `sudo scripts/sicherung.sh zurueckspielen` fetches the latest backup, imports it and compares it. If it is unusable or something is missing, `sudo scripts/sicherung.sh staende` lists all older ones, and `sudo scripts/sicherung.sh zurueckspielen --stand <ID>` fetches one of them. The command never overwrites an existing archive. If it stops partway, empty the folders `export`, `dokumente`, `daten` and `datenbank` under `/srv/archiv` before you try again.
+4. `sudo scripts/dienst.sh einrichten`, then `sudo scripts/sicherung.sh einrichten`, so that backups run every night again. On a new server, then adjust `ARCHIV_URL` in `archiv.conf`, apply it with `sudo systemctl reload steuerarchiv` and share the archive again.
+
+Accounts and passwords are the same as before. The export does not contain access keys for programs (API tokens), so create those again.
+
+## Just trying it out
+
+With made-up documents, without an encrypted drive and without the startup service:
+
+`scripts/einrichten.sh --ohne-laufwerk <other folder>`, then `docker compose --env-file <other folder>/konfiguration/archiv.conf up -d --wait`
+
+Then open http://localhost:8000 and create the admin account. Safari cannot sign in there, because the archive only grants sessions over encrypted connections. Chrome and Firefox make an exception for localhost.
+
+Never use the folder where the drive will be mounted later. If an archive is already running, the trial needs a different port and its own names: `ARCHIV_BRUECKE= docker compose -p probe --env-file …`.
+
+What the template ensures:
+
+- The port is reachable only on the server itself (127.0.0.1).
+- Documents, database, search index and temporary images are in the data folder. If the drive is not mounted, nothing starts, and nobody can write to the empty folder.
+- Paperless cannot reach the internet or look up names there. AI features, external text recognition and mail retrieval are off.
+- When the archive is stopped, a document that is being read is finished first (up to five minutes). After a power failure in the middle of reading, it may be missing without any message: upload it again.
+- Docker keeps no logs, because they contain file names. Paperless keeps its own under `daten/log`. If something does not start, `docker compose --env-file /srv/archiv/konfiguration/archiv.conf up` (without `-d`) shows the messages while the drive is mounted, for example while the startup service is still waiting for Paperless (up to 20 minutes). Afterwards run `sudo systemctl restart steuerarchiv`.
+
+In regular operation the startup service adds a network block: Paperless cannot open connections to the server or to other devices, it can only answer. The block is a separate table called `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), independent of ufw. If it cannot be set, nothing starts. If the `nftables` service is reloaded, the block comes back by itself; if you delete all rules by hand with `nft flush ruleset`, run `sudo systemctl reload steuerarchiv` afterwards. It is missing only when you try things out without the startup service: Paperless can then reach services on the server that its firewall allows from Docker networks, often the web server on ports 80 and 443.
+
+Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` and `umzug` run through encryption, startup service, network block and nightly backup; this changes the computer and only runs on a throwaway machine.
+
+## Contributing: set up the safety checks
+
+Before every commit and push, the project is checked for secrets, for terms on a private blocklist and for binary files. Once after cloning:
+
+1. Install [gitleaks](https://github.com/gitleaks/gitleaks) 8.30 or later.
+2. Turn on the checks: `git config core.hooksPath .githooks`
+3. Create the blocklist outside the repository (it may be empty), one term per line, such as your own names, computer names and addresses:
+   `mkdir -p ~/.config/paperless-steuerarchiv && touch ~/.config/paperless-steuerarchiv/sperrliste.txt`
+
+Check the whole history: `scripts/schutz.sh historie`. Tests: `tests/test_schutz.sh`.
+
+`--no-verify` bypasses the local checks. The check on GitHub therefore looks for secrets as well, but it does not know the private blocklist.
+
+## License
+
+Own code: [MIT](LICENSE). Paperless-ngx and the other components are only referenced and are covered by their own licenses.

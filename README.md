@@ -1,8 +1,8 @@
 # paperless-steuerarchiv
 
-Privates Dokumentenarchiv für Haus und Steuer auf Basis von [Paperless-ngx](https://docs.paperless-ngx.com/), erreichbar nur über [Tailscale](https://tailscale.com/), mit verschlüsselter Sicherung und Jahresliste je Steuerjahr.
+Deutsch · [English](README.en.md)
 
-*A private archive for household and tax documents built on Paperless-ngx. The English guide follows with the first usable version.*
+Privates Dokumentenarchiv für Haus und Steuer auf Basis von [Paperless-ngx](https://docs.paperless-ngx.com/), erreichbar nur über [Tailscale](https://tailscale.com/), mit verschlüsselter Sicherung und Jahresliste je Steuerjahr.
 
 **Stand:** im Aufbau, noch nicht installierbar.
 
