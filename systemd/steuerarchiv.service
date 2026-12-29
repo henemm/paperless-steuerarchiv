@@ -5,7 +5,10 @@ Description=Dokumentenarchiv: Laufwerk aufschließen, dann Paperless starten
 Wants=network-online.target
 # Hält Docker an oder startet es neu, geschieht dasselbe vorher geordnet mit dem Archiv.
 Requires=docker.service
-After=docker.service network-online.target tailscaled.service
+After=docker.service network-online.target tailscaled.service nftables.service
+# Lädt oder startet jemand nftables neu, sind alle Regeln weg: Dann setzt das Archiv seine Sperre neu.
+PartOf=nftables.service
+ReloadPropagatedFrom=nftables.service
 # Ohne Obergrenze weiter versuchen.
 StartLimitIntervalSec=0
 

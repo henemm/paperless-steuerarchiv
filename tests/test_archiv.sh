@@ -25,10 +25,27 @@ for c in $(archiv ps -q); do
 done
 gut "Speicher wird nicht ausgelagert"
 
+for c in $(archiv ps -q); do
+    # Bit 13 der erlaubten Rechte ist NET_RAW, auch für root.
+    (( (0x$(docker exec "$c" sed -n 's/^CapBnd:\s*//p' /proc/1/status) >> 13 & 1) == 0 )) || schlecht "keine selbst gebauten Netzpakete aus $c"
+done
+gut "kein Container kann Netzpakete selbst bauen"
+
 lege_konto_an
 
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$ADRESSE/api/documents/")" = 401 ] || schlecht "ohne Anmeldung kein Zugriff"
 gut "ohne Anmeldung kein Zugriff"
+
+# So kommt eine Anfrage über tailscale serve an: außen https, innen http mit diesem Vermerk.
+von_aussen() { curl -sS -i -H "X-Forwarded-Proto: https" -H "Origin: https://127.0.0.1:$PORT" "$@" "$ADRESSE/accounts/login/" | tr -d '\r'; }
+von_aussen > "$ARBEIT/seite"
+marke=$(sed -n 's/^set-cookie: csrftoken=\([^;]*\).*/\1/Ip' "$ARBEIT/seite")
+von_aussen -H "Cookie: csrftoken=$marke" --data-urlencode "csrfmiddlewaretoken=$marke" --data-urlencode login=test \
+    --data-urlencode password@- < <(printf %s "$KENNWORT") > "$ARBEIT/antwort"
+grep -q '^HTTP/[0-9.]* 302' "$ARBEIT/antwort" || schlecht "Anmeldung über https ($(head -1 "$ARBEIT/antwort"))"
+grep -qi '^set-cookie: sessionid=' "$ARBEIT/antwort" || schlecht "Anmeldung über https öffnet eine Sitzung"
+if grep -Eqvi '; *secure' <<< "$(grep -hi '^set-cookie:' "$ARBEIT/seite" "$ARBEIT/antwort")"; then schlecht "Sitzung geht nur über https"; fi
+gut "Anmeldung über https gelingt, die Sitzung geht nur über https"
 
 # Ein Bild ohne Textebene, damit wirklich die Texterkennung arbeitet.
 archiv exec -T webserver python3 - <<'PY'
@@ -58,6 +75,11 @@ archiv exec -T webserver curl -s -o /dev/null --max-time 6 https://1.1.1.1 || fe
 archiv exec -T webserver getent hosts db >/dev/null || schlecht "Archiv findet seine Datenbank"
 if archiv exec -T webserver getent hosts example.com >/dev/null; then schlecht "Archiv fragt keine Namen im Internet ab"; fi
 gut "Archiv erreicht das Internet nicht"
+
+# Das interne Netz hat keine IPv4-Adresse auf dem Server, sonst wären dessen Dienste darüber erreichbar.
+netz=$(docker network inspect "${PROJEKT}_intern" | jq -r '.[0].IPAM.Config[0].Subnet')
+if grep -qF " ${netz%.*}." <<< "$(ip -4 -o addr show)"; then schlecht "der Server hat keine IPv4-Adresse im internen Netz"; fi
+gut "der Server hat keine IPv4-Adresse im internen Netz"
 
 # Alles, was die Container außerhalb des Datenordners schreiben, läge unverschlüsselt.
 # Erlaubt sind nur übersetzte Programmdateien, die Benutzerliste, leere Einhängepunkte

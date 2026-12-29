@@ -6,6 +6,8 @@ name: steuerarchiv
 x-gemeinsam: &gemeinsam
   restart: unless-stopped
   security_opt: ["no-new-privileges:true"]
+  # Selbst gebaute Netzpakete kämen über das interne Netz an der Netzsperre vorbei zum Server.
+  cap_drop: [NET_RAW]
   # Protokolle nennen Dateinamen und lägen sonst unverschlüsselt auf der Systemplatte.
   # Paperless schreibt eigene nach daten/log. Zur Fehlersuche ohne -d starten.
   logging:
@@ -68,6 +70,9 @@ services:
       PAPERLESS_DBPASS_FILE: /run/secrets/datenbank
       PAPERLESS_SECRET_KEY_FILE: /run/secrets/sitzungen
       PAPERLESS_URL: ${ARCHIV_URL:?}
+      # Anfragen kommen verschlüsselt über tailscale serve, das den Vermerk setzt. Sitzungen gehen nur über https.
+      PAPERLESS_PROXY_SSL_HEADER: '["HTTP_X_FORWARDED_PROTO","https"]'
+      PAPERLESS_COOKIE_SECURE: "true"
       PAPERLESS_TIME_ZONE: ${ARCHIV_ZEITZONE:-Europe/Berlin}
       PAPERLESS_OCR_LANGUAGE: deu+eng
       PAPERLESS_AI_ENABLED: "false"
@@ -110,8 +115,13 @@ networks:
   # Datenbank und Warteschlange sind nur für Paperless erreichbar.
   intern:
     internal: true
+    driver_opts:
+      # Sonst hat der Server in diesem Netz eine Adresse, und seine Dienste wären darüber erreichbar.
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
   # Ohne Adressumsetzung kommt Paperless nicht ins Internet, auch wenn jemand
   # in der Oberfläche einen KI-Dienst einträgt.
   zugang:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
+      # An diesem Namen hängt die Sperre aus scripts/dienst.sh. Leer heißt: Docker vergibt selbst einen.
+      com.docker.network.bridge.name: ${ARCHIV_BRUECKE-br-steuerarchiv}

@@ -8,7 +8,7 @@ Privates Dokumentenarchiv für Haus und Steuer auf Basis von [Paperless-ngx](htt
 
 ## Einrichten
 
-Voraussetzung: Linux-Server mit systemd und aktuellem Docker Compose, rund 5 GB Platz für die Programme und bis zu 2,7 GB Arbeitsspeicher. Dazu ein leeres Laufwerk für die Daten (etwa ein Zusatzlaufwerk des Anbieters) und ein zweiter Rechner im eigenen Netz, der beim Aufschließen hilft.
+Voraussetzung: Linux-Server mit systemd, nftables, Docker ab Version 28 und aktuellem Docker Compose, angemeldet in deinem Tailscale-Netz, rund 5 GB Platz für die Programme und bis zu 2,7 GB Arbeitsspeicher. Dazu ein leeres Laufwerk für die Daten (etwa ein Zusatzlaufwerk des Anbieters) und ein zweiter Rechner im eigenen Netz, der beim Aufschließen hilft.
 
 Alle Befehle laufen im Projektordner: `git clone https://github.com/henemm/paperless-steuerarchiv.git && cd paperless-steuerarchiv`
 
@@ -17,11 +17,33 @@ Alle Befehle laufen im Projektordner: `git clone https://github.com/henemm/paper
    `sudo scripts/laufwerk-anlegen.sh /dev/<Laufwerk> http://<zweiter Rechner>:<Port> <Fingerabdruck>`
    Dabei vergibst du ein Notfall-Passwort. Es gehört in den Passwortmanager.
 3. **Datenordner vorbereiten,** ohne sudo: `scripts/einrichten.sh /srv/archiv`
-4. `/srv/archiv/konfiguration/archiv.conf` prüfen (Port und Adresse). Vorlage: [archiv.conf.example](archiv.conf.example).
+4. `/srv/archiv/konfiguration/archiv.conf` anpassen: `ARCHIV_PORT` ist ein freier Port, `ARCHIV_URL` die spätere Adresse `https://<server>.<dein-netz>.ts.net:<Port>`. Den Namen zeigt `tailscale status --json | jq -r .Self.DNSName` (ohne den Punkt am Ende). Vorlage: [archiv.conf.example](archiv.conf.example).
 5. **Starten:** `sudo scripts/dienst.sh einrichten`. Nach jeder neuen Version noch einmal aufrufen.
-6. Adresse im Browser öffnen und sofort das Verwalterkonto anlegen: Bis dahin kann das jeder, der die Adresse erreicht. Der Port ist nur auf dem Server selbst offen; vom eigenen Rechner aus geht es mit `ssh -L 8000:127.0.0.1:8000 <server>` und dann http://localhost:8000.
+6. **Verwalterkonto anlegen,** bevor andere Geräte zugreifen können: `sudo docker exec -it steuerarchiv-webserver-1 createsuperuser`. Solange es kein Konto gibt, kann es jeder anlegen, der die Adresse erreicht.
+7. **Freigeben** wie im nächsten Abschnitt. Bis dahin ist das Archiv nur auf dem Server selbst erreichbar.
 
 Von Hand anhalten und starten: `sudo systemctl stop steuerarchiv` und `sudo systemctl start steuerarchiv`. Anhalten schließt auch das Laufwerk zu, außer es wird noch benutzt, etwa von einem Terminal in diesem Ordner: Nachsehen mit `systemctl status steuerarchiv`.
+
+### Für die eigenen Geräte freigeben
+
+Das Archiv ist nur im eigenen Tailscale-Netz erreichbar, nie aus dem Internet.
+
+1. In der Verwaltung von Tailscale unter „DNS“ MagicDNS und „HTTPS Certificates“ einschalten. Der Name des Servers steht danach in öffentlichen Zertifikatslisten, erreichbar wird er dadurch nicht.
+2. Unter „Access controls“ festlegen, wer das Archiv öffnen darf. Das Beispiel erlaubt es nur dem Inhaber des Netzes:
+
+   ```json
+   "hosts":  { "archiv": "<Tailscale-Adresse des Servers>" },
+   "grants": [ { "src": ["autogroup:owner"], "dst": ["archiv"], "ip": ["tcp:<Port>"] } ],
+   "tests":  [ { "src": "<deine Anmeldung>",    "accept": ["archiv:<Port>"] },
+               { "src": "<jemand anderes>", "deny":   ["archiv:<Port>"] } ]
+   ```
+
+   Regeln ergänzen sich: Solange eine andere alles erlaubt (`"src": ["*"], "dst": ["*"]`, so ist es bei neuen Netzen), schränkt diese nichts ein. Der zweite Test deckt das auf; für `<jemand anderes>` taugt ein anderes Konto oder, wenn du allein bist, ein Tag wie `tag:server`. Zum Inhaber zählen auch alle seine Geräte ohne Tag: Server, die das Archiv nicht öffnen sollen, brauchen deshalb einen. Vor dem Entfernen der allgemeinen Regel für alles andere, was du nutzt, eigene Regeln anlegen, auch für den eigenen Zugang zum Server.
+3. Auf dem Server `sudo tailscale serve --bg --https=<Port> http://127.0.0.1:<Port>`, mit dem Port aus `archiv.conf`. Das übersteht Neustarts. Nie `tailscale funnel`: Das öffnet das Archiv für das ganze Internet. `tailscale serve status` muss „tailnet only“ zeigen.
+4. Die Adresse aus `ARCHIV_URL` im Browser öffnen und anmelden.
+5. **Von außen prüfen:** Aus einem fremden Netz, etwa über das Mobiltelefon und ohne Tailscale, `nmap -Pn -p- <öffentliche Adresse>` und für IPv6 `nmap -6 -Pn -p- <öffentliche IPv6-Adresse>`, einmal vor Schritt 3 und einmal danach. Es darf kein Port hinzugekommen sein.
+
+Zurücknehmen: `sudo tailscale serve --https=<Port> off`.
 
 ### Nach einem Neustart
 
@@ -64,7 +86,7 @@ Du brauchst das Sicherungs-Passwort und den Zugang zum Ziel, beides aus dem Pass
 1. Neues Laufwerk verschlüsseln wie unter „Einrichten“, Schritte 1 und 2.
 2. restic installieren und `/etc/steuerarchiv/sicherung.conf` anlegen wie oben.
 3. `sudo scripts/sicherung.sh zurueckspielen` holt die letzte Sicherung, liest sie ein und vergleicht sie. Ist sie unbrauchbar oder fehlt darin etwas, nennt `sudo scripts/sicherung.sh staende` alle älteren, und `sudo scripts/sicherung.sh zurueckspielen --stand <Kennung>` holt eine davon. Ein vorhandenes Archiv überschreibt der Befehl nie. Bricht er ab, vor dem nächsten Versuch die Ordner `export`, `dokumente`, `daten` und `datenbank` unter `/srv/archiv` leeren.
-4. `sudo scripts/dienst.sh einrichten`, dann `sudo scripts/sicherung.sh einrichten`, damit wieder jede Nacht gesichert wird.
+4. `sudo scripts/dienst.sh einrichten`, dann `sudo scripts/sicherung.sh einrichten`, damit wieder jede Nacht gesichert wird. Auf einem neuen Server danach `ARCHIV_URL` in `archiv.conf` anpassen, mit `sudo systemctl reload steuerarchiv` übernehmen und das Archiv wieder freigeben.
 
 Konten und Kennwörter sind danach wie vorher. Zugangsschlüssel für Programme (API-Token) enthält der Export nicht, sie sind neu anzulegen.
 
@@ -74,7 +96,9 @@ Mit erfundenen Belegen, ohne verschlüsseltes Laufwerk und ohne Startdienst:
 
 `scripts/einrichten.sh --ohne-laufwerk <anderer Ordner>`, dann `docker compose --env-file <anderer Ordner>/konfiguration/archiv.conf up -d --wait`
 
-Nimm nie den Ordner, in den später das Laufwerk eingehängt wird. Läuft schon ein Archiv, braucht die Probe einen anderen Port und einen eigenen Namen: `docker compose -p probe --env-file …`.
+Dann http://localhost:8000 öffnen und das Verwalterkonto anlegen. Safari meldet sich dort nicht an, weil das Archiv Sitzungen nur für verschlüsselte Verbindungen vergibt; Chrome und Firefox machen für localhost eine Ausnahme.
+
+Nimm nie den Ordner, in den später das Laufwerk eingehängt wird. Läuft schon ein Archiv, braucht die Probe einen anderen Port und eigene Namen: `ARCHIV_BRUECKE= docker compose -p probe --env-file …`.
 
 Was die Vorlage sicherstellt:
 
@@ -84,9 +108,9 @@ Was die Vorlage sicherstellt:
 - Beim Anhalten wird ein Beleg, der gerade gelesen wird, noch fertig (bis zu fünf Minuten). Nach einem Stromausfall mitten im Einlesen fehlt er womöglich ohne Meldung: dann neu hochladen.
 - Docker schreibt keine Protokolle, weil sie Dateinamen enthalten. Paperless führt eigene unter `daten/log`. Startet etwas nicht, zeigt `docker compose --env-file /srv/archiv/konfiguration/archiv.conf up` (ohne `-d`) bei eingehängtem Laufwerk die Meldungen, etwa während der Startdienst noch auf Paperless wartet (bis zu 20 Minuten). Danach `sudo systemctl restart steuerarchiv`.
 
-Was sie nicht verhindert: Die Container erreichen Dienste des Servers, die dessen Firewall aus Docker-Netzen zulässt, oft den Webserver auf Port 80 und 443.
+Dazu kommt im Betrieb die Netzsperre des Startdienstes: Paperless kann keine Verbindung zum Server oder zu anderen Geräten aufbauen, nur antworten. Sie steht als eigene Tabelle `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), unabhängig von ufw. Lässt sie sich nicht setzen, startet nichts. Wird der Dienst `nftables` neu geladen, kommt sie von selbst wieder; wer mit `nft flush ruleset` von Hand alle Regeln löscht, braucht danach `sudo systemctl reload steuerarchiv`. Nur beim Ausprobieren ohne Startdienst fehlt sie: Dann erreicht Paperless Dienste des Servers, die dessen Firewall aus Docker-Netzen zulässt, oft den Webserver auf Port 80 und 443.
 
-Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `sicherung` und `umzug` spielen Verschlüsselung, Startdienst und nächtliche Sicherung durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
+Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` und `umzug` spielen Verschlüsselung, Startdienst, Netzsperre und nächtliche Sicherung durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
 
 ## Mitarbeiten: Schutzprüfungen einrichten
 

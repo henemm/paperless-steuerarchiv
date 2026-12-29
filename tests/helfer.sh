@@ -8,6 +8,8 @@ DATEN=$ARBEIT/daten
 KONF=$DATEN/konfiguration/archiv.conf
 PROJEKT=archivtest$$
 ADRESSE=http://127.0.0.1:$PORT
+# Der feste Name der Netzbrücke gehört dem echten Archiv, hier vergibt Docker selbst einen.
+export ARCHIV_BRUECKE=
 KENNWORT=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 
 archiv() { docker compose -p "$PROJEKT" --env-file "$KONF" "$@"; }

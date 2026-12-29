@@ -8,7 +8,8 @@ ARCHIV_DATEN=/srv/archiv
 # Port auf dem Server, nur über 127.0.0.1 erreichbar
 ARCHIV_PORT=8000
 
-# Adresse, unter der das Archiv im Browser geöffnet wird, ohne Schrägstrich am Ende
+# Adresse, unter der das Archiv im Browser geöffnet wird, ohne Schrägstrich am Ende.
+# Im Betrieb https://<server>.<dein-netz>.ts.net:<Port>, siehe README; diese hier gilt nur zum Ausprobieren.
 ARCHIV_URL=http://localhost:8000
 
 ARCHIV_ZEITZONE=Europe/Berlin

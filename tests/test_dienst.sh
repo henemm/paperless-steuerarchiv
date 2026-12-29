@@ -3,6 +3,7 @@
 #   test_dienst.sh anlegen   Ablehnungen, Abbruch, Start als Dienst, Anhalten, Notfall-Passwort
 #   test_dienst.sh ausfall   zweiter Rechner fehlt und kommt wieder
 #   test_dienst.sh docker    Docker startet neu, stürzt ab, hält an, startet
+#   test_dienst.sh netz      Container erreichen weder den Server noch andere Geräte
 #   test_dienst.sh sicherung nächtliche Sicherung als Dienst, Rückspielprobe mit root-Rechten
 #   test_dienst.sh umzug     Archiv aus der Sicherung auf einem neuen Laufwerk
 # Verändert den Rechner (systemd, /etc, /srv/archiv) und läuft deshalb nur auf einem
@@ -12,7 +13,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [ "${ARCHIV_WEGWERFRECHNER:-}" = ja ] || { echo "Nur auf einem Wegwerf-Rechner, dann mit ARCHIV_WEGWERFRECHNER=ja" >&2; exit 1; }
 TEIL=${1:-}
-case "$TEIL" in anlegen|ausfall|docker|sicherung|umzug) ;; *) echo "Aufruf: test_dienst.sh anlegen|ausfall|docker|sicherung|umzug" >&2; exit 1 ;; esac
+case "$TEIL" in anlegen|ausfall|docker|netz|sicherung|umzug) ;; *) echo "Aufruf: test_dienst.sh anlegen|ausfall|docker|netz|sicherung|umzug" >&2; exit 1 ;; esac
 
 TANG=http://127.0.0.1:8799
 ADRESSE=http://127.0.0.1:8000
@@ -159,6 +160,87 @@ pruefe_docker() {
     sudo systemctl start docker
     warte 240 aktiv || schlecht "Archiv startet mit Docker, wie beim Serverstart"
     gut "das Archiv folgt Docker beim Neustart, beim Anhalten und beim Start"
+}
+
+# Ein Webserver auf allen Adressen des Rechners und ein nachgestelltes anderes Gerät, das zählt, was ankommt.
+# Eine Verbindung dorthin wäre das falsche Maß: Docker verwirft schon die Antworten, hinaus käme trotzdem alles.
+pruefe_netz() {
+    local intern beginn
+    mkdir "$ARBEIT/seite"
+    sudo ip netns add geraet
+    sudo ip link add zum-geraet type veth peer name eth0 netns geraet
+    sudo ip addr add 10.99.0.1/24 dev zum-geraet
+    sudo ip link set zum-geraet up
+    sudo ip -n geraet addr add 10.99.0.2/24 dev eth0
+    sudo ip -n geraet link set eth0 up
+    sudo ip -n geraet route add default via 10.99.0.1
+    python3 -m http.server 8797 --bind 0.0.0.0 --directory "$ARBEIT/seite" >/dev/null 2>&1 &
+    sudo ip netns exec geraet nft -f - <<< 'table ip post { chain an { type filter hook input priority 0; udp dport 8798 counter; }; }'
+    warte 20 curl -fsS -o /dev/null http://10.99.0.1:8797 2>/dev/null || schlecht "Webserver des Rechners läuft"
+
+    dienst() { docker ps -q --filter label=com.docker.compose.project=steuerarchiv --filter "label=com.docker.compose.service=$1"; }
+    netz() { docker network inspect "steuerarchiv_$1" | jq -r '.[0].IPAM.Config[0].Subnet' | sed 's|\.[0-9]*/.*||'; }
+    erreicht() { docker exec "$(dienst webserver)" curl -s -o /dev/null --max-time 4 "http://$1:8797"; }
+    angekommen() { sudo ip netns exec geraet nft -j list table ip post | jq '[.. | .counter? // empty | .packets] | add'; }
+    schickt() {
+        local vorher
+        vorher=$(angekommen)
+        docker exec "$(dienst webserver)" python3 -c 'import socket; socket.socket(type=socket.SOCK_DGRAM).sendto(b"hallo", ("10.99.0.2", 8798))' || schlecht "Nachricht geht ab"
+        sleep 1
+        [ "$(angekommen)" -gt "$vorher" ]
+    }
+    abgeschottet() {
+        local ziel
+        for ziel in $(hostname -I | tr ' ' '\n' | grep -v :); do
+            if erreicht "$ziel"; then schlecht "$1: Paperless erreicht $ziel nicht"; fi
+        done
+        if schickt; then schlecht "$1: Paperless schickt nichts an andere Geräte"; fi
+        laeuft || schlecht "$1: das Archiv antwortet auf dem Server"
+    }
+    abgeschottet "nach dem Start"
+    # Gegenprobe: Ohne die Sperre gelingen dieselben Versuche, die Probe misst also etwas.
+    sudo nft delete table inet steuerarchiv
+    erreicht "$(netz zugang).1" || schlecht "Gegenprobe: ohne Sperre ist der Server erreichbar"
+    schickt || schlecht "Gegenprobe: ohne Sperre kommt eine Nachricht beim anderen Gerät an"
+    # Das interne Netz ist auch ohne die Sperre dicht.
+    intern=$(netz intern)
+    if erreicht "$intern.1"; then schlecht "über das interne Netz ist der Server nicht erreichbar"; fi
+    docker exec "$(dienst db)" timeout 4 bash -c '</dev/tcp/broker/6379' || schlecht "Gegenprobe: die Datenbank erreicht die Warteschlange"
+    if docker exec "$(dienst db)" timeout 4 bash -c "</dev/tcp/$intern.1/8797" 2>/dev/null; then schlecht "die Datenbank erreicht den Server nicht"; fi
+    if docker exec "$(dienst db)" timeout 4 bash -c "</dev/udp/10.99.0.2/8798" 2>/dev/null; then schlecht "die Datenbank hat keinen Weg zu anderen Geräten"; fi
+    gut "die Container erreichen weder den Server noch andere Geräte, ohne die Sperre schon"
+
+    sudo systemctl reload steuerarchiv
+    abgeschottet "nach dem Auffrischen"
+    sudo systemctl restart docker
+    warte 240 aktiv || schlecht "Archiv kommt nach einem Docker-Neustart wieder"
+    abgeschottet "nach einem Docker-Neustart"
+    gut "die Sperre kommt mit jedem Start wieder und übersteht einen Docker-Neustart"
+
+    # Neu geladen löscht nftables alle Regeln, auch die von Docker, deshalb danach ein Docker-Neustart.
+    printf '#!/usr/sbin/nft -f\nflush ruleset\n' > "$ARBEIT/nftables.conf"
+    sudo install -m 755 "$ARBEIT/nftables.conf" /etc/nftables.conf
+    sudo systemctl start nftables
+    sudo systemctl restart docker
+    warte 240 aktiv || schlecht "Archiv kommt nach dem Start von nftables wieder"
+    sudo nft add table inet merkmal
+    sudo systemctl reload nftables
+    if sudo nft list table inet merkmal >/dev/null 2>&1; then schlecht "Gegenprobe: nftables löscht beim Laden alle Regeln"; fi
+    warte 60 sudo nft list table inet steuerarchiv >/dev/null 2>&1 || schlecht "die Sperre kommt nach dem Laden von nftables wieder"
+    if schickt; then schlecht "nach dem Laden von nftables schickt Paperless nichts an andere Geräte"; fi
+    gut "die Sperre kommt wieder, wenn nftables neu geladen wird"
+
+    # systemd sucht hier zuerst.
+    printf '#!/bin/sh\nexit 1\n' > "$ARBEIT/nft"
+    sudo install -m 755 "$ARBEIT/nft" /usr/local/sbin/nft
+    sudo systemctl stop steuerarchiv
+    beginn=$(date +%s)
+    if sudo systemctl start steuerarchiv 2>/dev/null; then schlecht "eine fehlende Sperre fällt auf"; fi
+    if ! zu || [ -n "$(container)" ]; then schlecht "ohne Sperre startet nichts"; fi
+    [ -z "$(docker events --since "$beginn" --until "$(date +%s)" --filter event=start --filter label=com.docker.compose.project=steuerarchiv)" ] ||
+        schlecht "ohne Sperre startet auch vorübergehend kein Container"
+    sudo rm /usr/local/sbin/nft
+    gut "lässt sich die Sperre nicht setzen, startet nichts"
 }
 
 # Sicherungsziel, Passwort und erste Sicherung.

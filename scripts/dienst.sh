@@ -10,6 +10,8 @@ KONF=/etc/steuerarchiv/laufwerk.conf
 MELDEN=/etc/steuerarchiv/melden
 STOERUNG=/run/steuerarchiv-stoerung
 OFFEN=/dev/mapper/archiv
+# Netzbrücke, über die Paperless den Server erreicht. Hat Vorrang vor archiv.conf, damit die Sperre immer passt.
+export ARCHIV_BRUECKE=br-steuerarchiv
 
 fehler() { echo "ARCHIV: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || fehler "Bitte mit sudo aufrufen"
@@ -44,9 +46,29 @@ haenge_ein() {
 
 unser_laufwerk() { [ "$(findmnt -n -v -o SOURCE --mountpoint "$ARCHIV_DATEN")" = "$OFFEN" ]; }
 
+# Paperless darf nur antworten, aber keine Verbindung aufbauen: weder zum Server (input) noch zu
+# anderen Geräten (forward). Eigene Tabelle, damit Docker und ufw sie nicht anfassen; ersetzt in einem Zug.
+sperre() {
+    nft -f - <<EOF
+table inet steuerarchiv
+delete table inet steuerarchiv
+table inet steuerarchiv {
+    chain input {
+        type filter hook input priority filter; policy accept;
+        iifname "$ARCHIV_BRUECKE" ct state != { established, related } drop
+    }
+    chain forward {
+        type filter hook forward priority filter; policy accept;
+        iifname "$ARCHIV_BRUECKE" ct state != { established, related } drop
+    }
+}
+EOF
+}
+
 start() {
     local compose=(docker compose -f "$ZIEL/compose.yaml" --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf") ende
     [ -s "$STOERUNG" ] || echo "$EPOCHSECONDS" > "$STOERUNG"
+    sperre || scheitert "Die Netzsperre lässt sich nicht setzen. Ist nftables installiert?"
     mountpoint -q "$ARCHIV_DATEN" || haenge_ein
     unser_laufwerk || scheitert "Unter $ARCHIV_DATEN ist ein anderes Laufwerk eingehängt"
     [ -z "$(find "$ARCHIV_DATEN" -maxdepth 1 -type l)" ] || scheitert "In $ARCHIV_DATEN führt ein Verweis womöglich vom Laufwerk herunter"
