@@ -22,6 +22,8 @@ git config schutz.sperrliste "$T/liste.txt"
 
 echo a > a.txt; git add .
 erwarte stopp "ohne Sperrliste" git commit -qm eins
+printf '# nur ein Kommentar\n\n' > "$T/liste.txt"
+erwarte ok "leere Sperrliste" scripts/schutz.sh index
 printf '# Kommentar\n\n  Musterfrau \r\nÜberseeweg\n' > "$T/liste.txt"
 erwarte ok "harmloser Commit" git commit -qm eins
 erwarte ok "harmloser Push" git push -q origin main

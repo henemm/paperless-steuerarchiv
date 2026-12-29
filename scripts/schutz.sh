@@ -27,6 +27,8 @@ sed -e 's/\r$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$LISTE" | { grep
 # $1 = Datei mit zu prüfendem Text, $2 = Bezeichnung
 gegen_liste() {
     local anzahl status=0
+    # Bei leerer Liste gibt grep keine Anzahl aus.
+    [ -s "$ARBEIT/liste" ] || return 0
     anzahl=$(grep -a -i -F -c -f "$ARBEIT/liste" -- "$1") || status=$?
     [ "$status" -le 1 ] || fehler "Abgleich mit der Sperrliste ist gescheitert ($2)"
     [ "$anzahl" = 0 ] || fehler "$anzahl Zeile(n) mit Begriffen der Sperrliste in: $2"
