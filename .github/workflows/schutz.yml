@@ -19,11 +19,28 @@ jobs:
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tgz" | sha256sum -c -
           sudo tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks
       - name: Shellcheck
-        run: shellcheck scripts/*.sh tests/*.sh .githooks/*
+        run: shellcheck -x scripts/*.sh tests/*.sh .githooks/*
       - name: Tests der Schutzprüfungen
         run: tests/test_schutz.sh
+      - name: Tests der Einrichtung
+        run: tests/test_einrichtung.sh
       - name: Ganze Historie prüfen
         run: |
           touch /tmp/leer.txt
           git config schutz.sperrliste /tmp/leer.txt
           scripts/schutz.sh historie
+  archiv:
+    # Je Änderung nur einmal, nicht für den Zweig und den Pull Request doppelt.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        probe: [archiv, anhalten, laufwerk]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Wegwerf-Archiv mit erfundenen Belegen erproben
+        run: tests/test_${{ matrix.probe }}.sh

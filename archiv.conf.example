@@ -1,0 +1,18 @@
+# Beispielkonfiguration. scripts/einrichten.sh kopiert sie nach
+# <Datenordner>/konfiguration/archiv.conf; dort anpassen, nicht hier.
+# Zugangsdaten stehen nicht darin, sie liegen in <Datenordner>/geheimnisse.
+
+# Ordner auf dem verschlüsselten Laufwerk
+ARCHIV_DATEN=/srv/archiv
+
+# Port auf dem Server, nur über 127.0.0.1 erreichbar
+ARCHIV_PORT=8000
+
+# Adresse, unter der das Archiv im Browser geöffnet wird, ohne Schrägstrich am Ende
+ARCHIV_URL=http://localhost:8000
+
+ARCHIV_ZEITZONE=Europe/Berlin
+
+# Besitzer der Dokumente auf dem Server (id -u und id -g), einrichten.sh trägt sie ein
+ARCHIV_UID=1000
+ARCHIV_GID=1000

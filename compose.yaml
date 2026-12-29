@@ -1,0 +1,117 @@
+# Paperless-ngx mit PostgreSQL und Valkey, nach der offiziellen Vorlage.
+# Vorbereiten: scripts/einrichten.sh <Datenordner>, dann
+#   docker compose --env-file <Datenordner>/konfiguration/archiv.conf up -d --wait
+name: steuerarchiv
+
+x-gemeinsam: &gemeinsam
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  # Protokolle nennen Dateinamen und lägen sonst unverschlüsselt auf der Systemplatte.
+  # Paperless schreibt eigene nach daten/log. Zur Fehlersuche ohne -d starten.
+  logging:
+    driver: none
+  ulimits:
+    core: 0
+
+services:
+  broker:
+    <<: *gemeinsam
+    image: docker.io/valkey/valkey:9.2.2-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
+    networks: [intern]
+    # Gleiche Werte bedeuten: nichts wird in die unverschlüsselte Auslagerungsdatei geschrieben.
+    mem_limit: 128m
+    memswap_limit: 128m
+    volumes:
+      - type: bind
+        source: ${ARCHIV_DATEN:?}/warteschlange
+        target: /data
+        bind: &nie_anlegen
+          # Fehlt das Laufwerk, bricht der Start ab, statt einen leeren Ordner anzulegen.
+          create_host_path: false
+
+  db:
+    <<: *gemeinsam
+    image: docker.io/library/postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+    networks: [intern]
+    mem_limit: 512m
+    memswap_limit: 512m
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD_FILE: /run/secrets/datenbank
+    secrets: [datenbank]
+    volumes:
+      - type: bind
+        source: ${ARCHIV_DATEN:?}/datenbank
+        target: /var/lib/postgresql
+        bind: *nie_anlegen
+
+  webserver:
+    <<: *gemeinsam
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517
+    depends_on: [db, broker]
+    networks: [intern, zugang]
+    # Docker würde Namen sonst über den Server im Internet nachschlagen; so ließen sich
+    # Inhalte hinausschleusen. Die Namen db und broker kennt Docker selbst.
+    dns: ["127.0.0.1"]
+    # Nach 10 Sekunden bräche Docker sonst ab, und ein halb gelesener Beleg ginge verloren.
+    stop_grace_period: 5m
+    # Ohne 127.0.0.1 wäre der Port öffentlich, auch an einer Firewall wie ufw vorbei.
+    ports:
+      - "127.0.0.1:${ARCHIV_PORT:-8000}:8000"
+    mem_limit: 2g
+    memswap_limit: 2g
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBENGINE: postgresql
+      PAPERLESS_DBHOST: db
+      PAPERLESS_DBPASS_FILE: /run/secrets/datenbank
+      PAPERLESS_SECRET_KEY_FILE: /run/secrets/sitzungen
+      PAPERLESS_URL: ${ARCHIV_URL:?}
+      PAPERLESS_TIME_ZONE: ${ARCHIV_ZEITZONE:-Europe/Berlin}
+      PAPERLESS_OCR_LANGUAGE: deu+eng
+      PAPERLESS_AI_ENABLED: "false"
+      PAPERLESS_EMAIL_TASK_CRON: disable
+      USERMAP_UID: ${ARCHIV_UID:-1000}
+      USERMAP_GID: ${ARCHIV_GID:-1000}
+    secrets: [datenbank, sitzungen]
+    # Beim Start landen hier die Geheimnisse im Klartext, deshalb nur im Arbeitsspeicher.
+    tmpfs: ["/run:exec,mode=755"]
+    volumes:
+      - type: bind
+        source: ${ARCHIV_DATEN:?}/daten
+        target: /usr/src/paperless/data
+        bind: *nie_anlegen
+      - type: bind
+        source: ${ARCHIV_DATEN:?}/dokumente
+        target: /usr/src/paperless/media
+        bind: *nie_anlegen
+      - type: bind
+        source: ${ARCHIV_DATEN:?}/export
+        target: /usr/src/paperless/export
+        bind: *nie_anlegen
+      - type: bind
+        source: ${ARCHIV_DATEN:?}/eingang
+        target: /usr/src/paperless/consume
+        bind: *nie_anlegen
+      # Die Texterkennung legt hier Zwischenbilder der Dokumente ab.
+      - type: bind
+        source: ${ARCHIV_DATEN:?}/arbeit
+        target: /tmp
+        bind: *nie_anlegen
+
+secrets:
+  datenbank:
+    file: ${ARCHIV_DATEN:?}/geheimnisse/datenbank
+  sitzungen:
+    file: ${ARCHIV_DATEN:?}/geheimnisse/sitzungen
+
+networks:
+  # Datenbank und Warteschlange sind nur für Paperless erreichbar.
+  intern:
+    internal: true
+  # Ohne Adressumsetzung kommt Paperless nicht ins Internet, auch wenn jemand
+  # in der Oberfläche einen KI-Dienst einträgt.
+  zugang:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
