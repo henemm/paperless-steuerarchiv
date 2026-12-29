@@ -1,0 +1,23 @@
+# Eingerichtet von scripts/dienst.sh, gestartet jede Nacht vom gleichnamigen Zeitplan.
+[Unit]
+Description=Dokumentenarchiv: verschlüsselte Sicherung auf den zweiten Rechner
+# Nur bei laufendem Archiv, ohne es selbst zu starten. Hält es an, bricht die Sicherung vorher ab,
+# sonst bliebe das Laufwerk offen.
+Requisite=steuerarchiv.service
+After=steuerarchiv.service
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+StateDirectory=steuerarchiv
+ExecStart=/usr/local/lib/steuerarchiv/sicherung.sh sichern
+# Geordnetes Anhalten ist kein Fehlschlag. Ein Abbruch nach Ablauf der Frist bleibt einer.
+SuccessExitStatus=SIGTERM
+# Meldet jeden Fehlschlag.
+ExecStopPost=/bin/sh -c '[ "$$SERVICE_RESULT" = success ] || [ ! -x /etc/steuerarchiv/melden ] || timeout 60 /etc/steuerarchiv/melden "Die Sicherung des Dokumentenarchivs ist gescheitert. Grund: journalctl -u steuerarchiv-sicherung"'
+# Passwort und Belegdaten sollen nicht in die unverschlüsselte Auslagerungsdatei geraten.
+MemorySwapMax=0
+# Die erste Übertragung dauert womöglich Stunden. Andere Dienste des Servers haben Vorrang.
+TimeoutStartSec=6h
+Nice=10
+IOSchedulingClass=idle

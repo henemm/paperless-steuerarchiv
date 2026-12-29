@@ -1,0 +1,14 @@
+# Eingerichtet von scripts/dienst.sh, eingeschaltet erst von scripts/sicherung.sh einrichten.
+[Unit]
+Description=Dokumentenarchiv: jede Nacht sichern
+# Läuft nur zusammen mit dem Archiv: Eine verpasste Sicherung wird so erst nachgeholt, wenn es wieder läuft.
+Requisite=steuerarchiv.service
+After=steuerarchiv.service
+
+[Timer]
+OnCalendar=*-*-* 01:40
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=steuerarchiv.service

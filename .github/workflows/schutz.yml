@@ -37,7 +37,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe: [archiv, anhalten, laufwerk, dienst anlegen, dienst ausfall, dienst docker]
+        probe: [archiv, anhalten, laufwerk, dienst anlegen, dienst ausfall, dienst docker, dienst sicherung, dienst umzug,
+                sicherung sichern, sicherung beschaedigt, sicherung probe, sicherung ernstfall]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,6 +48,11 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -q -y --no-install-recommends clevis clevis-luks tang
+      - name: Sicherungsprogramm installieren
+        if: contains(matrix.probe, 'sicherung') || endsWith(matrix.probe, 'umzug')
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y --no-install-recommends restic
       - name: Wegwerf-Archiv mit erfundenen Belegen erproben
         # Das zweite Wort nennt den Teil des Probelaufs.
         run: |

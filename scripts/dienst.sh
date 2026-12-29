@@ -76,8 +76,9 @@ einrichten() {
     cd "$(dirname "$0")/.."
     [ -s "$ARCHIV_DATEN/konfiguration/archiv.conf" ] || fehler "Zuerst ohne sudo: scripts/einrichten.sh $ARCHIV_DATEN"
     install -D -m 755 scripts/dienst.sh "$ZIEL/dienst.sh"
+    install -m 755 scripts/sicherung.sh "$ZIEL/sicherung.sh"
     install -m 644 compose.yaml "$ZIEL/compose.yaml"
-    install -m 644 systemd/steuerarchiv.service /etc/systemd/system/steuerarchiv.service
+    install -m 644 systemd/* /etc/systemd/system/
     systemctl daemon-reload
     systemctl enable --quiet steuerarchiv.service
     echo "Archiv startet, beim ersten Mal dauert das einige Minuten."

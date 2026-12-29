@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Spielt Laufwerk und Startdienst durch, in drei unabhängigen Teilen, je Wegwerf-Rechner einer:
+# Spielt Laufwerk und Startdienst durch, in unabhängigen Teilen, je Wegwerf-Rechner einer:
 #   test_dienst.sh anlegen   Ablehnungen, Abbruch, Start als Dienst, Anhalten, Notfall-Passwort
 #   test_dienst.sh ausfall   zweiter Rechner fehlt und kommt wieder
 #   test_dienst.sh docker    Docker startet neu, stürzt ab, hält an, startet
+#   test_dienst.sh sicherung nächtliche Sicherung als Dienst, Rückspielprobe mit root-Rechten
+#   test_dienst.sh umzug     Archiv aus der Sicherung auf einem neuen Laufwerk
 # Verändert den Rechner (systemd, /etc, /srv/archiv) und läuft deshalb nur auf einem
-# Wegwerf-Rechner. Braucht sudo, Docker, clevis, clevis-luks und tang.
+# Wegwerf-Rechner. Braucht sudo, Docker, clevis, clevis-luks und tang,
+# für die letzten beiden Teile auch restic.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ "${ARCHIV_WEGWERFRECHNER:-}" = ja ] || { echo "Nur auf einem Wegwerf-Rechner, dann mit ARCHIV_WEGWERFRECHNER=ja" >&2; exit 1; }
 TEIL=${1:-}
-case "$TEIL" in anlegen|ausfall|docker) ;; *) echo "Aufruf: test_dienst.sh anlegen|ausfall|docker" >&2; exit 1 ;; esac
+case "$TEIL" in anlegen|ausfall|docker|sicherung|umzug) ;; *) echo "Aufruf: test_dienst.sh anlegen|ausfall|docker|sicherung|umzug" >&2; exit 1 ;; esac
 
 TANG=http://127.0.0.1:8799
 ADRESSE=http://127.0.0.1:8000
@@ -17,7 +20,7 @@ DATEN=/srv/archiv
 PASSWORT="Nur ein Test 1234"
 ARBEIT=$(mktemp -d)
 gut() { echo "ok   $*"; }
-schlecht() { echo "FEHLT $*" >&2; sudo journalctl -u steuerarchiv --no-pager | tail -40 >&2; exit 1; }
+schlecht() { echo "FEHLT $*" >&2; sudo journalctl -u "steuerarchiv*" --no-pager | tail -40 >&2; exit 1; }
 # Wartet bis zu $1 Sekunden, bis der restliche Befehl gelingt.
 warte() { local ende=$((SECONDS + $1)); shift; until "$@"; do [ $SECONDS -lt $ende ] || return 1; sleep 2; done; }
 laeuft() { curl -fsS -o /dev/null "$ADRESSE/accounts/login/" 2>/dev/null; }
@@ -156,6 +159,92 @@ pruefe_docker() {
     sudo systemctl start docker
     warte 240 aktiv || schlecht "Archiv startet mit Docker, wie beim Serverstart"
     gut "das Archiv folgt Docker beim Neustart, beim Anhalten und beim Start"
+}
+
+# Sicherungsziel, Passwort und erste Sicherung.
+richte_sicherung_ein() {
+    # shellcheck source=tests/ziel.sh
+    . tests/ziel.sh
+    mkdir "$ARBEIT/ziel"
+    stelle_ziel_nach sicherungsziel 8798 "$ARBEIT/ziel" "$ARBEIT/zugang"
+    sudo install -m 600 "$ARBEIT/zugang" /etc/steuerarchiv/sicherung.conf
+    printf '%s\n' "$PASSWORT" "$PASSWORT" | sudo scripts/sicherung.sh einrichten || schlecht "Sicherung wird eingerichtet"
+    [ $(( $(date +%s) - $(stempel) )) -lt 120 ] || schlecht "die erste Sicherung setzt den Stempel"
+}
+stempel() { cat /var/lib/steuerarchiv/sicherung-ok; }
+neuer_stempel() { [ "$(stempel)" != "$1" ]; }
+sichert() { [ "$(systemctl show -p ActiveState --value steuerarchiv-sicherung)" = activating ]; }
+
+pruefe_sicherung() {
+    local vorher
+    richte_sicherung_ein
+    if ! systemctl is-active --quiet steuerarchiv-sicherung.timer || ! systemctl is-enabled --quiet steuerarchiv-sicherung.timer; then schlecht "der Zeitplan läuft"; fi
+    [[ "$(systemctl show -p NextElapseUSecRealtime --value steuerarchiv-sicherung.timer)" == *" 01:4"* ]] || schlecht "die nächste Sicherung ist nachts"
+    if sudo journalctl -u steuerarchiv-sicherung | grep -E 'manifest|/export/'; then schlecht "das Systemprotokoll nennt keine Dateien"; fi
+    gut "die Sicherung ist eingerichtet und läuft jede Nacht"
+
+    sudo scripts/sicherung.sh probe || schlecht "Rückspielprobe mit root-Rechten"
+    sudo test ! -e "$DATEN/probe" || schlecht "die Kopie ist gelöscht"
+    laeuft || schlecht "das Archiv läuft nach der Probe weiter"
+    gut "die Rückspielprobe besteht neben dem laufenden Archiv"
+
+    vorher=$(stempel)
+    # shellcheck disable=SC2016
+    printf '#!/bin/sh\necho "$1" >> %s/meldungen\n' "$ARBEIT" > "$ARBEIT/melden"
+    sudo install -m 755 "$ARBEIT/melden" /etc/steuerarchiv/melden
+    printf '[Service]\nEnvironment=ARCHIV_ZIELFRIST=10\n' > "$ARBEIT/frist"
+    sudo install -D -m 644 "$ARBEIT/frist" /etc/systemd/system/steuerarchiv-sicherung.service.d/probe.conf
+    printf '[Timer]\nRandomizedDelaySec=0\n' > "$ARBEIT/takt"
+    sudo install -D -m 644 "$ARBEIT/takt" /etc/systemd/system/steuerarchiv-sicherung.timer.d/probe.conf
+    sudo systemctl daemon-reload
+    docker stop sicherungsziel >/dev/null
+    if sudo systemctl start steuerarchiv-sicherung 2>/dev/null; then schlecht "ein fehlendes Ziel fällt auf"; fi
+    [ "$(sudo cat "$ARBEIT/meldungen" | wc -l)" = 1 ] || schlecht "eine gescheiterte Sicherung meldet sich einmal"
+    printf '[Service]\nTimeoutStartSec=3\n' > "$ARBEIT/kurz"
+    sudo install -m 644 "$ARBEIT/kurz" /etc/systemd/system/steuerarchiv-sicherung.service.d/kurz.conf
+    sudo systemctl daemon-reload
+    if sudo systemctl start steuerarchiv-sicherung 2>/dev/null; then schlecht "eine überschrittene Frist fällt auf"; fi
+    [ "$(systemctl show -p Result --value steuerarchiv-sicherung)" = timeout ] || schlecht "die Frist bricht die Sicherung ab"
+    [ "$(sudo cat "$ARBEIT/meldungen" | wc -l)" = 2 ] || schlecht "eine überschrittene Frist meldet sich"
+    sudo rm /etc/systemd/system/steuerarchiv-sicherung.service.d/kurz.conf
+    sudo systemctl daemon-reload
+    docker start sicherungsziel >/dev/null
+    gut "eine gescheiterte und eine zu lange Sicherung melden sich"
+
+    sudo systemctl start --no-block steuerarchiv-sicherung
+    warte 20 sichert || schlecht "Sicherung läuft an"
+    sudo systemctl stop steuerarchiv
+    if ! zu || sichert || systemctl is-active --quiet steuerarchiv-sicherung.timer; then schlecht "Anhalten beendet auch die Sicherung und schließt das Laufwerk zu"; fi
+    if sudo systemctl start steuerarchiv-sicherung 2>/dev/null; then schlecht "ohne laufendes Archiv wird nicht gesichert"; fi
+    [ "$(sudo cat "$ARBEIT/meldungen" | wc -l)" = 2 ] || schlecht "geordnetes Anhalten ist kein Fehlschlag"
+    zu || schlecht "die Sicherung schließt das Laufwerk nicht selbst auf"
+    if neuer_stempel "$vorher"; then schlecht "kein Stempel ohne vollständige Sicherung"; fi
+    gut "hält das Archiv an, bricht die Sicherung ab und hält das Laufwerk nicht offen"
+
+    # Der Server war über die Uhrzeit der Sicherung hinweg aus.
+    sudo touch -d '2 days ago' /var/lib/systemd/timers/stamp-steuerarchiv-sicherung.timer
+    sudo systemctl start steuerarchiv || schlecht "Archiv startet wieder"
+    warte 120 neuer_stempel "$vorher" || schlecht "eine verpasste Sicherung wird nachgeholt"
+    gut "eine verpasste Sicherung wird nachgeholt, sobald das Archiv wieder läuft"
+}
+
+pruefe_umzug() {
+    local vorher
+    # Ein Schlagwort dient als Merkmal des alten Archivs.
+    datenbank() { docker exec -i "$(docker ps -q --filter label=com.docker.compose.project=steuerarchiv --filter label=com.docker.compose.service=db)" psql -At -U paperless paperless "$@"; }
+    datenbank -c "insert into documents_tag (name, color, is_inbox_tag, match, matching_algorithm, is_insensitive) values ('Umzug', '#a6cee3', false, '', 1, true)" >/dev/null
+    vorher=$(sudo cat "$DATEN/geheimnisse/datenbank" | sha256sum)
+    richte_sicherung_ein
+    sudo systemctl stop steuerarchiv
+    sudo rm /etc/steuerarchiv/laufwerk.conf
+    leere
+    anlegen "$ABDRUCK" >/dev/null || schlecht "neues Laufwerk wird angelegt"
+    printf '%s\n' "$PASSWORT" "$PASSWORT" | sudo scripts/sicherung.sh zurueckspielen || schlecht "Sicherung kommt auf das neue Laufwerk"
+    sudo scripts/dienst.sh einrichten || schlecht "Startdienst nimmt das zurückgespielte Archiv"
+    laeuft || schlecht "zurückgespieltes Archiv antwortet"
+    [ "$(datenbank -c "select count(*) from documents_tag where name = 'Umzug'")" = 1 ] || schlecht "der Inhalt ist zurück"
+    [ "$vorher" = "$(sudo cat "$DATEN/geheimnisse/datenbank" | sha256sum)" ] || schlecht "die Geheimnisse sind zurück"
+    gut "auf einem neuen Laufwerk läuft das Archiv aus der Sicherung weiter"
 }
 
 if [ "$TEIL" = anlegen ]; then pruefe_ablehnungen; fi

@@ -41,7 +41,34 @@ Bricht das Verschlüsseln durch einen Stromausfall ab, hält das Skript das Lauf
 
 Die Verschlüsselung schützt das Laufwerk und Kopien davon, wenn der zweite Rechner nicht erreichbar ist. Sie schützt nicht vor jemandem, der in den laufenden Server eindringt.
 
-### Nur ausprobieren
+## Sichern
+
+Jede Nacht gegen 01:40 Uhr (Zeitzone des Servers) schreibt Paperless einen vollständigen Export, dazu kommt ein Abzug der Datenbank. Beides geht mit [restic](https://restic.net/) verschlüsselt auf einen zweiten Rechner. War der Server um diese Zeit aus, wird die Sicherung nachgeholt.
+
+1. **Ziel:** Auf dem zweiten Rechner den [rest-server](https://github.com/restic/rest-server) mit `--append-only --private-repos` und eigenem Zugang für das Archiv einrichten, nur für den Server erreichbar. Mit diesem Zugang lässt sich dann nichts löschen oder überschreiben. Das schützt nur, solange der Server auf keinem anderen Weg an den zweiten Rechner kommt, auch nicht über einen dritten.
+2. **Zugang:** `sudo apt install restic`, dann `/etc/steuerarchiv/sicherung.conf` anlegen, nur für root lesbar (`sudo install -m 600 /dev/null /etc/steuerarchiv/sicherung.conf`), mit drei Zeilen: `RESTIC_REPOSITORY=rest:http://<zweiter Rechner>:<Port>/<Zugang>/`, `RESTIC_REST_USERNAME=<Zugang>` und `RESTIC_REST_PASSWORD=<Kennwort>`.
+3. **Einschalten:** `sudo scripts/dienst.sh einrichten`, dann `sudo scripts/sicherung.sh einrichten`. Dabei vergibst du ein Sicherungs-Passwort. Es gehört in den Passwortmanager: Auf dem Server liegt es nur auf dem verschlüsselten Laufwerk, und ohne es ist die Sicherung wertlos.
+4. **Zurückspielen üben:** `sudo scripts/sicherung.sh probe` holt die letzte Sicherung in ein zweites, abgeschottetes Paperless, vergleicht jeden Eintrag, jede Prüfsumme und die Suche mit dem Export und löscht die Kopie wieder. Das braucht vorübergehend noch einmal bis zu 2,7 GB Arbeitsspeicher und den doppelten Platz des Exports. Nach jeder neuen Version und sonst alle paar Monate wiederholen.
+
+Gut zu wissen:
+
+- Der Export verdoppelt den Platz, den die Dokumente auf dem Laufwerk brauchen. Gesichert wird nur, wenn daneben noch einmal so viel frei ist wie die Dokumente belegen, denn umbenannte Belege liegen zeitweise doppelt im Export. Die Probe braucht etwa das Doppelte.
+- Alte Stände bleiben alle erhalten, nichts wird von selbst aufgeräumt. Unveränderte Dateien belegen am Ziel nur einmal Platz.
+- Scheitert die nächtliche Sicherung, bekommt `/etc/steuerarchiv/melden` das als Satz. Den Grund nennt `journalctl -u steuerarchiv-sicherung`, die Einzelheiten `/srv/archiv/sicherung/protokoll`; sie stehen nicht im Systemprotokoll, weil sie Dateinamen nennen können.
+- Läuft gar keine Sicherung, meldet sich auch nichts. Eine Überwachung prüft deshalb `/var/lib/steuerarchiv/sicherung-ok`: Dort steht der Zeitpunkt der letzten vollständigen Sicherung in Sekunden seit 1970.
+
+### Ernstfall: Server oder Laufwerk verloren
+
+Du brauchst das Sicherungs-Passwort und den Zugang zum Ziel, beides aus dem Passwortmanager, und dieses Projekt in der Version, mit der gesichert wurde: Paperless liest nur Exporte der eigenen Version zuverlässig ein.
+
+1. Neues Laufwerk verschlüsseln wie unter „Einrichten“, Schritte 1 und 2.
+2. restic installieren und `/etc/steuerarchiv/sicherung.conf` anlegen wie oben.
+3. `sudo scripts/sicherung.sh zurueckspielen` holt die letzte Sicherung, liest sie ein und vergleicht sie. Ist sie unbrauchbar oder fehlt darin etwas, nennt `sudo scripts/sicherung.sh staende` alle älteren, und `sudo scripts/sicherung.sh zurueckspielen --stand <Kennung>` holt eine davon. Ein vorhandenes Archiv überschreibt der Befehl nie. Bricht er ab, vor dem nächsten Versuch die Ordner `export`, `dokumente`, `daten` und `datenbank` unter `/srv/archiv` leeren.
+4. `sudo scripts/dienst.sh einrichten`, dann `sudo scripts/sicherung.sh einrichten`, damit wieder jede Nacht gesichert wird.
+
+Konten und Kennwörter sind danach wie vorher. Zugangsschlüssel für Programme (API-Token) enthält der Export nicht, sie sind neu anzulegen.
+
+## Nur ausprobieren
 
 Mit erfundenen Belegen, ohne verschlüsseltes Laufwerk und ohne Startdienst:
 
@@ -59,7 +86,7 @@ Was die Vorlage sicherstellt:
 
 Was sie nicht verhindert: Die Container erreichen Dienste des Servers, die dessen Firewall aus Docker-Netzen zulässt, oft den Webserver auf Port 80 und 443.
 
-Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts). `tests/test_dienst.sh anlegen`, `ausfall` und `docker` spielen Verschlüsselung und Startdienst durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
+Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `sicherung` und `umzug` spielen Verschlüsselung, Startdienst und nächtliche Sicherung durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
 
 ## Mitarbeiten: Schutzprüfungen einrichten
 

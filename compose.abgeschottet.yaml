@@ -1,0 +1,11 @@
+# Zusatz zu compose.yaml für zurückgespielte Kopien: kein Port, kein Weg nach draußen,
+# und nach einem Abbruch startet Docker sie nicht von selbst wieder.
+services:
+  broker:
+    restart: "no"
+  db:
+    restart: "no"
+  webserver:
+    restart: "no"
+    ports: !reset []
+    networks: !override [intern]
