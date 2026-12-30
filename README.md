@@ -124,7 +124,7 @@ Liegen die Belege auf einem anderen Rechner, auch einem Mac, dort das Projekt kl
 
 ### Ordner vom Mac regelmäßig übernehmen
 
-`scripts/uebernehmen.sh` überträgt auf einem Mac jeden Tag um 20 Uhr neue Dateien aus Ordnern, die du nennst, auch aus iCloud. Es geht nur in eine Richtung: Die Originale werden nur gelesen, und was du auf dem Mac löschst, bleibt im Archiv.
+`scripts/uebernehmen.sh` überträgt auf einem Mac jede Stunde und nach jeder Anmeldung neue Dateien aus Ordnern, die du nennst, auch aus iCloud. Es geht nur in eine Richtung: Die Originale werden nur gelesen, und was du auf dem Mac löschst, bleibt im Archiv. Schläft der Mac oder ist er ausgeschaltet, holt er das beim Aufwachen oder nach der nächsten Anmeldung nach.
 
 1. **Vorbereiten:** Auf dem Mac das Projekt klonen, nicht nach „Dokumente“ oder „Schreibtisch“. Die SSH-Verbindung zum Server muss ohne Eingabe klappen, für den Benutzer dort gilt dasselbe wie oben.
 2. **Einstellungen** anlegen in `~/Library/Application Support/steuerarchiv/uebernahme.conf`:
@@ -135,15 +135,17 @@ Liegen die Belege auf einem anderen Rechner, auch einem Mac, dort das Projekt kl
    ```
    `ORDNER` und `AUSLASSEN` darf es mehrfach geben. Beides ohne Anführungszeichen. Ein Muster aus `*` und Bereichen wie `[0-9]` gilt nur im letzten Teil des Pfads. Mit `20[0-9][0-9]` kommt ein neuer Jahresordner von selbst dazu. `AUSLASSEN` hält jede Datei zurück, in deren Pfad der Begriff vorkommt, Groß und Klein egal. Heißt der Container des Archivs anders als üblich oder soll es zuerst in ein Probe-Archiv gehen, kommt `CONTAINER=<Name>` dazu. Ohne diese Zeile gilt `steuerarchiv-webserver-1`. Läuft auf dem Server kein Container dieses Namens, bricht die Übernahme ab, bevor sie etwas liest.
 3. **Liste ansehen:** `scripts/uebernehmen.sh liste` zeigt jede Datei, was mit ihr geschähe und in welches Archiv sie käme. Dabei wird nichts gelesen, geladen oder übertragen.
-4. **Einschalten:** `scripts/uebernehmen.sh einrichten`, dann den angezeigten Befehl für den ersten Lauf ausführen und die Frage von macOS nach dem Zugriff auf „Dokumente“ erlauben. Die Erlaubnis bekommt nur ein eigenes kleines Programm namens „Steuerarchiv“.
+4. **Einschalten:** `scripts/uebernehmen.sh einrichten`. Der erste Lauf beginnt sofort. Dabei fragt macOS nach dem Zugriff auf „Dokumente“ und nach Mitteilungen, beides erlauben. Die Erlaubnis bekommt nur ein eigenes kleines Programm namens „Steuerarchiv“.
 
 - **Nur in iCloud gespeicherte Dateien** lädt der Mac dafür nach. Gelingt das nicht, wird die Datei gemeldet und kommt beim nächsten Lauf.
+- **Gerade erst geänderte Dateien** warten, bis sie zehn Minuten unverändert sind. So kommt nichts halb Gespeichertes ins Archiv.
 - **Andere Formate,** etwa von Word und Excel, liest Paperless ohne Zusatzdienst nicht. Sie bleiben draußen und werden einmal gemeldet.
 - **Geänderte Dateien** kommen als neuer Beleg dazu, die frühere Fassung bleibt im Archiv.
-- **Probleme** zeigt der Mac als Mitteilung, Einzelheiten stehen in `~/Library/Logs/steuerarchiv-uebernahme.log`.
+- **Probleme** zeigt der Mac als Mitteilung, dasselbe Problem höchstens einmal am Tag. Einzelheiten zum letzten Lauf stehen in `~/Library/Logs/steuerarchiv-uebernahme.log`. Was das Archiv ablehnt, sendet der Mac nach einem Tag noch einmal, nach einer Änderung schon beim nächsten Lauf.
+- **Ohne Verbindung zum Server** passiert nichts, der nächste Lauf holt es nach. Erst wenn drei Tage lang keiner durchkam, erscheint eine Mitteilung.
 - **Ausbleiben bemerken:** Nach jedem Lauf ohne Probleme schreibt der Mac Zeitpunkt (Sekunden seit 1970) und Zahl der fremden Formate auf den Server nach `~/.local/state/steuerarchiv/uebernahme-ok-<Container>`, also üblicherweise `uebernahme-ok-steuerarchiv-webserver-1`. Eine Überwachung dort kann melden, wenn der Zeitpunkt zu alt wird.
 - **Einmal von Hand:** `scripts/uebernehmen.sh lauf`. **Beenden:** `scripts/uebernehmen.sh abschalten`.
-- **Erst ausprobieren:** `scripts/uebernehmen.sh vorbereiten` statt `einrichten` legt dasselbe Programm ohne täglichen Lauf an. Es überträgt nur, wenn du den angezeigten Befehl ausführst. Ein späteres `einrichten` schaltet den täglichen Lauf dazu. Was schon übernommen ist, merkt sich der Mac je Archiv getrennt.
+- **Erst ausprobieren:** `scripts/uebernehmen.sh vorbereiten` statt `einrichten` legt dasselbe Programm an, das aber nicht von selbst läuft. Es überträgt nur, wenn du den angezeigten Befehl ausführst. Ein späteres `einrichten` schaltet den stündlichen Lauf dazu. Was schon übernommen ist, merkt sich der Mac je Archiv getrennt.
 
 ## Zugang für Claude
 

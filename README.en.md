@@ -126,7 +126,7 @@ If the documents are on another computer, including a Mac, clone the project the
 
 ### Copy folders from a Mac regularly
 
-On a Mac, `scripts/uebernehmen.sh` transfers new files from folders you name every day at 8 pm, including folders in iCloud. It only goes one way: the originals are only read, and what you delete on the Mac stays in the archive.
+On a Mac, `scripts/uebernehmen.sh` transfers new files from folders you name every hour and after every login, including folders in iCloud. It only goes one way: the originals are only read, and what you delete on the Mac stays in the archive. If the Mac is asleep or switched off, it catches up when it wakes or after the next login.
 
 1. **Prepare:** clone the project on the Mac, not into "Documents" or "Desktop". The SSH connection to the server must work without any input; the user there needs the same access as above.
 2. **Settings** go into `~/Library/Application Support/steuerarchiv/uebernahme.conf`:
@@ -137,15 +137,17 @@ On a Mac, `scripts/uebernehmen.sh` transfers new files from folders you name eve
    ```
    `ORDNER` (folder) and `AUSLASSEN` (leave out) may appear several times. Write both without quotation marks. A pattern made of `*` and ranges such as `[0-9]` only works in the last part of the path. With `20[0-9][0-9]` a new folder for the year is included by itself. `AUSLASSEN` holds back every file whose path contains the term, regardless of upper and lower case. If the container of your archive has a different name than usual, or files should go to a trial archive first, add `CONTAINER=<name>`. Without this line it is `steuerarchiv-webserver-1`. If no container of that name is running on the server, the transfer stops before it reads anything.
 3. **Check the list:** `scripts/uebernehmen.sh liste` shows every file, what would happen to it and which archive it would go to. Nothing is read, downloaded or transferred.
-4. **Switch on:** `scripts/uebernehmen.sh einrichten`, then run the command it prints for the first run and allow access to "Documents" when macOS asks. Only a small program of its own called "Steuerarchiv" gets this permission.
+4. **Switch on:** `scripts/uebernehmen.sh einrichten`. The first run starts immediately. macOS then asks for access to "Documents" and for notifications; allow both. Only a small program of its own called "Steuerarchiv" gets this permission.
 
 - **Files stored only in iCloud** are downloaded by the Mac for this. If that fails, the file is reported and follows with the next run.
+- **Files changed just now** wait until they have been unchanged for ten minutes, so nothing half saved ends up in the archive.
 - **Other formats,** such as Word and Excel, cannot be read by Paperless without an additional service. They stay out and are reported once.
 - **Changed files** are added as a new document, the earlier version stays in the archive.
-- **Problems** appear as a notification on the Mac, details are in `~/Library/Logs/steuerarchiv-uebernahme.log`.
+- **Problems** appear as a notification on the Mac, the same problem at most once a day. Details of the last run are in `~/Library/Logs/steuerarchiv-uebernahme.log`. What the archive rejects is sent again after a day, or with the next run after a change.
+- **Without a connection to the server** nothing happens, the next run catches up. A notification only appears when no run has got through for three days.
 - **Noticing when it stops:** after every run without problems the Mac writes the time (seconds since 1970) and the number of unsupported formats to `~/.local/state/steuerarchiv/uebernahme-ok-<container>`, so usually `uebernahme-ok-steuerarchiv-webserver-1`, on the server. Monitoring there can raise an alarm when the time gets too old.
 - **Once by hand:** `scripts/uebernehmen.sh lauf`. **Stop it:** `scripts/uebernehmen.sh abschalten`.
-- **Try it first:** `scripts/uebernehmen.sh vorbereiten` instead of `einrichten` creates the same program without the daily run. It only transfers when you run the command it prints. Running `einrichten` later adds the daily run. The Mac keeps a separate record for each archive of what has already been transferred.
+- **Try it first:** `scripts/uebernehmen.sh vorbereiten` instead of `einrichten` creates the same program, but it does not run by itself. It only transfers when you run the command it prints. Running `einrichten` later adds the hourly run. The Mac keeps a separate record for each archive of what has already been transferred.
 
 ## Access for Claude
 
