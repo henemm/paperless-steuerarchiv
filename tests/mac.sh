@@ -58,5 +58,5 @@ auf_dem_mac() {
     for programm in docker ssh uname stat cat; do
         [ -x "$NACHGESTELLT/bin/$programm" ] || { echo "SPERRE: der Ersatz für $programm fehlt" >&2; return 97; }
     done
-    HOME=$MAC PATH=$NACHGESTELLT/bin:$PATH UEBERNAHME_WARTEZEIT=2 "$@"
+    HOME=$MAC PATH=$NACHGESTELLT/bin:$PATH UEBERNAHME_WARTEZEIT=2 UEBERNAHME_RUHEZEIT=${RUHEZEIT:-0} "$@"
 }
