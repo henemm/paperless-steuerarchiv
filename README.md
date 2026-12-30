@@ -141,7 +141,7 @@ Liegen die Belege auf einem anderen Rechner, auch einem Mac, dort das Projekt kl
 - **Gerade erst geänderte Dateien** warten, bis sie zehn Minuten unverändert sind. So kommt nichts halb Gespeichertes ins Archiv.
 - **Andere Formate,** etwa von Word und Excel, liest Paperless ohne Zusatzdienst nicht. Sie bleiben draußen und werden einmal gemeldet.
 - **Geänderte Dateien** kommen als neuer Beleg dazu, die frühere Fassung bleibt im Archiv.
-- **Probleme** zeigt der Mac als Mitteilung, dasselbe Problem höchstens einmal am Tag. Einzelheiten zum letzten Lauf stehen in `~/Library/Logs/steuerarchiv-uebernahme.log`. Was das Archiv ablehnt, sendet der Mac nach einem Tag noch einmal, nach einer Änderung schon beim nächsten Lauf.
+- **Probleme** zeigt der Mac als Mitteilung, dasselbe Problem höchstens einmal am Tag. Einzelheiten zu den letzten Läufen stehen in `~/Library/Logs/steuerarchiv-uebernahme.log`. Was das Archiv ablehnt, sendet der Mac nach einem Tag noch einmal, nach einer Änderung schon beim nächsten Lauf.
 - **Ohne Verbindung zum Server** passiert nichts, der nächste Lauf holt es nach. Erst wenn drei Tage lang keiner durchkam, erscheint eine Mitteilung.
 - **Ausbleiben bemerken:** Nach jedem Lauf ohne Probleme schreibt der Mac Zeitpunkt (Sekunden seit 1970) und Zahl der fremden Formate auf den Server nach `~/.local/state/steuerarchiv/uebernahme-ok-<Container>`, also üblicherweise `uebernahme-ok-steuerarchiv-webserver-1`. Eine Überwachung dort kann melden, wenn der Zeitpunkt zu alt wird.
 - **Einmal von Hand:** `scripts/uebernehmen.sh lauf`. **Beenden:** `scripts/uebernehmen.sh abschalten`.

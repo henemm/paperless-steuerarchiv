@@ -169,6 +169,13 @@ gelingt einrichten
 enthaelt "jede Stunde und nach jeder Anmeldung"
 grep -q '<key>StartCalendarInterval</key><dict><key>Minute</key><integer>0</integer></dict>' "$DIENSTDATEI" || schlecht "eingerichtet läuft es jede Stunde"
 grep -q '<key>RunAtLoad</key><true/>' "$DIENSTDATEI" || schlecht "eingerichtet läuft es nach der Anmeldung"
+# Einen laufenden Dienst beendet macOS nicht sofort, so lange lässt er sich nicht neu anmelden.
+cp "$NACHGESTELLT/bin/launchctl" "$ARBEIT/launchctl"; : > "$NACHGESTELLT/launchctl"
+# shellcheck disable=SC2016
+printf '[ "$1" != bootstrap ] || [ "$(grep -c bootstrap "$NACHGESTELLT/launchctl")" -ge 3 ]\n' >> "$NACHGESTELLT/bin/launchctl"
+gelingt einrichten
+[ "$(grep -c bootstrap "$NACHGESTELLT/launchctl")" = 3 ] || schlecht "das Anmelden wird wiederholt"
+cp "$ARBEIT/launchctl" "$NACHGESTELLT/bin/launchctl"
 gut "vorbereitet läuft nichts von selbst, eingerichtet jede Stunde und nach der Anmeldung"
 
 # --- Mitteilungen: Was andauert, meldet sich höchstens einmal am Tag, eine fehlende Verbindung erst nach drei Tagen ---
@@ -192,16 +199,16 @@ cp "$ARBEIT/konf" "$EIGEN/uebernahme.conf"
 touch "$NACHGESTELLT/getrennt"
 for _ in 1 2 3; do dienst; still "ohne Verbindung bleibt es still"; done
 grep -q "Keine Verbindung" "$PROTOKOLL" || schlecht "das Protokoll nennt die fehlende Verbindung"
-altere ohne-verbindung 258000; dienst; still "vor Ablauf von drei Tagen bleibt es still"
-altere ohne-verbindung 259300; dienst; enthaelt "ACHTUNG: Seit drei Tagen"
+altere ohne-erfolg 258000; dienst; still "vor Ablauf von drei Tagen bleibt es still"
+altere ohne-erfolg 259300; dienst; enthaelt "ACHTUNG: Seit drei Tagen"
 dienst; still "auch das meldet sich nicht stündlich"
 altere gemeldet 86500; dienst; enthaelt "ACHTUNG: Seit drei Tagen"
 # War der Mac tagelang aus und das WLAN ist nach der Anmeldung noch nicht da, ist das keine Störung.
-rm "$EIGEN/"{ohne-verbindung,gemeldet}
-dienst; altere ohne-verbindung 900000; dienst; still "ein einzelner Fehlversuch nach langer Pause bleibt still"
+rm "$EIGEN/"{ohne-erfolg,gemeldet}
+dienst; altere ohne-erfolg 900000; dienst; still "ein einzelner Fehlversuch nach langer Pause bleibt still"
 rm "$NACHGESTELLT/getrennt"
 MAC_DOCKER=$ARBEIT/antwort dienst
-[ ! -e "$EIGEN/ohne-verbindung" ] || schlecht "mit Verbindung beginnt das Zählen von vorn"
+[ ! -e "$EIGEN/ohne-erfolg" ] || schlecht "mit Verbindung beginnt das Zählen von vorn"
 rm "$EIGEN/gemeldet"
 # Das Skript fehlt oder stirbt ohne eigene Meldung.
 dienst "${befehl//uebernehmen.sh/fehlt.sh}"; enthaelt "ACHTUNG: Die Übernahme startet nicht"
@@ -214,6 +221,23 @@ mv "$NACHGESTELLT/bin/stat" "$ARBEIT/stat"
 printf '#!/bin/sh\nkill -9 $PPID\n' > "$NACHGESTELLT/bin/stat"; chmod +x "$NACHGESTELLT/bin/stat"
 MAC_DOCKER=$ARBEIT/antwort dienst; enthaelt "ACHTUNG: Die Übernahme ist abgebrochen"
 mv "$ARBEIT/stat" "$NACHGESTELLT/bin/stat"
+# Viele Meldungen auf einmal: Die Mitteilung nennt ihre Zahl, das Protokoll jede einzelne, auch noch nach dem nächsten Lauf.
+rm "$EIGEN/gemeldet"
+for i in 1 2 3 4 5; do echo x > "$DOK/Unterlagen 2025/Brief $i.docx"; done
+MAC_DOCKER=$ARBEIT/antwort dienst; enthaelt " weitere Meldungen"
+[ "$(wc -l <<< "$ausgabe")" = 2 ] || schlecht "die Mitteilung bleibt kurz"
+MAC_DOCKER=$ARBEIT/antwort dienst
+for i in 1 2 3 4 5; do grep -q "ACHTUNG: Format.*Brief $i.docx" "$PROTOKOLL" || schlecht "das Protokoll nennt Brief $i"; done
+rm "$DOK/Unterlagen 2025/Brief "*.docx
+# Der Server nimmt die Verbindung an, antwortet aber nie.
+printf '#!/bin/sh\nexec sleep 5\n' > "$ARBEIT/stumm"; chmod +x "$ARBEIT/stumm"
+UEBERNAHME_HOECHSTENS=1 MAC_DOCKER=$ARBEIT/stumm dienst; enthaelt "ACHTUNG: Die Übernahme ist abgebrochen"
+sleep 5
+# Lässt sich die Sperre nicht setzen, ist das kein laufender Lauf.
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$*" in *flock*) exit 2 ;; esac\nexec /usr/bin/perl "$@"\n' > "$NACHGESTELLT/bin/perl"; chmod +x "$NACHGESTELLT/bin/perl"
+scheitert lauf; enthaelt "ACHTUNG: "; ohne "Es läuft schon"
+rm "$NACHGESTELLT/bin/perl"
 gut "andauernde Probleme melden sich einmal am Tag, eine fehlende Verbindung nach drei Tagen, ein Abbruch sofort"
 
 # --- Nie zwei Läufe zugleich ---
@@ -224,9 +248,9 @@ MAC_DOCKER=$ARBEIT/antwort uebernehmen lauf > "$ARBEIT/erster" &
 for _ in $(seq 50); do ! grep -q Auszug "$NACHGESTELLT/gelesen" || break; sleep 0.1; done
 scheitert lauf
 enthaelt "Es läuft schon eine Übernahme"; ohne ACHTUNG
-cp "$PROTOKOLL" "$ARBEIT/protokoll"
-dienst; still "neben einem Lauf von Hand bleibt der Dienst still"
-cmp -s "$PROTOKOLL" "$ARBEIT/protokoll" || schlecht "das Protokoll des vorigen Laufs bleibt"
+rm -f "$EIGEN/"{ohne-erfolg,gemeldet}
+for _ in 1 2 3; do dienst; still "neben einem Lauf von Hand bleibt der Dienst still"; done
+altere ohne-erfolg 259300; dienst; enthaelt "ACHTUNG: Seit drei Tagen"
 wait $! || true
 grep -q '^Ergebnis' "$ARBEIT/erster" || schlecht "der erste Lauf geht zu Ende"
 [ "$(grep -c Auszug "$NACHGESTELLT/gelesen")" = 1 ] || schlecht "nur ein Lauf liest"
@@ -258,7 +282,9 @@ RUHEZEIT=600 gelingt liste; enthaelt "neu: $DOK/Unterlagen 2025/Scan.txt"
 rm -r "$DOK/Unterlagen 2025/"{Scan.txt,Beleg.pdf.download}
 summen > "$ARBEIT/vorher"
 gut "gerade erst Geändertes und halbe Downloads werden nicht übernommen und nicht als Problem gemeldet"
+touch "$EIGEN/ohne-erfolg"
 gelingt abschalten
+[ ! -e "$EIGEN/ohne-erfolg" ] || schlecht "nach dem Abschalten beginnt das Zählen von vorn"
 find "$EIGEN" -type f ! -name uebernahme.conf -delete
 
 # --- Erste Übernahme, eine Datei lässt sich nicht laden ---

@@ -31,9 +31,13 @@ WARTEZEIT=${UEBERNAHME_WARTEZEIT:-600}
 # So lange muss eine Datei unverändert sein, in Sekunden. Vorher schreibt vielleicht noch ein Scanner oder Browser daran.
 RUHEZEIT=${UEBERNAHME_RUHEZEIT:-600}
 TAG=86400
+# Nach so vielen Sekunden bricht der Dienst einen Lauf ab, etwa weil der Server zwar verbunden ist, aber nie antwortet.
+HOECHSTENS=${UEBERNAHME_HOECHSTENS:-$TAG}
 # Lauf endete, ohne dass etwas falsch ist: Server nicht erreichbar, oder es läuft schon einer.
 OHNE_VERBINDUNG=75 LAEUFT_SCHON=76
 DIENST=de.steuerarchiv.uebernahme
+# Zeitpunkte der Dienstläufe seit dem letzten, der durchkam
+OHNE_ERFOLG=$EIGEN/ohne-erfolg
 PROGRAMM=$EIGEN/Steuerarchiv.app
 DIENSTDATEI=$HOME/Library/LaunchAgents/$DIENST.plist
 PROTOKOLL=$HOME/Library/Logs/steuerarchiv-uebernahme.log
@@ -48,8 +52,13 @@ ohne_verbindung() { echo "Keine Verbindung zum Server, der nächste Lauf holt es
 # launchd startet den Dienst nie doppelt, ein Lauf von Hand käme aber dazu. Die Sperre endet mit dem Lauf, auch nach einem Absturz.
 sperre() {
     exec 9< "$EIGEN"
-    perl -MFcntl=:flock -e 'open my $s, "<&=", 9 or die; flock $s, LOCK_EX | LOCK_NB or exit 1' ||
-        { echo "Es läuft schon eine Übernahme"; exit $LAEUFT_SCHON; }
+    local status=0
+    perl -MErrno -MFcntl=:flock -e 'open my $s, "<&=", 9 or exit 2; flock $s, LOCK_EX | LOCK_NB or exit($!{EWOULDBLOCK} ? 1 : 2)' || status=$?
+    case $status in
+        0) ;;
+        1) echo "Es läuft schon eine Übernahme"; exit $LAEUFT_SCHON ;;
+        *) fehler "Es ließ sich nicht feststellen, ob schon eine Übernahme läuft" ;;
+    esac
 }
 
 # --- Einstellungen: Zeile für Zeile, ein Tippfehler hält an, statt etwas durchzulassen ---
@@ -219,7 +228,7 @@ kopiere() {
         return
     fi
     # Denselben Inhalt nur einmal senden, auch wenn er unter mehreren Namen vorliegt.
-    if cut -f 1 "$ARBEIT/merkzettel" | grep -qxF -- "$summe"; then
+    if grep -q "^$summe"$'\t' "$ARBEIT/merkzettel"; then
         printf '%s\t%s\n' "$summe" "${3% *} $1" >> "$MERKZETTEL"
         rm -rf "$ordner"; return
     fi
@@ -262,19 +271,19 @@ sende() {
 # --- Dienst ---
 # Ein Lauf, der nur ausgibt, was der Mac mitteilen soll: Neues sofort, Andauerndes höchstens einmal am Tag.
 dienst() {
-    local zeile jetzt status=0 fehlversuche=$EIGEN/ohne-verbindung gemeldet=$EIGEN/gemeldet
-    "$HIER/uebernehmen.sh" lauf > "$ARBEIT/protokoll" 2>&1 || status=$?
+    local zeile jetzt anzahl status=0 gemeldet=$EIGEN/gemeldet
+    # Die Frist gilt auch nach „exec“ weiter.
+    perl -e 'alarm shift; exec @ARGV or die' "$HOECHSTENS" "$HIER/uebernehmen.sh" lauf > "$ARBEIT/protokoll" 2>&1 || status=$?
     jetzt=$(date +%s)
     case $status in
-        "$LAEUFT_SCHON") return ;;
-        "$OHNE_VERBINDUNG")
-            echo "$jetzt" >> "$fehlversuche"
+        "$LAEUFT_SCHON"|"$OHNE_VERBINDUNG")
+            echo "$jetzt" >> "$OHNE_ERFOLG"
             # Mindestens drei Versuche: Nach tagelanger Pause scheitert der erste oft nur, weil das WLAN noch fehlt.
-            if [ $((jetzt - $(head -n 1 "$fehlversuche"))) -ge $((3 * TAG)) ] && [ "$(wc -l < "$fehlversuche")" -ge 3 ]; then
-                echo "ACHTUNG: Seit drei Tagen keine Verbindung zum Server, neue Unterlagen fehlen im Archiv" >> "$ARBEIT/protokoll"
+            if [ $((jetzt - $(head -n 1 "$OHNE_ERFOLG"))) -ge $((3 * TAG)) ] && [ "$(wc -l < "$OHNE_ERFOLG")" -ge 3 ]; then
+                echo "ACHTUNG: Seit drei Tagen kam keine Übernahme zustande, neue Unterlagen fehlen im Archiv" >> "$ARBEIT/protokoll"
             fi ;;
         *)
-            rm -f "$fehlversuche"
+            rm -f "$OHNE_ERFOLG"
             [ $status = 0 ] || grep -q '^Ergebnis' "$ARBEIT/protokoll" || echo "ACHTUNG: Die Übernahme ist abgebrochen" >> "$ARBEIT/protokoll" ;;
     esac
     vom_letzten_tag "$gemeldet" > "$ARBEIT/gemeldet"
@@ -283,10 +292,15 @@ dienst() {
         if grep -qxF -- "$zeile" "$ARBEIT/schon-gemeldet"; then continue; fi
         printf '%s\t%s\n' "$jetzt" "$zeile" >> "$ARBEIT/gemeldet"
         echo "$zeile"
-    done | tail -n 2
+    done > "$ARBEIT/neu"
     cp "$ARBEIT/gemeldet" "$gemeldet"
+    # Das Protokoll reicht einige Tage zurück, denn manches steht nur in einem Lauf, etwa der Grund einer Ablehnung.
     mkdir -p "$(dirname "$PROTOKOLL")"
-    cp "$ARBEIT/protokoll" "$PROTOKOLL"
+    { [ ! -e "$PROTOKOLL" ] || cat "$PROTOKOLL"; echo "--- $(date '+%Y-%m-%d %H:%M')"; cat "$ARBEIT/protokoll"; } | tail -n 5000 > "$ARBEIT/protokoll-neu"
+    cp "$ARBEIT/protokoll-neu" "$PROTOKOLL"
+    # Eine Mitteilung hat nur Platz für wenige Zeilen.
+    anzahl=$(wc -l < "$ARBEIT/neu")
+    if [ "$anzahl" -le 2 ]; then cat "$ARBEIT/neu"; else tail -n 1 "$ARBEIT/neu"; echo "und $((anzahl - 1)) weitere Meldungen, siehe Protokoll"; fi
 }
 
 # macOS gibt „Dokumente“ je Programm frei. Ein eigenes kleines Programm bekommt die Erlaubnis nur für diese Übernahme,
@@ -312,6 +326,7 @@ ENDE
 
 # $1 = Zeitplan oder nichts
 richte_ein() {
+    local versuche=0
     baue_programm
     mkdir -p "$(dirname "$DIENSTDATEI")"
     # Ohne MaterializeDatalessFiles lädt macOS für Dienste nichts aus iCloud nach.
@@ -326,13 +341,18 @@ $1
 </dict></plist>
 ENDE
     launchctl bootout "gui/$UID/$DIENST" 2>/dev/null || true
-    launchctl bootstrap "gui/$UID" "$DIENSTDATEI"
+    # Einen laufenden Dienst beendet macOS nicht sofort, so lange scheitert das Anmelden.
+    until launchctl bootstrap "gui/$UID" "$DIENSTDATEI" 2>/dev/null; do
+        versuche=$((versuche + 1))
+        [ $versuche -lt 30 ] || fehler "Der Dienst ließ sich nicht anmelden"
+        sleep 1
+    done
 }
 
 [ $# = 1 ] || fehler "Aufruf: uebernehmen.sh liste | lauf | vorbereiten | einrichten | abschalten"
 if [ "$1" = abschalten ]; then
     launchctl bootout "gui/$UID/$DIENST" 2>/dev/null || true
-    rm -rf "$DIENSTDATEI" "$PROGRAMM" "$EIGEN/programm.applescript"
+    rm -rf "$DIENSTDATEI" "$PROGRAMM" "$EIGEN/programm.applescript" "$OHNE_ERFOLG"
     echo "Abgeschaltet."; exit
 fi
 umask 077
