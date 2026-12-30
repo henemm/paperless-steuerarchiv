@@ -104,6 +104,31 @@ Everything else is blocked for both: uploading, deleting, the bin, changing titl
 - **Your own workflows:** While there is an enabled one that reacts to changed documents or runs on a schedule and does more than send an email, "pflegen" is blocked. Otherwise setting a tag could trigger a deletion, for example.
 - **New version of Paperless:** The guard is only valid for the version it was tested with; Paperless does not start with any other. When upgrading, change `VERSION` in `sperre/apps.py` and the image in `compose.yaml` together, and only roll it out once `tests/test_konten.sh` passes with it.
 
+## Connect Claude on your Mac
+
+Claude Code and Claude Desktop can search the archive, read documents and, if you want, maintain tags and fields. On the Mac, the program [mcp-server-paperless](https://github.com/gardenbaum/mcp-server-paperless) sits in between, pinned to version 0.6.3; it only talks to the archive and does not update itself.
+
+**Know this first:** Whatever Claude reads from the archive is sent to Anthropic, and the conversation histories stay unencrypted on the Mac. The archive itself stays on the server.
+
+You need a Mac with Apple silicon in your own Tailscale network, [uv](https://docs.astral.sh/uv/) (`brew install uv`), a clone of this project on the Mac, and on the server the two accounts with one access key each, see “Access for Claude”.
+
+1. **Install:** `scripts/claude-mac.sh einrichten https://<server>.<your-net>.ts.net:<port>` downloads the program with its own Python to `~/.local/share/steuerarchiv-claude`. Every package has to match its checksum in [claude-mac.txt](scripts/claude-mac.txt), otherwise it stops.
+2. **Allow reading:** quit Claude Desktop, then run `scripts/claude-mac.sh verbinden lesen`. Paste the key for “lesen” (read); it stays invisible. The command checks with the archive that the key belongs to the right account and adds `archiv-lesen` to Claude Desktop and, if present, to Claude Code.
+3. **Try it:** open Claude Desktop and ask something like “Which tradesman invoices did I pay in 2025? Name the documents.”
+4. **Allow maintaining,** only once you need it: quit Claude Desktop again, then run `scripts/claude-mac.sh verbinden pflegen` with the other key. By default Claude asks before every change; confirm each one, not with “always allow”.
+
+| | archiv-lesen | archiv-pflegen |
+|---|---|---|
+| Search, read documents and details, download | yes | yes |
+| Change existing tags and fields on documents | no | yes |
+| Change title, date or text, upload, create tags, remove fields, delete | no | no |
+
+- **The archive draws the line,** not the program on the Mac: Paperless refuses whatever an account may not do, even if Claude tries. Documents can contain text meant to talk Claude into something. With “lesen” that can never become a change.
+- **The key lives in the keychain** of the Mac, in no file and no Claude setting. Other programs running under your user can read it there. If the Mac is lost or suspicious, revoke the key on the server.
+- **Changing at the same time:** if someone changes the same document in the browser within the same second, one of the two changes can be lost.
+- **Remove:** `scripts/claude-mac.sh trennen lesen` or `pflegen` takes entry and key off the Mac. The key stays valid in the archive until it is revoked there.
+- **New version:** only with a new version of this project, then repeat step 1. Keys and entries stay.
+
 ## Backups
 
 Every night at about 01:40 (the server's time zone) Paperless writes a full export, along with a dump of the database. [restic](https://restic.net/) sends both, encrypted, to a second computer. If the server was off at that time, the backup is made up for later.
@@ -151,7 +176,7 @@ What the template ensures:
 
 In regular operation the startup service adds a network block: Paperless cannot open connections to the server or to other devices, it can only answer. The block is a separate table called `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), independent of ufw. If it cannot be set, nothing starts. If the `nftables` service is reloaded, the block comes back by itself; if you delete all rules by hand with `nft flush ruleset`, run `sudo systemctl reload steuerarchiv` afterwards. It is missing only when you try things out without the startup service: Paperless can then reach services on the server that its firewall allows from Docker networks, often the web server on ports 80 and 443.
 
-Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_start.sh` (a failed start names the reason), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive), `tests/test_ordnung.sh` (setting up the scheme), `tests/test_import.sh` (import, duplicates, damaged files), `tests/test_konten.sh` (what the accounts for Claude may and may not do, a good four minutes). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` and `umzug` run through encryption, startup service, network block and nightly backup; this changes the computer and only runs on a throwaway machine.
+Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_start.sh` (a failed start names the reason), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive), `tests/test_ordnung.sh` (setting up the scheme), `tests/test_import.sh` (import, duplicates, damaged files), `tests/test_konten.sh` (what the accounts for Claude may and may not do, a good four minutes), `tests/test_claude.sh` (connecting Claude, with a simulated Mac). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` and `umzug` run through encryption, startup service, network block and nightly backup; this changes the computer and only runs on a throwaway machine.
 
 ## Contributing: set up the safety checks
 

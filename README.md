@@ -102,6 +102,31 @@ Alles andere ist für beide gesperrt: hochladen, löschen, Papierkorb, Titel, Te
 - **Eigene Arbeitsabläufe:** Gibt es einen eingeschalteten, der auf geänderte Belege reagiert oder nach Zeitplan läuft und mehr tut als eine Mail zu senden, ist „pflegen“ so lange gesperrt. Sonst könnte ein gesetzter Tag etwa das Löschen auslösen.
 - **Neue Version von Paperless:** Die Sperre gilt nur für die geprüfte Version, mit einer anderen startet Paperless nicht. Beim Wechsel `VERSION` in `sperre/apps.py` und das Abbild in `compose.yaml` zusammen ändern und erst ausliefern, wenn `tests/test_konten.sh` damit besteht.
 
+## Claude auf dem Mac verbinden
+
+Claude Code und Claude Desktop können das Archiv durchsuchen, Belege lesen und auf Wunsch Tags und Felder pflegen. Dazwischen steht auf dem Mac das Programm [mcp-server-paperless](https://github.com/gardenbaum/mcp-server-paperless) in fester Version 0.6.3; es spricht nur mit dem Archiv und aktualisiert sich nicht selbst.
+
+**Vorher wissen:** Was Claude aus dem Archiv liest, geht an Anthropic, und die Gesprächsverläufe bleiben unverschlüsselt auf dem Mac liegen. Das Archiv selbst bleibt auf dem Server.
+
+Voraussetzung: ein Mac mit Apple-Chip im eigenen Tailscale-Netz, [uv](https://docs.astral.sh/uv/) (`brew install uv`), dieses Projekt auf dem Mac geklont und auf dem Server die beiden Konten mit je einem Zugangsschlüssel, siehe „Zugang für Claude“.
+
+1. **Installieren:** `scripts/claude-mac.sh einrichten https://<server>.<dein-netz>.ts.net:<Port>` lädt das Programm samt eigenem Python nach `~/.local/share/steuerarchiv-claude`. Jedes Paket muss zu seiner Prüfsumme in [claude-mac.txt](scripts/claude-mac.txt) passen, sonst bricht es ab.
+2. **Lesen erlauben:** Claude Desktop beenden, dann `scripts/claude-mac.sh verbinden lesen`. Den Schlüssel für „lesen“ einfügen, er bleibt unsichtbar. Der Befehl prüft am Archiv, dass er zum richtigen Konto gehört, und trägt `archiv-lesen` in Claude Desktop und, wenn vorhanden, in Claude Code ein.
+3. **Ausprobieren:** Claude Desktop öffnen und etwas fragen, etwa „Welche Handwerkerrechnungen habe ich 2025 bezahlt? Nenne die Belege.“
+4. **Pflegen erlauben,** erst wenn du es brauchst: Claude Desktop wieder beenden, dann `scripts/claude-mac.sh verbinden pflegen` mit dem anderen Schlüssel. In der Grundeinstellung fragt Claude vor jeder Änderung nach; bestätige sie einzeln, nicht mit „immer erlauben“.
+
+| | archiv-lesen | archiv-pflegen |
+|---|---|---|
+| Suchen, Belege und Angaben lesen, herunterladen | ja | ja |
+| Vorhandene Tags und Felder an Belegen ändern | nein | ja |
+| Titel, Datum oder Text ändern, hochladen, Tags anlegen, Felder entfernen, löschen | nein | nein |
+
+- **Die Grenze zieht das Archiv,** nicht das Programm auf dem Mac: Was ein Konto nicht darf, lehnt Paperless ab, auch wenn Claude es versucht. In Belegen kann Text stehen, der Claude zu etwas verleiten soll. Mit „lesen“ kann daraus keine Änderung werden.
+- **Der Schlüssel liegt im Schlüsselbund** des Macs, in keiner Datei und keiner Einstellung von Claude. Andere Programme, die unter deinem Benutzer laufen, können ihn dort auslesen. Ist der Mac verloren oder verdächtig, den Schlüssel auf dem Server widerrufen.
+- **Gleichzeitig ändern:** Ändert jemand denselben Beleg in derselben Sekunde im Browser, kann eine der beiden Änderungen verloren gehen.
+- **Entfernen:** `scripts/claude-mac.sh trennen lesen` oder `pflegen` nimmt Eintrag und Schlüssel vom Mac. Im Archiv gilt der Schlüssel weiter, bis er dort widerrufen wird.
+- **Neue Version:** nur mit einer neuen Version dieses Projekts, dann Schritt 1 wiederholen. Schlüssel und Einträge bleiben.
+
 ## Sichern
 
 Jede Nacht gegen 01:40 Uhr (Zeitzone des Servers) schreibt Paperless einen vollständigen Export, dazu kommt ein Abzug der Datenbank. Beides geht mit [restic](https://restic.net/) verschlüsselt auf einen zweiten Rechner. War der Server um diese Zeit aus, wird die Sicherung nachgeholt.
@@ -149,7 +174,7 @@ Was die Vorlage sicherstellt:
 
 Dazu kommt im Betrieb die Netzsperre des Startdienstes: Paperless kann keine Verbindung zum Server oder zu anderen Geräten aufbauen, nur antworten. Sie steht als eigene Tabelle `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), unabhängig von ufw. Lässt sie sich nicht setzen, startet nichts. Wird der Dienst `nftables` neu geladen, kommt sie von selbst wieder; wer mit `nft flush ruleset` von Hand alle Regeln löscht, braucht danach `sudo systemctl reload steuerarchiv`. Nur beim Ausprobieren ohne Startdienst fehlt sie: Dann erreicht Paperless Dienste des Servers, die dessen Firewall aus Docker-Netzen zulässt, oft den Webserver auf Port 80 und 443.
 
-Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_start.sh` (ein gescheiterter Start nennt den Grund), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts), `tests/test_ordnung.sh` (Ordnung einrichten), `tests/test_import.sh` (Import, Doppeltes, Defektes), `tests/test_konten.sh` (was die Konten für Claude dürfen und was nicht, gut vier Minuten). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` und `umzug` spielen Verschlüsselung, Startdienst, Netzsperre und nächtliche Sicherung durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
+Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_start.sh` (ein gescheiterter Start nennt den Grund), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts), `tests/test_ordnung.sh` (Ordnung einrichten), `tests/test_import.sh` (Import, Doppeltes, Defektes), `tests/test_konten.sh` (was die Konten für Claude dürfen und was nicht, gut vier Minuten), `tests/test_claude.sh` (Claude verbinden, mit nachgestelltem Mac). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` und `umzug` spielen Verschlüsselung, Startdienst, Netzsperre und nächtliche Sicherung durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
 
 ## Mitarbeiten: Schutzprüfungen einrichten
 

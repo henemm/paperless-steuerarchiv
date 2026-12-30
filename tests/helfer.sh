@@ -21,7 +21,7 @@ aufraeumen() {
     trap - EXIT
     set +e
     [ -f "$ARBEIT/konf" ] && docker compose -p "$PROJEKT" --env-file "$ARBEIT/konf" down -v --timeout 20 >/dev/null 2>&1
-    docker rm -f "$PROJEKT-ziel" >/dev/null 2>&1
+    docker rm -f "$PROJEKT-ziel" "$PROJEKT-mac" >/dev/null 2>&1
     # Die Datenbank legt Dateien unter fremder Kennung an, deshalb räumt ein Container auf.
     docker run --rm --network none --entrypoint sh -v "$ARBEIT:/weg" "$DB_IMAGE" -c 'rm -rf /weg/*' >/dev/null 2>&1
     rm -rf "$ARBEIT"
