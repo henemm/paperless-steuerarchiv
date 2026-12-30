@@ -106,6 +106,10 @@ for ziel in "$S/Steuer a" "$S/fehlt"; do
     scheitert liste
     enthaelt "$S/Belege für 2026 ist ein Verweis"
 done
+konf SERVER=archivserver "ORDNER=$S/Belege für 2026/"
+ln -sfn "$S/Steuer a" "$S/Belege für 2026"
+scheitert liste
+enthaelt "ist ein Verweis"
 rm -r "$S"
 konf SERVER=archivserver "$ORDNER" "AUSLASSEN=müllerbau " AUSLASSEN=Geheim
 gut "Umlaute, eckige Klammern und ß gelten in jeder Schreibweise, Verweise werden genannt"

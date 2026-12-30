@@ -40,7 +40,7 @@ lies_einstellungen() {
         case "$zeile" in ''|'#'*) continue ;; esac
         wert=$(sed -e 's/^[^=]*=//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$zeile")
         [ -n "$wert" ] || fehler "Leere Angabe in uebernahme.conf: $zeile"
-        case "$wert" in [\"\']*|„*|“*|”*|‚*|‘*|’*|»*|«*|*' #'*) fehler "Ohne Anführungszeichen und Kommentar angeben: $zeile" ;; esac
+        case "$wert" in [\"\']*|'„'*|'“'*|'”'*|'‚'*|'‘'*|'’'*|'»'*|'«'*|*' #'*) fehler "Ohne Anführungszeichen und Kommentar angeben: $zeile" ;; esac
         case "$zeile" in
             SERVER=*) SERVER=$wert ;;
             ORDNER=*) merke_ordner "$wert" ;;
@@ -61,6 +61,7 @@ merke_ordner() {
     # Die Tilde steht hier wörtlich in den Einstellungen.
     # shellcheck disable=SC2088
     case "$muster" in '~/'*) muster=$HOME/${muster#??} ;; esac
+    while [[ "$muster" = */ ]]; do muster=${muster%/}; done
     [[ "$muster" = /* ]] || fehler "ORDNER braucht einen vollständigen Pfad: $1"
     if [ -d "$muster" ]; then echo "$muster"; else find "$(dirname "$muster")" -mindepth 1 -maxdepth 1 \( -type d -o -type l \) || true; fi > "$ARBEIT/kandidaten"
     name=$(basename "$muster" | einheitlich)
