@@ -4,14 +4,15 @@
 # Aufruf: uebernehmen.sh liste | lauf | vorbereiten | einrichten | abschalten
 #   liste       zeigt, was übernommen würde; liest keine Inhalte, lädt nichts und sendet nichts
 #   lauf        überträgt, was noch nicht übernommen ist
-#   vorbereiten wie einrichten, aber ohne täglichen Lauf: überträgt nur, wenn man es anstößt
-#   einrichten  überträgt ab jetzt täglich um 20 Uhr
+#   vorbereiten wie einrichten, aber nichts läuft von selbst: überträgt nur, wenn man es anstößt
+#   einrichten  überträgt ab jetzt jede Stunde und nach jeder Anmeldung
 #   abschalten  beendet das wieder; Einstellungen und Merkzettel bleiben
 # Einstellungen: ~/Library/Application Support/steuerarchiv/uebernahme.conf, siehe README. Nur Mittel des Macs, also bash 3.2.
+# Den Befehl „dienst“ ruft nur das eigene kleine Programm auf: ein Lauf, der ausgibt, was als Mitteilung erscheinen soll.
 set -euo pipefail
 export LC_ALL=C
 
-# „ACHTUNG“ steht vor allem, was Aufmerksamkeit braucht; daran erkennt es auch der tägliche Dienst.
+# „ACHTUNG“ steht vor allem, was Aufmerksamkeit braucht; daran erkennt es auch der Dienst.
 fehler() { echo "ACHTUNG: $*" >&2; exit 1; }
 problem() { echo "ACHTUNG: $*"; probleme=$((probleme + 1)); }
 [ "$(uname)" = Darwin ] || fehler "uebernehmen.sh läuft nur auf dem Mac"
@@ -27,11 +28,38 @@ ZULETZT=$EIGEN/zuletzt
 FORMATE=" pdf jpg jpeg png tif tiff gif bmp webp heic txt csv md "
 # So lange darf das Laden einer Datei aus iCloud dauern, in Sekunden.
 WARTEZEIT=${UEBERNAHME_WARTEZEIT:-600}
+# So lange muss eine Datei unverändert sein, in Sekunden. Vorher schreibt vielleicht noch ein Scanner oder Browser daran.
+RUHEZEIT=${UEBERNAHME_RUHEZEIT:-600}
+TAG=86400
+# Nach so vielen Sekunden bricht der Dienst einen Lauf ab, etwa weil der Server zwar verbunden ist, aber nie antwortet.
+HOECHSTENS=${UEBERNAHME_HOECHSTENS:-$TAG}
+# Lauf endete, ohne dass etwas falsch ist: Server nicht erreichbar, oder es läuft schon einer.
+OHNE_VERBINDUNG=75 LAEUFT_SCHON=76
 DIENST=de.steuerarchiv.uebernahme
+# Zeitpunkte der Dienstläufe seit dem letzten, der durchkam
+OHNE_ERFOLG=$EIGEN/ohne-erfolg
 PROGRAMM=$EIGEN/Steuerarchiv.app
 DIENSTDATEI=$HOME/Library/LaunchAgents/$DIENST.plist
+PROTOKOLL=$HOME/Library/Logs/steuerarchiv-uebernahme.log
 ANSTOSS="Gleich jetzt: launchctl kickstart gui/$UID/$DIENST"
 probleme=0
+
+# Zeilen, die mit einem Zeitpunkt (Sekunden seit 1970) aus den letzten 24 Stunden beginnen
+vom_letzten_tag() { [ ! -e "$1" ] || awk -F '\t' -v ab=$(($(date +%s) - TAG)) '$1 > ab' "$1"; }
+# Ohne Lebenszeichen hinge ein Lauf nach einer Trennung fest, und mit ihm alle folgenden.
+auf_dem_server() { ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 "$SERVER" "$1"; }
+ohne_verbindung() { echo "Keine Verbindung zum Server, der nächste Lauf holt es nach"; exit $OHNE_VERBINDUNG; }
+# launchd startet den Dienst nie doppelt, ein Lauf von Hand käme aber dazu. Die Sperre endet mit dem Lauf, auch nach einem Absturz.
+sperre() {
+    exec 9< "$EIGEN"
+    local status=0
+    perl -MErrno -MFcntl=:flock -e 'open my $s, "<&=", 9 or exit 2; flock $s, LOCK_EX | LOCK_NB or exit($!{EWOULDBLOCK} ? 1 : 2)' || status=$?
+    case $status in
+        0) ;;
+        1) echo "Es läuft schon eine Übernahme"; exit $LAEUFT_SCHON ;;
+        *) fehler "Es ließ sich nicht feststellen, ob schon eine Übernahme läuft" ;;
+    esac
+}
 
 # --- Einstellungen: Zeile für Zeile, ein Tippfehler hält an, statt etwas durchzulassen ---
 lies_einstellungen() {
@@ -57,6 +85,8 @@ lies_einstellungen() {
     CONTAINER=${CONTAINER:-${ARCHIV_CONTAINER:-steuerarchiv-webserver-1}}
     [[ "$CONTAINER" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fehler "Ungültiger CONTAINER: $CONTAINER"
     MERKZETTEL=$MERKZETTEL-$CONTAINER
+    # Was dieses Archiv ablehnte, mit Zeitpunkt.
+    GESCHEITERT=$EIGEN/gescheitert-$CONTAINER
     [ -s "$ARBEIT/ordner" ] || fehler "In uebernahme.conf fehlt ORDNER"
 }
 
@@ -89,10 +119,8 @@ merke_ordner() {
 # Docker nimmt auch den Anfang einer Kennung an und träfe so womöglich ein anderes Archiv.
 pruefe_ziel() {
     local antwort status=0
-    # Der Name ist oben geprüft und soll hier schon eingesetzt werden.
-    # shellcheck disable=SC2029
-    antwort=$(ssh -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "docker inspect --type container -f '{{.Name}} {{.State.Running}}' $CONTAINER") || status=$?
-    [ $status != 255 ] || fehler "Der Server ist nicht erreichbar"
+    antwort=$(auf_dem_server "docker inspect --type container -f '{{.Name}} {{.State.Running}}' $CONTAINER") || status=$?
+    [ $status != 255 ] || ohne_verbindung
     [ "$antwort" = "/$CONTAINER true" ] || fehler "Auf dem Server läuft kein Archiv namens $CONTAINER, oder dem Benutzer dort fehlt der Zugriff auf Docker"
 }
 
@@ -101,8 +129,9 @@ pruefe_ziel() {
 suche_dateien() {
     local ordner
     while IFS= read -r ordner; do
-        # Verstecktes wie .DS_Store ist kein Beleg. Verweise könnten aus den genannten Ordnern hinausführen.
-        find "$ordner" -mindepth 1 -name '.*' ! -name '.*.icloud' -prune -o -type f -print0 || fehler "$ordner ist nicht vollständig lesbar"
+        # Verstecktes wie .DS_Store ist kein Beleg, ein Ordner „.download“ ein halber Download von Safari.
+        # Verweise könnten aus den genannten Ordnern hinausführen.
+        find "$ordner" -mindepth 1 \( -name '.*' ! -name '.*.icloud' -o -type d -name '*.download' \) -prune -o -type f -print0 || fehler "$ordner ist nicht vollständig lesbar"
         find "$ordner" -mindepth 1 -name '.*' -prune -o -type l -print | sed 's/^/Verweis, wird nicht gelesen: /' >&2
     done < "$ARBEIT/ordner" > "$ARBEIT/funde"
     [ "$(tr -dc '\n' < "$ARBEIT/funde" | wc -c)" -eq 0 ] || fehler "Ein Dateiname enthält einen Zeilenumbruch, bitte umbenennen"
@@ -124,12 +153,15 @@ suche_dateien() {
 
 # --- Je Datei entscheiden, im Lauf auch kopieren ---
 if command -v sha256sum >/dev/null; then pruefsumme() { sha256sum; }; else pruefsumme() { shasum -a 256; }; fi
+# $1 = Größe, Änderungszeit und Kennzeichen. Eine Zeit in der Zukunft zählt nicht, sonst wartete die Datei ewig.
+gerade_geaendert() { local alter=${1#* }; alter=$(($(date +%s) - ${alter%% *})); [ $alter -ge 0 ] && [ $alter -lt "$RUHEZEIT" ]; }
 # Kennzeichen des Macs für „liegt nur in iCloud“ (SF_DATALESS).
 nur_in_icloud() { [ $((${1##* } & 0x40000000)) != 0 ]; }
 
 gehe_durch() {
     local art=$1 wahl name pfad stand kennung endung zusatz
-    neu=0 alt=0 aus=0 fremd=0 haenger=0
+    neu=0 alt=0 aus=0 fremd=0 frisch=0 haenger=0
+    vom_letzten_tag "$GESCHEITERT" | cut -f 2- > "$ARBEIT/gescheitert"
     if [ -e "$MERKZETTEL" ]; then cp "$MERKZETTEL" "$ARBEIT/merkzettel"; else : > "$ARBEIT/merkzettel"; fi
     awk '!/^-/' "$ARBEIT/merkzettel" | cut -f 2- > "$ARBEIT/bekannt"
     cut -d ' ' -f 3- "$ARBEIT/bekannt" > "$ARBEIT/bekannte-pfade"
@@ -144,6 +176,7 @@ gehe_durch() {
         fi
         if [[ "$name" == .*.icloud ]]; then problem "nicht geladen, bitte im Finder laden: $pfad"; continue; fi
         stand=$(stat -f '%z %m %f' "$pfad") || { problem "nicht lesbar: $pfad"; continue; }
+        if gerade_geaendert "$stand"; then warte "$pfad"; continue; fi
         kennung="${stand% *} $pfad"
         endung=$(tr '[:upper:]' '[:lower:]' <<< "${name##*.}")
         if [[ "$FORMATE" != *" $endung "* ]]; then
@@ -159,6 +192,8 @@ gehe_durch() {
             alt=$((alt + 1))
         elif [ "${stand%% *}" = 0 ]; then
             problem "leer: $pfad"
+        elif [ "$art" = lauf ] && grep -qxF -- "$kennung" "$ARBEIT/gescheitert"; then
+            problem "gescheitert: $pfad"
         else
             neu=$((neu + 1)) zusatz=
             if [ "$art" = lauf ]; then kopiere "$pfad" "$name" "$stand"; continue; fi
@@ -168,9 +203,11 @@ gehe_durch() {
     done < "$ARBEIT/liste"
 }
 
+warte() { frisch=$((frisch + 1)); echo "gerade erst geändert, kommt später: $1"; }
+
 # $1 = Pfad, $2 = Name der Kopie, $3 = Größe, Änderungszeit und Kennzeichen
 kopiere() {
-    local ordner=$ARBEIT/kopien/$neu summe nummer nachher status=0
+    local ordner=$ARBEIT/kopien/$neu summe nummer nachher='' status=0
     if nur_in_icloud "$3" && [ $haenger -ge 3 ]; then problem "nicht geladen, neuer Versuch beim nächsten Lauf: $1"; return; fi
     mkdir -p "$ordner"
     # Lesen lädt die Datei aus iCloud. „cp“ könnte sie als Verweis auf dieselben, noch fehlenden Daten anlegen.
@@ -186,11 +223,12 @@ kopiere() {
         # Dreimal nacheinander Frist abgelaufen (SIGALRM), wohl keine Verbindung zu iCloud: den Rest nicht mehr versuchen.
         if [ $status = 142 ]; then haenger=$((haenger + 1)); echo "$1" >> "$ZULETZT"; fi
         if nur_in_icloud "$3"; then problem "nicht geladen, neuer Versuch beim nächsten Lauf: $1"; return; fi
-        problem "nicht lesbar oder gerade geändert, kommt beim nächsten Lauf: $1"
+        if [ $status = 0 ] && [ -n "$nachher" ] && [ "${nachher% *}" != "${3% *}" ]; then warte "$1"; return; fi
+        problem "nicht lesbar, neuer Versuch beim nächsten Lauf: $1"
         return
     fi
     # Denselben Inhalt nur einmal senden, auch wenn er unter mehreren Namen vorliegt.
-    if cut -f 1 "$ARBEIT/merkzettel" | grep -qxF -- "$summe"; then
+    if grep -q "^$summe"$'\t' "$ARBEIT/merkzettel"; then
         printf '%s\t%s\n' "$summe" "${3% *} $1" >> "$MERKZETTEL"
         rm -rf "$ordner"; return
     fi
@@ -202,17 +240,21 @@ kopiere() {
 
 # --- Senden und nur merken, was Paperless bestätigt ---
 sende() {
-    local zeile rest nummer pfad ausgang offen
+    local zeile rest nummer pfad ausgang offen status=0
     eingelesen=0 vorhanden=0
     [ -s "$ARBEIT/unterwegs" ] || return 0
-    ARCHIV_CONTAINER=$CONTAINER "$HIER/importieren.sh" --server "$SERVER" "$ARBEIT/kopien" > "$ARBEIT/ausgabe" 2>&1 || true
+    ARCHIV_CONTAINER=$CONTAINER "$HIER/importieren.sh" --server "$SERVER" "$ARBEIT/kopien" > "$ARBEIT/ausgabe" 2>&1 || status=$?
     while IFS= read -r zeile; do
         ausgang=${zeile%%: *} rest=${zeile#*: }; nummer=${rest%%/*}
         pfad=$(awk -F '\t' -v n="$nummer" '$1 == n { print; exit }' "$ARBEIT/unterwegs" | cut -f 3- | cut -d ' ' -f 3-)
         case "$ausgang" in
             eingelesen) eingelesen=$((eingelesen + 1)); echo "eingelesen: $pfad" ;;
             "schon vorhanden") vorhanden=$((vorhanden + 1)); echo "schon vorhanden: $pfad" ;;
-            gescheitert) problem "gescheitert: $pfad (${rest#*: })"; echo "$nummer" >> "$ARBEIT/erledigt"; continue ;;
+            # Der Grund steht für sich, er lautet nicht immer gleich. Neu gesendet wird erst nach einem Tag oder einer Änderung.
+            gescheitert)
+                problem "gescheitert: $pfad"; echo "  Grund: ${rest#*: }"
+                awk -F '\t' -v n="$nummer" '$1 == n' "$ARBEIT/unterwegs" | cut -f 3- | sed "s/^/$(date +%s)"$'\t/' >> "$GESCHEITERT"
+                echo "$nummer" >> "$ARBEIT/erledigt"; continue ;;
             Ergebnis|*" Dateien werden übertragen.") continue ;;
             *) echo "$zeile"; continue ;;
         esac
@@ -220,17 +262,76 @@ sende() {
         awk -F '\t' -v n="$nummer" '$1 == n' "$ARBEIT/unterwegs" | cut -f 2- >> "$MERKZETTEL"
     done < "$ARBEIT/ausgabe"
     offen=$(($(cut -f 1 "$ARBEIT/unterwegs" | sort -u | wc -l) - $(wc -l < "$ARBEIT/erledigt")))
-    [ $offen = 0 ] || problem "$offen Dateien hat das Archiv nicht bestätigt, sie kommen beim nächsten Lauf"
+    [ $offen != 0 ] || return 0
+    echo "Vom Archiv nicht bestätigt: $offen"
+    [ $status != 255 ] || ohne_verbindung
+    problem "Das Archiv hat nicht alles bestätigt, der Rest kommt beim nächsten Lauf"
 }
 
-# --- Täglicher Dienst ---
+# --- Dienst ---
+# $1 = Sekunden, danach der Befehl. Beendet auch alles, was er gestartet hat: Die Shell selbst wartet sonst weiter,
+# bis etwa ein hängendes ssh zurückkommt, und hält so lange die Sperre.
+mit_frist() {
+    # shellcheck disable=SC2016
+    perl -e '
+        my $frist = shift;
+        my $kind = fork // die;
+        if (!$kind) { exec @ARGV or die }
+        $SIG{ALRM} = sub {
+            my (@alle, %kinder) = $kind;
+            for (`ps -ax -o pid= -o ppid=`) { my ($p, $eltern) = split; push @{$kinder{$eltern}}, $p }
+            for (my $i = 0; $i < @alle; $i++) { push @alle, @{$kinder{$alle[$i]} || []} }
+            kill TERM => @alle;
+        };
+        alarm $frist;
+        1 until waitpid($kind, 0) == $kind;
+        exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"
+}
+
+# Ein Lauf, der nur ausgibt, was der Mac mitteilen soll: Neues sofort, Andauerndes höchstens einmal am Tag.
+dienst() {
+    local zeile jetzt anzahl status=0 gemeldet=$EIGEN/gemeldet
+    mit_frist "$HOECHSTENS" "$HIER/uebernehmen.sh" lauf > "$ARBEIT/protokoll" 2>&1 || status=$?
+    jetzt=$(date +%s)
+    case $status in
+        "$LAEUFT_SCHON"|"$OHNE_VERBINDUNG")
+            echo "$jetzt" >> "$OHNE_ERFOLG"
+            # Mindestens drei Versuche: Nach tagelanger Pause scheitert der erste oft nur, weil das WLAN noch fehlt.
+            if [ $((jetzt - $(head -n 1 "$OHNE_ERFOLG"))) -ge $((3 * TAG)) ] && [ "$(wc -l < "$OHNE_ERFOLG")" -ge 3 ]; then
+                echo "ACHTUNG: Seit drei Tagen kam keine Übernahme zustande, neue Unterlagen fehlen im Archiv" >> "$ARBEIT/protokoll"
+            fi ;;
+        *)
+            rm -f "$OHNE_ERFOLG"
+            # Ab 128 endete der Lauf durch ein Signal, auch wenn das Ergebnis schon dasteht.
+            if [ $status -ge 128 ] || { [ $status != 0 ] && ! grep -q '^Ergebnis' "$ARBEIT/protokoll"; }; then
+                echo "ACHTUNG: Die Übernahme ist abgebrochen" >> "$ARBEIT/protokoll"
+            fi ;;
+    esac
+    vom_letzten_tag "$gemeldet" > "$ARBEIT/gemeldet"
+    cut -f 2- "$ARBEIT/gemeldet" > "$ARBEIT/schon-gemeldet"
+    { grep '^ACHTUNG' "$ARBEIT/protokoll" || true; } | while IFS= read -r zeile; do
+        if grep -qxF -- "$zeile" "$ARBEIT/schon-gemeldet"; then continue; fi
+        printf '%s\t%s\n' "$jetzt" "$zeile" >> "$ARBEIT/gemeldet"
+        echo "$zeile"
+    done > "$ARBEIT/neu"
+    cp "$ARBEIT/gemeldet" "$gemeldet"
+    # Das Protokoll reicht einige Tage zurück, denn manches steht nur in einem Lauf, etwa der Grund einer Ablehnung.
+    mkdir -p "$(dirname "$PROTOKOLL")"
+    { [ ! -e "$PROTOKOLL" ] || cat "$PROTOKOLL"; echo "--- $(date '+%Y-%m-%d %H:%M')"; cat "$ARBEIT/protokoll"; } | tail -n 5000 > "$ARBEIT/protokoll-neu"
+    cp "$ARBEIT/protokoll-neu" "$PROTOKOLL"
+    # Eine Mitteilung hat nur Platz für wenige Zeilen.
+    anzahl=$(wc -l < "$ARBEIT/neu")
+    if [ "$anzahl" -le 2 ]; then cat "$ARBEIT/neu"; else tail -n 1 "$ARBEIT/neu"; echo "und $((anzahl - 1)) weitere Meldungen, siehe Protokoll"; fi
+}
+
 # macOS gibt „Dokumente“ je Programm frei. Ein eigenes kleines Programm bekommt die Erlaubnis nur für diese Übernahme,
 # sonst bekäme sie die Shell und damit jedes Skript.
 baue_programm() {
-    local quelle=$ARBEIT/programm.applescript protokoll=$HOME/Library/Logs/steuerarchiv-uebernahme.log
+    local quelle=$ARBEIT/programm.applescript marke=$EIGEN/startet-nicht
     [[ "$HIER$HOME" != *[\"\\\']* ]] || fehler "Der Pfad enthält Anführungszeichen"
+    # Startet das Skript gar nicht, kann es das nicht selbst melden. Auch das kommt höchstens einmal am Tag.
     cat > "$quelle" <<ENDE
-set meldung to do shell script "'$HIER/uebernehmen.sh' lauf > '$protokoll' 2>&1 || grep -q '^Ergebnis' '$protokoll' || echo 'ACHTUNG: Die Übernahme ist abgebrochen' >> '$protokoll'; grep '^ACHTUNG' '$protokoll' | tail -n 2"
+set meldung to do shell script "'$HIER/uebernehmen.sh' dienst || find '$marke' -mmin -1440 | grep -q . || { touch '$marke'; echo 'ACHTUNG: Die Übernahme startet nicht'; }"
 if meldung is not "" then display notification meldung with title "Steuerarchiv"
 ENDE
     # Ein neu gebautes Programm verliert seine Erlaubnis, deshalb nur bei einer Änderung.
@@ -246,6 +347,7 @@ ENDE
 
 # $1 = Zeitplan oder nichts
 richte_ein() {
+    local versuche=0
     baue_programm
     mkdir -p "$(dirname "$DIENSTDATEI")"
     # Ohne MaterializeDatalessFiles lädt macOS für Dienste nichts aus iCloud nach.
@@ -260,40 +362,50 @@ $1
 </dict></plist>
 ENDE
     launchctl bootout "gui/$UID/$DIENST" 2>/dev/null || true
-    launchctl bootstrap "gui/$UID" "$DIENSTDATEI"
+    # Einen laufenden Dienst beendet macOS nicht sofort, so lange scheitert das Anmelden.
+    until launchctl bootstrap "gui/$UID" "$DIENSTDATEI" 2>/dev/null; do
+        versuche=$((versuche + 1))
+        [ $versuche -lt 30 ] || fehler "Der Dienst ließ sich nicht anmelden"
+        sleep 1
+    done
 }
 
 [ $# = 1 ] || fehler "Aufruf: uebernehmen.sh liste | lauf | vorbereiten | einrichten | abschalten"
 if [ "$1" = abschalten ]; then
     launchctl bootout "gui/$UID/$DIENST" 2>/dev/null || true
-    rm -rf "$DIENSTDATEI" "$PROGRAMM" "$EIGEN/programm.applescript"
+    rm -rf "$DIENSTDATEI" "$PROGRAMM" "$EIGEN/programm.applescript" "$OHNE_ERFOLG"
     echo "Abgeschaltet."; exit
 fi
 umask 077
 ARBEIT=$(mktemp -d)
 trap 'rm -rf "$ARBEIT"' EXIT; : > "$ARBEIT/unterwegs"; : > "$ARBEIT/erledigt"
+if [ "$1" = dienst ]; then dienst; exit; fi
 lies_einstellungen
 case "$1" in
     liste)
         suche_dateien
         gehe_durch liste
         echo "Ziel: $CONTAINER auf $SERVER"
-        echo "Ergebnis: $neu neu, $alt schon übernommen, $aus ausgelassen, $fremd Format nicht unterstützt" ;;
+        echo "Ergebnis: $neu neu, $alt schon übernommen, $aus ausgelassen, $fremd Format nicht unterstützt, $frisch gerade erst geändert" ;;
     lauf)
+        sperre
         pruefe_ziel
         suche_dateien
         gehe_durch lauf
         sende
-        echo "Ergebnis: $eingelesen eingelesen, $vorhanden schon vorhanden, $alt schon übernommen, $aus ausgelassen, $fremd Format nicht unterstützt, $probleme Probleme"
+        echo "Ergebnis: $eingelesen eingelesen, $vorhanden schon vorhanden, $alt schon übernommen, $aus ausgelassen, $fremd Format nicht unterstützt, $frisch gerade erst geändert, $probleme Probleme"
         [ $probleme = 0 ] || exit 1
         # Daran erkennt eine Überwachung auf dem Server, dass die Übernahme in dieses Archiv noch läuft.
-        ssh -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "umask 077; d=~/.local/state/steuerarchiv; z=\$d/uebernahme-ok-$CONTAINER; mkdir -p \$d && echo \"\$(date +%s) $fremd\" > \$z.neu && mv \$z.neu \$z" ||
-            fehler "Der Zeitpunkt ließ sich nicht auf dem Server ablegen" ;;
+        auf_dem_server "umask 077; d=~/.local/state/steuerarchiv; z=\$d/uebernahme-ok-$CONTAINER; mkdir -p \$d && echo \"\$(date +%s) $fremd\" > \$z.neu && mv \$z.neu \$z" || {
+            [ $? != 255 ] || ohne_verbindung
+            fehler "Der Zeitpunkt ließ sich nicht auf dem Server ablegen"
+        } ;;
     vorbereiten)
         richte_ein ""
-        echo "Vorbereitet, ohne täglichen Lauf. $ANSTOSS" ;;
+        echo "Vorbereitet, läuft nicht von selbst. $ANSTOSS" ;;
     einrichten)
-        richte_ein "<key>StartCalendarInterval</key><dict><key>Hour</key><integer>20</integer><key>Minute</key><integer>0</integer></dict>"
-        echo "Eingerichtet, täglich um 20 Uhr. $ANSTOSS" ;;
+        # Zur vollen Stunde statt „alle 3600 Sekunden“: Nur so holt macOS einen verschlafenen Lauf beim Aufwachen nach.
+        richte_ein "<key>RunAtLoad</key><true/><key>StartCalendarInterval</key><dict><key>Minute</key><integer>0</integer></dict>"
+        echo "Eingerichtet. Der erste Lauf beginnt jetzt, danach jede Stunde und nach jeder Anmeldung." ;;
     *) fehler "Unbekannter Befehl: $1" ;;
 esac
