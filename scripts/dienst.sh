@@ -34,8 +34,12 @@ falsch_eingestellt() {
     case "$SELBST" in
         ja) [ "$OFFEN" = /dev/mapper/archiv ] || echo "ARCHIV_GERAET gilt in $KONF nur zusammen mit ARCHIV_OEFFNET_SELBST=nein" ;;
         # So nennt findmnt das Gerät, nur damit lässt es sich später vergleichen.
-        nein) [[ "$OFFEN" =~ ^/dev/mapper/[A-Za-z0-9+_.-]+$ ]] ||
-            echo "ARCHIV_GERAET in $KONF muss /dev/mapper/<Name> heißen, bei LVM /dev/mapper/<Gruppe>-<Bereich>, nicht $OFFEN" ;;
+        nein)
+            if ! [[ "$OFFEN" =~ ^/dev/mapper/[A-Za-z0-9+_.-]+$ ]]; then
+                echo "ARCHIV_GERAET in $KONF muss /dev/mapper/<Name> heißen, bei LVM /dev/mapper/<Gruppe>-<Bereich>, nicht $OFFEN"
+            elif [ -e "$OFFEN" ] && ! lsblk -n -s -o TYPE "$OFFEN" | grep -x crypt >/dev/null; then
+                echo "$OFFEN ist nicht verschlüsselt"
+            fi ;;
         *) echo "ARCHIV_OEFFNET_SELBST kennt in $KONF nur ja und nein, nicht $SELBST" ;;
     esac
 }
@@ -59,11 +63,13 @@ haenge_ein() {
         timeout 60 clevis luks unlock -d "$ARCHIV_LAUFWERK" -n archiv ||
             scheitert "Das Laufwerk lässt sich nicht aufschließen. Ist der zweite Rechner erreichbar?"
     fi
+    # Ein verwechselter Bereich gehört womöglich einem anderen Dienst: erst nur lesen, ohne einzuhängen.
+    if [ "$SELBST" != ja ] && ! debugfs -c -R "stat /konfiguration/archiv.conf" "$OFFEN" 2>/dev/null | grep '^Inode' >/dev/null; then
+        scheitert "Auf $OFFEN liegt kein Archiv, oder das Dateisystem ist unlesbar"
+    fi
     # 1 heißt: kleine Fehler behoben.
     e2fsck -p "$OFFEN" || [ $? = 1 ] || scheitert "Das Dateisystem ist beschädigt oder wird gerade benutzt"
     mount -o nodev,nosuid "$OFFEN" "$ARCHIV_DATEN" || scheitert "Das Laufwerk lässt sich nicht einhängen"
-    # Ein verwechselter Bereich gehört womöglich einem anderen Dienst.
-    [ "$SELBST" = ja ] || [ -s "$ARCHIV_DATEN/konfiguration/archiv.conf" ] || scheitert "Auf $OFFEN liegt kein Archiv"
 }
 
 unser_laufwerk() { [ "$(findmnt -n -v -o SOURCE --mountpoint "$ARCHIV_DATEN")" = "$OFFEN" ]; }
@@ -132,8 +138,13 @@ stop() {
     # Alle Container des Servers stünden still. Der nächste Start kommt mit dem offenen Laufwerk zurecht.
     systemctl is-active --quiet docker.service || { echo "Docker läuft nicht, das Laufwerk bleibt offen"; return 0; }
     docker compose -p steuerarchiv stop || fehler "Paperless lässt sich nicht anhalten, das Laufwerk bleibt offen"
-    if unser_laufwerk; then umount "$ARCHIV_DATEN" || fehler "$ARCHIV_DATEN wird noch benutzt und bleibt offen"; fi
-    if [ "$SELBST" = ja ] && [ -e "$OFFEN" ]; then cryptsetup close archiv; fi
+    if unser_laufwerk; then
+        umount "$ARCHIV_DATEN" || fehler "$ARCHIV_DATEN wird noch benutzt und bleibt offen"
+    elif mountpoint -q "$ARCHIV_DATEN"; then
+        echo "ARCHIV: Unter $ARCHIV_DATEN ist nicht $OFFEN eingehängt, sondern etwas anderes. Es bleibt eingehängt" >&2
+    fi
+    # Mit ARCHIV_GERAET gehört auch ein Laufwerk namens „archiv“ womöglich einem anderen Dienst.
+    if [ "$SELBST" = ja ] && [ -z "${ARCHIV_GERAET:-}" ] && [ -e "$OFFEN" ]; then cryptsetup close archiv; fi
 }
 
 # Der Dienst arbeitet mit Kopien: Änderungen im Projektordner wirken erst nach erneutem Einrichten.

@@ -46,6 +46,7 @@ if [ "$MIT_LAUFWERK" = ja ]; then
     [[ "$GERAET" == /dev/mapper/* ]] || fehler "ARCHIV_GERAET in $KONF muss /dev/mapper/<Name> heißen, bei LVM /dev/mapper/<Gruppe>-<Bereich>, nicht $GERAET"
     # Sonst landeten Abzug und Export unverschlüsselt auf der Systemplatte.
     [ "$(findmnt -n -v -o SOURCE --mountpoint "$ARCHIV_DATEN")" = "$GERAET" ] || fehler "Das Laufwerk ist nicht eingehängt: $GERAET unter $ARCHIV_DATEN"
+    [ -z "${ARCHIV_GERAET:-}" ] || lsblk -n -s -o TYPE "$GERAET" | grep -x crypt >/dev/null || fehler "$GERAET ist nicht verschlüsselt"
 fi
 set -a
 # shellcheck source=/dev/null
