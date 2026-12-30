@@ -120,7 +120,7 @@ Before every commit and push, the project is checked for secrets, for terms on a
 
 1. Install [gitleaks](https://github.com/gitleaks/gitleaks) 8.30 or later.
 2. Turn on the checks: `git config core.hooksPath .githooks`
-3. Create the blocklist outside the repository (it may be empty), one term per line, such as your own names, computer names and addresses:
+3. Create the blocklist outside the repository (it may be empty), one term per line, such as your own names, computer names and addresses. Terms also match inside longer words; with a leading `=` they match only as a whole word:
    `mkdir -p ~/.config/paperless-steuerarchiv && touch ~/.config/paperless-steuerarchiv/sperrliste.txt`
 
 Check the whole history: `scripts/schutz.sh historie`. Tests: `tests/test_schutz.sh`.

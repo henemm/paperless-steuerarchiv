@@ -118,7 +118,7 @@ Vor jedem Commit und Push wird auf Geheimnisse, auf Begriffe einer privaten Sper
 
 1. [gitleaks](https://github.com/gitleaks/gitleaks) ab Version 8.30 installieren.
 2. Prüfungen einschalten: `git config core.hooksPath .githooks`
-3. Sperrliste außerhalb des Repos anlegen (sie darf leer sein), ein Begriff je Zeile, etwa eigene Namen, Rechnernamen und Adressen:
+3. Sperrliste außerhalb des Repos anlegen (sie darf leer sein), ein Begriff je Zeile, etwa eigene Namen, Rechnernamen und Adressen. Begriffe gelten auch als Wortteil, mit vorangestelltem `=` nur als ganzes Wort:
    `mkdir -p ~/.config/paperless-steuerarchiv && touch ~/.config/paperless-steuerarchiv/sperrliste.txt`
 
 Ganze Historie prüfen: `scripts/schutz.sh historie`. Tests: `tests/test_schutz.sh`.

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prüft auf Geheimnisse (gitleaks) und auf Begriffe einer privaten Sperrliste.
 # Aufruf: schutz.sh index | nachricht <datei> | historie [<commit>...] | push (Zeilen von git auf stdin)
-# Die Sperrliste liegt außerhalb des Repos, ein Begriff je Zeile, # leitet Kommentare ein:
+# Die Sperrliste liegt außerhalb des Repos, ein Begriff je Zeile, # leitet Kommentare ein.
+# Begriffe gelten auch als Wortteil, mit vorangestelltem = nur als ganzes Wort.
 #   git config schutz.sperrliste <pfad>   (sonst ~/.config/paperless-steuerarchiv/sperrliste.txt)
 # Ohne Sperrliste oder gitleaks wird angehalten. Treffer werden nie im Wortlaut ausgegeben.
 set -euo pipefail
@@ -22,16 +23,24 @@ git() { command git -c core.quotepath=false "$@"; }
 
 ARBEIT=$(mktemp -d)
 trap 'rm -rf "$ARBEIT"' EXIT
-sed -e 's/\r$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$LISTE" | { grep -v -e '^#' -e '^$' || true; } > "$ARBEIT/liste"
+sed -e 's/\r$//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$LISTE" | { grep -v -e '^#' -e '^$' || true; } > "$ARBEIT/alle"
+{ grep -v '^=' "$ARBEIT/alle" || true; } > "$ARBEIT/liste"
+sed -n 's/^=[[:space:]]*\(.\)/\1/p' "$ARBEIT/alle" > "$ARBEIT/woerter"
+
+# $1 = Begriffe, $2 = Datei mit zu prüfendem Text, $3 = Bezeichnung, $4 = -w für ganze Wörter
+abgleich() {
+    local anzahl status=0
+    # Bei leerer Liste gibt grep keine Anzahl aus.
+    [ -s "$1" ] || return 0
+    anzahl=$(grep -a -i -F ${4:+"$4"} -c -f "$1" -- "$2") || status=$?
+    [ "$status" -le 1 ] || fehler "Abgleich mit der Sperrliste ist gescheitert ($3)"
+    [ "$anzahl" = 0 ] || fehler "$anzahl Zeile(n) mit Begriffen der Sperrliste in: $3"
+}
 
 # $1 = Datei mit zu prüfendem Text, $2 = Bezeichnung
 gegen_liste() {
-    local anzahl status=0
-    # Bei leerer Liste gibt grep keine Anzahl aus.
-    [ -s "$ARBEIT/liste" ] || return 0
-    anzahl=$(grep -a -i -F -c -f "$ARBEIT/liste" -- "$1") || status=$?
-    [ "$status" -le 1 ] || fehler "Abgleich mit der Sperrliste ist gescheitert ($2)"
-    [ "$anzahl" = 0 ] || fehler "$anzahl Zeile(n) mit Begriffen der Sperrliste in: $2"
+    abgleich "$ARBEIT/liste" "$1" "$2"
+    abgleich "$ARBEIT/woerter" "$1" "$2" -w
 }
 
 # Binärdateien lassen sich nicht verlässlich prüfen und gehören nicht ins Repo.

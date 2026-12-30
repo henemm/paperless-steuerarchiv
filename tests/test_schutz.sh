@@ -55,6 +55,17 @@ git tag -a v1 -m "Musterfrau"
 erwarte stopp "Sperrwort im Tag" git push -q origin v1
 git tag -d v1 >/dev/null
 
+printf 'Musterfrau\n=Tina\n=\n' > "$T/liste.txt"
+echo "Kantinabetrieb" > f.txt; git add f.txt
+erwarte ok "ganzes Wort nur als Wortteil" scripts/schutz.sh index
+echo "Gruß an tina." > f.txt; git add f.txt
+erwarte stopp "ganzes Wort" scripts/schutz.sh index
+echo "an Musterfrauen" > f.txt; git add f.txt
+erwarte stopp "Begriff ohne = auch als Wortteil" scripts/schutz.sh index
+echo "tina" > "$T/nachricht"
+erwarte stopp "ganzes Wort in der Nachricht" scripts/schutz.sh nachricht "$T/nachricht"
+git reset -q --hard origin/main
+
 printf '\0\1\2' > e.bin; git add e.bin
 erwarte stopp "Binärdatei" git commit -qm zwei
 git reset -q --hard origin/main
