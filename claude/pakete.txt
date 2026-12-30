@@ -1,7 +1,7 @@
-# Der MCP-Server für Claude mit allen Bausteinen, jeder mit fester Version und Prüfsumme. Benutzt von claude-mac.sh.
+# Der MCP-Server für Claude mit allen Bausteinen, jeder mit fester Version und Prüfsumme. Grundlage für den Dienst auf dem Server.
 # Erzeugt aus der uv.lock des geprüften Standes v0.6.3 von https://github.com/gardenbaum/mcp-server-paperless mit
 #   uv export --frozen --no-dev --no-emit-project --no-annotate --no-header
-# Vor einer neuen Version: Quelltext und Änderungen durchsehen, dann tests/test_claude.sh bestehen.
+# Vor einer neuen Version: Quelltext und Änderungen durchsehen.
 mcp-server-paperless==0.6.3 \
     --hash=sha256:75bf2a5f66f66a05a0f64a4c63bfc56d351ad893169c9cbb5bb38eaeba5e96f2
 aiofile==3.14.0 \
