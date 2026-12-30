@@ -279,7 +279,7 @@ mit_frist() {
         if (!$kind) { exec @ARGV or die }
         $SIG{ALRM} = sub {
             my (@alle, %kinder) = $kind;
-            for (`ps -axo pid=,ppid=`) { my ($p, $eltern) = split; push @{$kinder{$eltern}}, $p }
+            for (`ps -ax -o pid= -o ppid=`) { my ($p, $eltern) = split; push @{$kinder{$eltern}}, $p }
             for (my $i = 0; $i < @alle; $i++) { push @alle, @{$kinder{$alle[$i]} || []} }
             kill TERM => @alle;
         };
@@ -302,7 +302,10 @@ dienst() {
             fi ;;
         *)
             rm -f "$OHNE_ERFOLG"
-            [ $status = 0 ] || grep -q '^Ergebnis' "$ARBEIT/protokoll" || echo "ACHTUNG: Die Übernahme ist abgebrochen" >> "$ARBEIT/protokoll" ;;
+            # Ab 128 endete der Lauf durch ein Signal, auch wenn das Ergebnis schon dasteht.
+            if [ $status -ge 128 ] || { [ $status != 0 ] && ! grep -q '^Ergebnis' "$ARBEIT/protokoll"; }; then
+                echo "ACHTUNG: Die Übernahme ist abgebrochen" >> "$ARBEIT/protokoll"
+            fi ;;
     esac
     vom_letzten_tag "$gemeldet" > "$ARBEIT/gemeldet"
     cut -f 2- "$ARBEIT/gemeldet" > "$ARBEIT/schon-gemeldet"

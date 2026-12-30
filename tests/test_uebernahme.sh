@@ -394,4 +394,11 @@ rm "$NACHGESTELLT/getrennt"
 gelingt lauf
 [ -e "$STEMPEL" ] || schlecht "nach behobener Störung wieder ein Zeitpunkt"
 gut "Gescheitertes wird bei jedem Lauf gemeldet, der Zeitpunkt auf dem Server bleibt dann aus"
+
+# --- Hängt erst der letzte Schritt, steht das Ergebnis schon da, und der Abbruch fällt trotzdem auf ---
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$*" in *uebernahme-ok*) exec sleep 60 ;; esac\nexec /usr/bin/mv "$@"\n' > "$NACHGESTELLT/bin/mv"; chmod +x "$NACHGESTELLT/bin/mv"
+UEBERNAHME_HOECHSTENS=8 dienst; enthaelt "ACHTUNG: Die Übernahme ist abgebrochen"
+rm "$NACHGESTELLT/bin/mv"
+gut "auch ein Abbruch nach dem Ergebnis wird gemeldet"
 echo "Alle Prüfungen bestanden."
