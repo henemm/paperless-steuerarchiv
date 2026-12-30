@@ -75,6 +75,18 @@ Bereich und Dokumenttyp schlägt Paperless mit der Zeit selbst vor. Es lernt dab
 
 Alles lässt sich in der Oberfläche anpassen. Ein erneuter Aufruf ändert nichts Vorhandenes, auch keine Auswahllisten. Er ergänzt aber, was dem Namen nach fehlt: Gelöschtes und Umbenanntes legt er wieder an.
 
+## Importieren
+
+`sudo scripts/importieren.sh <Ordner>` schickt alle Dateien eines Ordners samt Unterordnern als Kopie ins laufende Archiv. Die Originale werden nur gelesen, nie verändert, verschoben oder gelöscht. Einzelne Belege lassen sich auch einfach im Browser in die Oberfläche ziehen.
+
+Liegen die Belege auf einem anderen Rechner, auch einem Mac, dort das Projekt klonen und das SSH-Ziel des Servers angeben: `scripts/importieren.sh --server <SSH-Ziel> <Ordner>`. Der Benutzer auf dem Server braucht Zugriff auf Docker, also root oder ein Mitglied der Gruppe `docker`. Die Kopien gehen durch die SSH-Verbindung direkt auf das verschlüsselte Laufwerk.
+
+- **Abgleich-Ordner werden abgelehnt,** etwa aus iCloud, Syncthing, Dropbox oder Nextcloud: Darin können Dateien fehlen oder sich gerade ändern. Auf dem Mac gilt das immer auch für „Schreibtisch“ und „Dokumente“. Die Belege vorher in einen gewöhnlichen Ordner kopieren, zum Beispiel `~/Belege`.
+- **Alles oder nichts bei der Übertragung:** Paperless beginnt erst, wenn jede Datei vollständig und mit richtiger Prüfsumme angekommen ist.
+- **Ergebnis je Datei:** „eingelesen“, „schon vorhanden“ oder „gescheitert“ mit Grund. Gescheitert sind etwa defekte Dateien und Formate, die Paperless nicht kennt. Den Import kannst du beliebig oft wiederholen.
+- **Doppelte** erkennt Paperless am Inhalt, nicht am Namen: Dieselbe Datei kommt kein zweites Mal ins Archiv, auch nicht, wenn sie dort im Papierkorb liegt. Ein neuer Scan desselben Papiers ist dagegen eine andere Datei.
+- **Übersprungen** werden versteckte Dateien und Verweise auf andere Orte.
+
 ## Sichern
 
 Jede Nacht gegen 01:40 Uhr (Zeitzone des Servers) schreibt Paperless einen vollständigen Export, dazu kommt ein Abzug der Datenbank. Beides geht mit [restic](https://restic.net/) verschlüsselt auf einen zweiten Rechner. War der Server um diese Zeit aus, wird die Sicherung nachgeholt.
@@ -122,7 +134,7 @@ Was die Vorlage sicherstellt:
 
 Dazu kommt im Betrieb die Netzsperre des Startdienstes: Paperless kann keine Verbindung zum Server oder zu anderen Geräten aufbauen, nur antworten. Sie steht als eigene Tabelle `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), unabhängig von ufw. Lässt sie sich nicht setzen, startet nichts. Wird der Dienst `nftables` neu geladen, kommt sie von selbst wieder; wer mit `nft flush ruleset` von Hand alle Regeln löscht, braucht danach `sudo systemctl reload steuerarchiv`. Nur beim Ausprobieren ohne Startdienst fehlt sie: Dann erreicht Paperless Dienste des Servers, die dessen Firewall aus Docker-Netzen zulässt, oft den Webserver auf Port 80 und 443.
 
-Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts), `tests/test_ordnung.sh` (Ordnung einrichten). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` und `umzug` spielen Verschlüsselung, Startdienst, Netzsperre und nächtliche Sicherung durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
+Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts), `tests/test_ordnung.sh` (Ordnung einrichten), `tests/test_import.sh` (Import, Doppeltes, Defektes). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` und `umzug` spielen Verschlüsselung, Startdienst, Netzsperre und nächtliche Sicherung durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
 
 ## Mitarbeiten: Schutzprüfungen einrichten
 

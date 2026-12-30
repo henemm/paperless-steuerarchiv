@@ -77,6 +77,18 @@ Over time Paperless suggests area and document type by itself. It learns only fr
 
 Everything can be adjusted in the web interface. Running the command again changes nothing that exists, including the lists of choices. It does add whatever is missing by name: anything deleted or renamed is created again.
 
+## Importing
+
+`sudo scripts/importieren.sh <folder>` sends every file in a folder, including subfolders, to the running archive as a copy. The originals are only read, never changed, moved or deleted. Single documents can also simply be dragged into the web interface in the browser.
+
+If the documents are on another computer, including a Mac, clone the project there and give the server's SSH destination: `scripts/importieren.sh --server <SSH destination> <folder>`. The user on the server needs access to Docker, so root or a member of the `docker` group. The copies go through the SSH connection straight onto the encrypted drive.
+
+- **Synchronised folders are refused,** such as those from iCloud, Syncthing, Dropbox or Nextcloud: files may be missing there or changing at that moment. On a Mac this always includes "Desktop" and "Documents". Copy the documents to an ordinary folder first, for example `~/Belege`.
+- **All or nothing during transfer:** Paperless only starts once every file has arrived complete and with the right checksum.
+- **Result per file,** in German: "eingelesen" (imported), "schon vorhanden" (already there) or "gescheitert" (failed) with the reason. Damaged files and formats Paperless does not know fail, for example. You can repeat the import as often as you like.
+- **Duplicates** are recognised by content, not by name: the same file never enters the archive twice, not even if it is in the bin there. A new scan of the same paper, however, is a different file.
+- **Skipped** are hidden files and links to other places.
+
 ## Backups
 
 Every night at about 01:40 (the server's time zone) Paperless writes a full export, along with a dump of the database. [restic](https://restic.net/) sends both, encrypted, to a second computer. If the server was off at that time, the backup is made up for later.
@@ -124,7 +136,7 @@ What the template ensures:
 
 In regular operation the startup service adds a network block: Paperless cannot open connections to the server or to other devices, it can only answer. The block is a separate table called `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), independent of ufw. If it cannot be set, nothing starts. If the `nftables` service is reloaded, the block comes back by itself; if you delete all rules by hand with `nft flush ruleset`, run `sudo systemctl reload steuerarchiv` afterwards. It is missing only when you try things out without the startup service: Paperless can then reach services on the server that its firewall allows from Docker networks, often the web server on ports 80 and 443.
 
-Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive), `tests/test_ordnung.sh` (setting up the scheme). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` and `umzug` run through encryption, startup service, network block and nightly backup; this changes the computer and only runs on a throwaway machine.
+Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive), `tests/test_ordnung.sh` (setting up the scheme), `tests/test_import.sh` (import, duplicates, damaged files). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` and `umzug` run through encryption, startup service, network block and nightly backup; this changes the computer and only runs on a throwaway machine.
 
 ## Contributing: set up the safety checks
 
