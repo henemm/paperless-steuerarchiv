@@ -36,7 +36,7 @@ gesperrt() { # $1 = Meldung, danach Vorgaben
     [[ "$ausgabe" == *"SPERRE: $meldung"* ]] || schlecht "Sperre meldet $meldung ($ausgabe)"
 }
 gesperrt "kein Wegwerf-Container"
-gesperrt "steuerarchiv-webserver-1 gehört zum echten" MAC_CONTAINER=steuerarchiv-webserver-1 MAC_DOCKER=/bin/false
+for name in steuerarchiv-webserver-1 paperless 4f2a9c; do gesperrt "$name ist kein Wegwerf" MAC_CONTAINER=$name MAC_DOCKER=/bin/false; done
 # Ohne eigene Angabe zielt importieren.sh auf den Namen des echten Archivs.
 gesperrt "nicht erlaubt" MAC_CONTAINER="$PROJEKT-webserver-1" MAC_DOCKER=/bin/false
 mv "$NACHGESTELLT/bin/docker" "$ARBEIT/docker"
@@ -52,7 +52,7 @@ ORDNER='ORDNER=~/Documents/Unterlagen 20[0-9][0-9]'
 echo "Kontoauszug Muster, Sparzinsen" > "$DOK/Unterlagen 2024/Auszug.txt"
 scheitert liste
 enthaelt "uebernahme.conf"
-for zeile in "AUSLASEN=Firma" "AUSLASSEN=  " "ORDNER=Documents" "ORDNER=~/Documents/Fehlt 20[0-9][0-9]"; do
+for zeile in "AUSLASEN=Firma" "AUSLASSEN=  " "ORDNER=Documents" "ORDNER=~/Documents/Fehlt 20[0-9][0-9]" 'AUSLASSEN="Firma"' "AUSLASSEN=Firma # privat"; do
     konf SERVER=archivserver "$ORDNER" "$zeile"
     scheitert liste
     ohne "neu: "
@@ -91,15 +91,19 @@ gut "die Liste zeigt Neues, Ausgelassenes und fremde Formate, ohne zu lesen oder
 # --- Schreibweisen von Ordnern und Begriffen ---
 S=$DOK/Schreibweisen
 mkdir -p "$S/Belege für 2024" "$S/$(printf 'Belege fu\xcc\x88r 2025')" "$S/Steuer [alt]" "$S/Steuer a"
-for ordner in "$S"/*; do echo "Inhalt $ordner" > "$ordner/a.txt"; done
+ln -s "$S/Steuer a" "$S/Belege für 2026"
+for ordner in "$S"/Belege* "$S"/Steuer*; do echo "Inhalt $ordner" > "$ordner/a.txt"; done
 echo "Muster" > "$S/Steuer [alt]/GROSSHANDEL.txt"
 ln -s ../a.txt "$S/Steuer [alt]/Verweis.pdf"
 konf SERVER=archivserver "ORDNER=$S/Belege für 20[0-9][0-9]" "ORDNER=$S/Steuer [alt]" AUSLASSEN=Großhandel
 gelingt liste
 for zeile in "neu: $S/Belege für 2024/a.txt" "neu: $S/$(printf 'Belege fu\xcc\x88r 2025')/a.txt" "neu: $S/Steuer [alt]/a.txt" \
-    "ausgelassen: $S/Steuer [alt]/GROSSHANDEL.txt" "Verweis, wird nicht gelesen: $S/Steuer [alt]/Verweis.pdf" "3 neu, 0 schon übernommen, 1 ausgelassen"; do
+    "ausgelassen: $S/Steuer [alt]/GROSSHANDEL.txt" "Verweis, wird nicht gelesen: $S/Steuer [alt]/Verweis.pdf" "neu: $S/Steuer a/a.txt" "4 neu, 0 schon übernommen, 1 ausgelassen"; do
     enthaelt "$zeile"
 done
+# „Steuer a“ kommt nur über den Verweis „Belege für 2026“ dazu, nicht über das Muster „Steuer [alt]“.
+rm "$S/Belege für 2026"
+gelingt liste
 ohne "Steuer a/"
 rm -r "$S"
 konf SERVER=archivserver "$ORDNER" "AUSLASSEN=müllerbau " AUSLASSEN=Geheim
@@ -115,6 +119,9 @@ gelingt einrichten
 befehl=$(sed -n 's/^set meldung to do shell script "\(.*\)"$/\1/p' "$EIGEN/programm.applescript")
 [ -n "$befehl" ] || schlecht "Befehlszeile des Dienstes"
 [[ "$(sh -c "${befehl//uebernehmen.sh/fehlt.sh}")" == "ACHTUNG: "*abgebrochen* ]] || schlecht "auch ein Abbruch ohne eigene Meldung wird mitgeteilt"
+printf '#!/bin/sh\necho "ACHTUNG: Format"\nexit 1\n' > "$ARBEIT/halb.sh"
+chmod +x "$ARBEIT/halb.sh"
+[[ "$(sh -c "${befehl//"$PWD/scripts/uebernehmen.sh"/"$ARBEIT/halb.sh"}")" == *Format*abgebrochen* ]] || schlecht "ein Abbruch nach einer anderen Meldung wird mitgeteilt"
 gelingt abschalten
 gut "der Dienst teilt auch mit, wenn das Skript gar nicht erst läuft"
 
@@ -171,15 +178,18 @@ enthaelt "0 eingelesen"
 gut "ein neuer Jahresordner kommt von selbst dazu, Doppeltes bleibt aus, auch ohne Merkzettel"
 
 # --- Gescheitertes, leere Datei, Server nicht erreichbar ---
-# Eine Datei, die sich nie laden lässt, hält die übrigen nicht auf.
+# Dateien, die sich nie laden lassen, halten die übrigen nicht auf, ob das Laden scheitert oder hängt.
+echo "hängt immer" > "$DOK/Unterlagen 2026/a-haengt.txt"
+echo "$DOK/Unterlagen 2026/a-haengt.txt" > "$NACHGESTELLT/haengt"
 echo "nie ladbar" > "$DOK/Unterlagen 2026/a-defekt.txt"
 echo "Hundesteuer Muster" > "$DOK/Unterlagen 2026/b.txt"
-printf '%s\n' "$DOK/Unterlagen 2026/"{a-defekt,b}.txt > "$NACHGESTELLT/ausgelagert"
+printf '%s\n' "$DOK/Unterlagen 2026/"{a-defekt,a-haengt,b}.txt > "$NACHGESTELLT/ausgelagert"
 echo "$DOK/Unterlagen 2026/a-defekt.txt" > "$NACHGESTELLT/defekt"
 scheitert lauf
 enthaelt "eingelesen: $DOK/Unterlagen 2026/b.txt"
 enthaelt "ACHTUNG: nicht geladen, neuer Versuch beim nächsten Lauf: $DOK/Unterlagen 2026/a-defekt.txt"
-rm "$DOK/Unterlagen 2026/a-defekt.txt"
+enthaelt "ACHTUNG: nicht geladen, neuer Versuch beim nächsten Lauf: $DOK/Unterlagen 2026/a-haengt.txt"
+rm "$DOK/Unterlagen 2026/"a-{defekt,haengt}.txt
 head -c 3000 /dev/urandom > "$DOK/Unterlagen 2026/kaputt.pdf"
 : > "$DOK/Unterlagen 2026/leer.pdf"
 rm "$STEMPEL"

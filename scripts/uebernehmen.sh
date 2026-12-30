@@ -38,6 +38,7 @@ lies_einstellungen() {
         case "$zeile" in ''|'#'*) continue ;; esac
         wert=$(sed -e 's/^[^=]*=//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$zeile")
         [ -n "$wert" ] || fehler "Leere Angabe in uebernahme.conf: $zeile"
+        case "$wert" in [\"\']*|*' #'*) fehler "Ohne Anführungszeichen und Kommentar angeben: $zeile" ;; esac
         case "$zeile" in
             SERVER=*) SERVER=$wert ;;
             ORDNER=*) merke_ordner "$wert" ;;
@@ -59,9 +60,10 @@ merke_ordner() {
     # shellcheck disable=SC2088
     case "$muster" in '~/'*) muster=$HOME/${muster#??} ;; esac
     [[ "$muster" = /* ]] || fehler "ORDNER braucht einen vollständigen Pfad: $1"
-    if [ -d "$muster" ]; then echo "$muster"; else find "$(dirname "$muster")" -mindepth 1 -maxdepth 1 -type d || true; fi > "$ARBEIT/kandidaten"
+    if [ -d "$muster" ]; then echo "$muster"; else find "$(dirname "$muster")" -mindepth 1 -maxdepth 1 \( -type d -o -type l \) || true; fi > "$ARBEIT/kandidaten"
     name=$(basename "$muster" | einheitlich)
     while IFS= read -r ordner; do
+        [ -d "$ordner" ] || continue
         # Rechts ohne Anführungszeichen, damit das Muster gilt.
         # shellcheck disable=SC2053
         [ "$ordner" = "$muster" ] || [[ "$(einheitlich <<< "${ordner##*/}")" == $name ]] || continue
@@ -104,7 +106,7 @@ nur_in_icloud() { [ $((${1##* } & 0x40000000)) != 0 ]; }
 
 gehe_durch() {
     local art=$1 wahl name pfad stand kennung endung zusatz
-    neu=0 alt=0 aus=0 fremd=0 laden=ja
+    neu=0 alt=0 aus=0 fremd=0 haenger=0
     if [ -e "$MERKZETTEL" ]; then cp "$MERKZETTEL" "$ARBEIT/merkzettel"; else : > "$ARBEIT/merkzettel"; fi
     awk '!/^-/' "$ARBEIT/merkzettel" | cut -f 2- > "$ARBEIT/bekannt"
     cut -d ' ' -f 3- "$ARBEIT/bekannt" > "$ARBEIT/bekannte-pfade"
@@ -142,7 +144,7 @@ gehe_durch() {
 # $1 = Pfad, $2 = Name der Kopie, $3 = Größe, Änderungszeit und Kennzeichen
 kopiere() {
     local ordner=$ARBEIT/kopien/$neu summe nummer nachher status=0
-    if nur_in_icloud "$3" && [ $laden = nein ]; then problem "nicht geladen, neuer Versuch beim nächsten Lauf: $1"; return; fi
+    if nur_in_icloud "$3" && [ $haenger -ge 3 ]; then problem "nicht geladen, neuer Versuch beim nächsten Lauf: $1"; return; fi
     mkdir -p "$ordner"
     # Lesen lädt die Datei aus iCloud. „cp“ könnte sie als Verweis auf dieselben, noch fehlenden Daten anlegen.
     # Die Frist gilt auch nach „exec“ weiter und beendet ein hängendes Lesen.
@@ -151,11 +153,11 @@ kopiere() {
         nachher=$(stat -f '%z %m %f' "$1") && [ "${nachher% *}" = "${3% *}" ] && ! nur_in_icloud "$nachher" &&
         [ "$(wc -c < "$ordner/$2" | tr -d ' ')" = "${3%% *}" ]; then
         summe=$(pruefsumme < "$ordner/$2")
-        summe=${summe%% *}
+        summe=${summe%% *} haenger=0
     else
         rm -rf "$ordner"
-        # Frist abgelaufen (SIGALRM), wohl keine Verbindung zu iCloud: nicht bei jeder weiteren Datei so lange warten.
-        [ $status != 142 ] || laden=nein
+        # Dreimal nacheinander Frist abgelaufen (SIGALRM), wohl keine Verbindung zu iCloud: den Rest nicht mehr versuchen.
+        [ $status != 142 ] || haenger=$((haenger + 1))
         if nur_in_icloud "$3"; then problem "nicht geladen, neuer Versuch beim nächsten Lauf: $1"; return; fi
         problem "nicht lesbar oder gerade geändert, kommt beim nächsten Lauf: $1"
         return
@@ -201,7 +203,7 @@ baue_programm() {
     local quelle=$ARBEIT/programm.applescript protokoll=$HOME/Library/Logs/steuerarchiv-uebernahme.log
     [[ "$HIER$HOME" != *[\"\\\']* ]] || fehler "Der Pfad enthält Anführungszeichen"
     cat > "$quelle" <<ENDE
-set meldung to do shell script "'$HIER/uebernehmen.sh' lauf > '$protokoll' 2>&1 || grep -q '^ACHTUNG' '$protokoll' || echo 'ACHTUNG: Die Übernahme ist abgebrochen' >> '$protokoll'; grep -m 1 '^ACHTUNG' '$protokoll' || true"
+set meldung to do shell script "'$HIER/uebernehmen.sh' lauf > '$protokoll' 2>&1 || grep -q '^Ergebnis' '$protokoll' || echo 'ACHTUNG: Die Übernahme ist abgebrochen' >> '$protokoll'; grep '^ACHTUNG' '$protokoll' | tail -n 2"
 if meldung is not "" then display notification meldung with title "Steuerarchiv"
 ENDE
     # Ein neu gebautes Programm verliert seine Erlaubnis, deshalb nur bei einer Änderung.

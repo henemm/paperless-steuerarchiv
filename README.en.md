@@ -131,7 +131,7 @@ On a Mac, `scripts/uebernehmen.sh` transfers new files from folders you name eve
    ORDNER=~/Documents/Papers 20[0-9][0-9]
    AUSLASSEN=<term>
    ```
-   `ORDNER` (folder) and `AUSLASSEN` (leave out) may appear several times. A pattern only works in the last part of the path. With `20[0-9][0-9]` a new folder for the year is included by itself. `AUSLASSEN` holds back every file whose path contains the term, regardless of upper and lower case.
+   `ORDNER` (folder) and `AUSLASSEN` (leave out) may appear several times. Write both without quotation marks. A pattern made of `*` and ranges such as `[0-9]` only works in the last part of the path. With `20[0-9][0-9]` a new folder for the year is included by itself. `AUSLASSEN` holds back every file whose path contains the term, regardless of upper and lower case.
 3. **Check the list:** `scripts/uebernehmen.sh liste` shows every file and what would happen to it. Nothing is read, downloaded or transferred.
 4. **Switch on:** `scripts/uebernehmen.sh einrichten`, then run the command it prints for the first run and allow access to "Documents" when macOS asks. Only a small program of its own called "Steuerarchiv" gets this permission.
 
