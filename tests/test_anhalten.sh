@@ -24,8 +24,13 @@ PY
 archiv exec -T webserver cat /tmp/lang.pdf > "$ARBEIT/lang.pdf"
 curl -sS -f -o /dev/null -K "$ARBEIT/anmeldung" -F "document=@$ARBEIT/lang.pdf" "$ADRESSE/api/documents/post_document/"
 liest() { archiv top webserver | grep tesseract >/dev/null; }
-for _ in $(seq 60); do liest && break; sleep 0.5; done
-liest || schlecht "Texterkennung läuft beim Anhalten"
+# Zwischen zwei Seiten läuft kurz keine Texterkennung, deshalb zählt der erste Treffer.
+gelesen=
+for _ in $(seq 60); do
+    if liest; then gelesen=ja; break; fi
+    sleep 0.5
+done
+[ -n "$gelesen" ] || schlecht "Texterkennung läuft beim Anhalten"
 archiv stop 2>/dev/null
 ende=$(docker inspect -f '{{.State.ExitCode}}' "$(archiv ps -aq webserver)")
 [ "$ende" = 0 ] || schlecht "Anhalten wartet, bis der Beleg eingelesen ist (Ende mit $ende)"
