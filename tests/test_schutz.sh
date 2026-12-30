@@ -14,6 +14,10 @@ erwarte() { # erwarte ok|stopp <Name> <Befehl...>
 # Zusammengesetzt, damit diese Datei selbst kein Geheimnis enthält.
 GEHEIM="ghp""_$(printf 'aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6')"
 
+# Ebenso die Sitzungslinks, die Claude Code von selbst an Texte hängt.
+LINK="https://claude"".ai/code/session_01Beispiel"
+ZEILE="Claude-Session"": unbekannt"
+
 mkdir "$T/repo"; cd "$T/repo" || exit 1
 git init -q -b main; git init -q --bare "$T/fern.git"; git remote add origin "$T/fern.git"
 git config user.name test; git config user.email test@example.invalid
@@ -54,6 +58,22 @@ erwarte stopp "Sperrwort im Zweignamen" git push -q origin main:refs/heads/muste
 git tag -a v1 -m "Musterfrau"
 erwarte stopp "Sperrwort im Tag" git push -q origin v1
 git tag -d v1 >/dev/null
+
+# Auch bei leerer Sperrliste, denn so läuft die Prüfung auf GitHub.
+: > "$T/liste.txt"
+echo x > g.txt; git add g.txt
+erwarte stopp "Sitzungslink in der Nachricht" git commit -qm "zwei" -m "$LINK"
+erwarte stopp "Sitzungszeile in der Nachricht" git commit -qm "zwei" -m "$ZEILE"
+echo "Siehe $LINK." | tr "[:lower:]" "[:upper:]" > "$T/text"
+erwarte stopp "Sitzungslink in einem Text" scripts/schutz.sh nachricht "$T/text"
+echo "Sitzungslinks und die Zeile Claude-Session weglassen, siehe https://claude.ai/code" > "$T/text"
+erwarte ok "Text über Sitzungslinks" scripts/schutz.sh nachricht "$T/text"
+echo "$LINK" > g.txt; git add g.txt
+erwarte stopp "Sitzungslink in einer Datei" git commit -qm zwei
+echo x > g.txt; git add g.txt; git commit -qnm "zwei" -m "$ZEILE"
+erwarte stopp "Sitzungszeile beim Push" git push -q origin main
+erwarte stopp "Sitzungszeile in der Historie" scripts/schutz.sh historie
+git reset -q --hard origin/main
 
 printf 'Musterfrau\n=Tina\n=\n' > "$T/liste.txt"
 echo "Kantinabetrieb" > f.txt; git add f.txt

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prüft auf Geheimnisse (gitleaks) und auf Begriffe einer privaten Sperrliste.
+# Prüft auf Geheimnisse (gitleaks), auf Begriffe einer privaten Sperrliste und auf Sitzungslinks von Claude.
 # Aufruf: schutz.sh index | nachricht <datei> | historie [<commit>...] | push (Zeilen von git auf stdin)
 # Die Sperrliste liegt außerhalb des Repos, ein Begriff je Zeile, # leitet Kommentare ein.
 # Begriffe gelten auch als Wortteil, mit vorangestelltem = nur als ganzes Wort.
@@ -37,8 +37,18 @@ abgleich() {
     [ "$anzahl" = 0 ] || fehler "$anzahl Zeile(n) mit Begriffen der Sperrliste in: $3"
 }
 
+# Claude Code hängt solche Links von selbst an Commits und Pull Requests.
+# $1 = Datei mit zu prüfendem Text, $2 = Bezeichnung
+keine_sitzungslinks() {
+    local status=0
+    grep -a -i -q -E 'claude\.ai/code/session_|claude-session[:]' -- "$1" || status=$?
+    [ "$status" -le 1 ] || fehler "Suche nach Sitzungslinks ist gescheitert ($2)"
+    [ "$status" = 1 ] || fehler "Sitzungslink von Claude in: $2 (Link oder Zeile entfernen)"
+}
+
 # $1 = Datei mit zu prüfendem Text, $2 = Bezeichnung
 gegen_liste() {
+    keine_sitzungslinks "$1" "$2"
     abgleich "$ARBEIT/liste" "$1" "$2"
     abgleich "$ARBEIT/woerter" "$1" "$2" -w
 }

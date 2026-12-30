@@ -2,9 +2,9 @@
 
 [Deutsch](README.md) · English
 
-A private archive for household and tax documents built on [Paperless-ngx](https://docs.paperless-ngx.com/), reachable only through [Tailscale](https://tailscale.com/), with encrypted backups and a yearly list per tax year.
+A private archive for household and tax documents built on [Paperless-ngx](https://docs.paperless-ngx.com/), reachable only through [Tailscale](https://tailscale.com/), with encrypted backups and separate access for Claude.
 
-**Status:** under construction, not ready to install yet.
+**Status:** young, but usable. Archive, backup, filing scheme, import and the accounts for Claude run on one server and have been tried with made-up documents, including a restore and a reboot. Connecting Claude on the Mac has so far only been tested with a simulated Mac and will be replaced by a service on the server. There is no yearly list per tax year yet.
 
 The scripts print their messages in German. Text recognition is set to German and English. If this guide and the German one differ, the German one applies.
 
@@ -180,16 +180,16 @@ Check it yourself, each time with a throwaway archive and made-up documents, a g
 
 ## Contributing: set up the safety checks
 
-Before every commit and push, the project is checked for secrets, for terms on a private blocklist and for binary files. Once after cloning:
+Before every commit and push, the project is checked for secrets, for terms on a private blocklist, for binary files and for Claude Code session links. Once after cloning:
 
 1. Install [gitleaks](https://github.com/gitleaks/gitleaks) 8.30 or later.
 2. Turn on the checks: `git config core.hooksPath .githooks`
 3. Create the blocklist outside the repository (it may be empty), one term per line, such as your own names, computer names and addresses. Terms also match inside longer words; with a leading `=` they match only as a whole word:
    `mkdir -p ~/.config/paperless-steuerarchiv && touch ~/.config/paperless-steuerarchiv/sperrliste.txt`
 
-Check the whole history: `scripts/schutz.sh historie`. Tests: `tests/test_schutz.sh`.
+Check texts for issues and pull requests: `scripts/schutz.sh nachricht <file>`. Check the whole history: `scripts/schutz.sh historie`. Tests: `tests/test_schutz.sh`.
 
-`--no-verify` bypasses the local checks. The check on GitHub therefore looks for secrets as well, but it does not know the private blocklist.
+`--no-verify` bypasses the local checks. The check on GitHub therefore looks for secrets, binary files and session links again, but it does not know the private blocklist.
 
 ## License
 
