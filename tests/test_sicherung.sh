@@ -164,6 +164,8 @@ pruefe_probe() {
     finde Rechnungsberichtigung || schlecht "berichtigte Fassung wird eingelesen"
     # In der ersten Tausendstelsekunde: der Export schreibt „.000Z“, nach dem Einlesen nur noch „Z“.
     setze_zeit 00.000500
+    # Ein Name, der wie ein Zeitpunkt endet: Außerhalb der Zeitfelder gilt jeder Buchstabe.
+    ENDUNG=$(api POST tags '{"name":"a.000Z"}' | jq .id)
     klappt sicherung sichern
     grep -q '12:00:00\.000Z' "$DATEN/export/manifest.json" || schlecht "der Export nennt den Zeitpunkt mit .000"
     klappt sicherung probe
@@ -180,6 +182,10 @@ pruefe_probe() {
     weicht_ab "Feld added weicht ab"
     setze_zeit 00.000500
     gut "„.000Z“ gleicht „Z“, eine Tausendstelsekunde Abweichung fällt auf"
+    api PATCH "tags/$ENDUNG" '{"name":"aZ"}' >/dev/null
+    weicht_ab "Feld name weicht ab"
+    api PATCH "tags/$ENDUNG" '{"name":"a.000Z"}' >/dev/null
+    gut "in einem Textfeld bleibt „.000“ eine Abweichung"
     api PATCH "documents/$BELEG" '{"title":"Anderer Titel"}' >/dev/null
     weicht_ab "Feld title weicht ab"
     api PATCH "documents/$BELEG" "{\"title\":\"Wartung\",\"custom_fields\":[{\"field\":$FELD,\"value\":\"EUR239.00\"}]}" >/dev/null
