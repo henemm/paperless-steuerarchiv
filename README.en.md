@@ -120,6 +120,28 @@ If the documents are on another computer, including a Mac, clone the project the
 - **Duplicates** are recognised by content, not by name: the same file never enters the archive twice, not even if it is in the bin there. A new scan of the same paper, however, is a different file.
 - **Skipped** are hidden files and links to other places.
 
+### Copy folders from a Mac regularly
+
+On a Mac, `scripts/uebernehmen.sh` transfers new files from folders you name every day at 8 pm, including folders in iCloud. It only goes one way: the originals are only read, and what you delete on the Mac stays in the archive.
+
+1. **Prepare:** clone the project on the Mac, not into "Documents" or "Desktop". The SSH connection to the server must work without any input; the user there needs the same access as above.
+2. **Settings** go into `~/Library/Application Support/steuerarchiv/uebernahme.conf`:
+   ```
+   SERVER=<SSH destination>
+   ORDNER=~/Documents/Papers 20[0-9][0-9]
+   AUSLASSEN=<term>
+   ```
+   `ORDNER` (folder) and `AUSLASSEN` (leave out) may appear several times. With the pattern `20[0-9][0-9]` a new folder for the year is included by itself. `AUSLASSEN` holds back every file whose path contains the term, regardless of upper and lower case.
+3. **Check the list:** `scripts/uebernehmen.sh liste` shows every file and what would happen to it. Nothing is read, downloaded or transferred.
+4. **Switch on:** `scripts/uebernehmen.sh einrichten`, then run the command it prints for the first run and allow access to "Documents" when macOS asks. Only a small program of its own called "Steuerarchiv" gets this permission.
+
+- **Files stored only in iCloud** are downloaded by the Mac for this. If that fails, the file is reported and follows with the next run.
+- **Other formats,** such as Word and Excel, cannot be read by Paperless without an additional service. They stay out and are reported once.
+- **Changed files** are added as a new document, the earlier version stays in the archive.
+- **Problems** appear as a notification on the Mac, details are in `~/Library/Logs/steuerarchiv-uebernahme.log`.
+- **Noticing when it stops:** after every run without problems the Mac writes the time (seconds since 1970) and the number of unsupported formats to `~/.local/state/steuerarchiv/uebernahme-ok` on the server. Monitoring there can raise an alarm when the time gets too old.
+- **Once by hand:** `scripts/uebernehmen.sh lauf`. **Stop it:** `scripts/uebernehmen.sh abschalten`.
+
 ## Access for Claude
 
 `sudo scripts/konten.sh einrichten` creates two accounts in the running archive that Claude can use through the Paperless API:
@@ -209,7 +231,7 @@ What the template ensures:
 
 In regular operation the startup service adds a network block: Paperless cannot open connections to the server or to other devices, it can only answer. The sign-in for Claude may additionally reach the internet over encrypted connections and look up names there, but not your own network. The block is a separate table called `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), independent of ufw. If it cannot be set, nothing starts. If the `nftables` service is reloaded, the block comes back by itself; if you delete all rules by hand with `nft flush ruleset`, run `sudo systemctl reload steuerarchiv` afterwards. It is missing only when you try things out without the startup service: Paperless can then reach services on the server that its firewall allows from Docker networks, often the web server on ports 80 and 443.
 
-Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_start.sh` (a failed start names the reason), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive), `tests/test_ordnung.sh` (setting up the scheme), `tests/test_import.sh` (import, duplicates, damaged files), `tests/test_konten.sh` (what the accounts for Claude may and may not do, a good four minutes), `tests/test_verbindung.sh` (who may sign in, a few seconds), `tests/test_zugang.sh` (what Claude can then do with the documents). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung`, `umzug` and `geteilt` run through encryption, startup service, network block, nightly backup and a shared drive; this changes the computer and only runs on a throwaway machine.
+Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_start.sh` (a failed start names the reason), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive), `tests/test_ordnung.sh` (setting up the scheme), `tests/test_import.sh` (import, duplicates, damaged files), `tests/test_uebernahme.sh` (copying from a simulated Mac), `tests/test_konten.sh` (what the accounts for Claude may and may not do, a good four minutes), `tests/test_verbindung.sh` (who may sign in, a few seconds), `tests/test_zugang.sh` (what Claude can then do with the documents). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung`, `umzug` and `geteilt` run through encryption, startup service, network block, nightly backup and a shared drive; this changes the computer and only runs on a throwaway machine.
 
 ## Contributing: set up the safety checks
 

@@ -68,6 +68,7 @@ senden() {
 # Die Login-Shell lädt die Einstellungen des Containers.
 befehl="docker exec -i $CONTAINER bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 -c \"import sys; e = sys.stdin.buffer; exec(e.read(int(e.readline())))\"'"
 echo "$anzahl Dateien werden übertragen."
+# Das Einlesen dauert, ohne Lebenszeichen trennt mancher Router die stille Verbindung.
 # Der Befehl ist hier fertig zusammengesetzt, der Containername oben geprüft.
 # shellcheck disable=SC2029
-if [ -n "$server" ]; then senden | ssh "$server" "$befehl"; else senden | bash -c "$befehl"; fi
+if [ -n "$server" ]; then senden | ssh -o ServerAliveInterval=30 "$server" "$befehl"; else senden | bash -c "$befehl"; fi
