@@ -173,13 +173,26 @@ pruefe_ausfall() {
     gut "sobald der zweite Rechner wieder da ist, startet das Archiv von selbst"
 }
 
-# Hauptprozess von Paperless. Angehalten (STOP) beendet er sich nicht, wie beim Lesen eines langen Belegs.
-paperless() { docker inspect -f '{{.State.Pid}}' "$(webserver)"; }
 webserver() { docker ps -aq --filter label=com.docker.compose.project=steuerarchiv --filter label=com.docker.compose.service=webserver; }
+# Hauptprozess von Paperless. Angehalten (STOP) beendet er sich nicht.
+paperless() { docker inspect -f '{{.State.Pid}}' "$(webserver)"; }
+# Steht Paperless 45 Sekunden, wie für einen langen Beleg, bricht der Befehl es dann nicht ab?
+# Das ist länger als die Frist in compose.yaml.
+wartet_auf_beleg() {
+    local id pid seit
+    id=$(webserver)
+    pid=$(paperless)
+    seit=$(date +%s)
+    sudo kill -STOP "$pid"
+    { sleep 45; sudo kill -CONT "$pid"; } &
+    "$@"
+    wait
+    [ "$(docker events --since "$seit" --until "$(($(date +%s) + 1))" --filter "container=$id" --filter event=die --format '{{.Actor.Attributes.exitCode}}')" = 0 ]
+}
 
 # Etwa bei einem Update von Docker.
 pruefe_docker() {
-    local id pid seit
+    local seit
     sudo systemctl restart docker
     warte 240 aktiv || schlecht "Archiv kommt nach einem Docker-Neustart wieder"
     laeuft || schlecht "Archiv antwortet nach einem Docker-Neustart"
@@ -196,16 +209,14 @@ pruefe_docker() {
     warte 60 laeuft || schlecht "Archiv antwortet nach einem Absturz von Docker"
     gut "stürzt Docker ab, hält das Archiv den Neustart nicht auf und kommt selbst wieder"
 
-    # Ein Beleg, der noch 45 Sekunden braucht, ist länger als die Frist in compose.yaml.
-    id=$(webserver)
-    pid=$(paperless)
-    sudo kill -STOP "$pid"
-    { sleep 45; sudo kill -CONT "$pid"; } &
-    sudo systemctl stop steuerarchiv
-    wait
-    [ "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0 ] || schlecht "geordnetes Anhalten wartet auf einen Beleg, der gerade gelesen wird"
+    wartet_auf_beleg sudo systemctl stop steuerarchiv || schlecht "geordnetes Anhalten wartet auf einen Beleg, der gerade gelesen wird"
     sudo systemctl start steuerarchiv
     gut "geordnetes Anhalten bricht einen Beleg nicht ab, der gerade gelesen wird"
+
+    # Eine geänderte Sperre legt Paperless neu an, wie eine neue Version.
+    echo "# geändert" | sudo tee -a /usr/local/lib/steuerarchiv/sperre/apps.py >/dev/null
+    wartet_auf_beleg sudo systemctl reload steuerarchiv || schlecht "eine neue Version wartet auf einen Beleg, der gerade gelesen wird"
+    gut "eine neue Version bricht einen Beleg nicht ab, der gerade gelesen wird"
 
     sudo systemctl stop docker.socket docker
     zu || schlecht "hält Docker an, ist das Laufwerk zu"
