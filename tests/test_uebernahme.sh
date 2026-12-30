@@ -17,7 +17,7 @@ EIGEN="$MAC/Library/Application Support/steuerarchiv"
 STEMPEL=$NACHGESTELLT/server/.local/state/steuerarchiv/uebernahme-ok
 mkdir -p "$DOK/Unterlagen 2024" "$DOK/Unterlagen 2025/Bank" "$DOK/Anderes" "$EIGEN"
 
-uebernehmen() { ARCHIV_CONTAINER=$PROJEKT-webserver-1 auf_dem_mac scripts/uebernehmen.sh "$@" 2>&1; }
+uebernehmen() { auf_dem_mac scripts/uebernehmen.sh "$@" 2>&1; }
 summen() { (cd "$DOK" && find . -type f -exec sha256sum {} + -exec /usr/bin/stat -c '%Y %a %n' {} + | sort); }
 enthaelt() { [[ "$ausgabe" == *"$1"* ]] || schlecht "Meldung: $1 ($ausgabe)"; }
 ohne() { [[ "$ausgabe" != *"$1"* ]] || schlecht "keine Meldung: $1 ($ausgabe)"; }
@@ -46,13 +46,15 @@ mv "$ARBEIT/docker" "$NACHGESTELLT/bin/docker"
 gut "ohne ausdrückliche Vorgabe eines Wegwerf-Containers bricht jeder Zugriff ab"
 export MAC_CONTAINER=$PROJEKT-webserver-1 MAC_DOCKER
 MAC_DOCKER=$(command -v docker)
+ARCHIV=CONTAINER=$MAC_CONTAINER
 
 # --- Einstellungen: ein Tippfehler darf nichts durchlassen ---
 ORDNER='ORDNER=~/Documents/Unterlagen 20[0-9][0-9]'
 echo "Kontoauszug Muster, Sparzinsen" > "$DOK/Unterlagen 2024/Auszug.txt"
 scheitert liste
 enthaelt "uebernahme.conf"
-for zeile in "AUSLASEN=Firma" "AUSLASSEN=  " "ORDNER=Documents" "ORDNER=~/Documents/Fehlt 20[0-9][0-9]" 'AUSLASSEN="Firma"' "AUSLASSEN=„Firma“" "AUSLASSEN=“Firma”" "AUSLASSEN=Firma # privat"; do
+for zeile in "AUSLASEN=Firma" "AUSLASSEN=  " "ORDNER=Documents" "ORDNER=~/Documents/Fehlt 20[0-9][0-9]" 'AUSLASSEN="Firma"' "AUSLASSEN=„Firma“" "AUSLASSEN=“Firma”" "AUSLASSEN=Firma # privat" \
+    "CONTAINER=" "CONTAINER=  " "CONTAINER=-archiv" "CONTAINER=archiv zwei" 'CONTAINER=archiv;true' "CONTAINR=archiv"; do
     konf SERVER=archivserver "$ORDNER" "$zeile"
     scheitert liste
     ohne "neu: "
@@ -111,8 +113,42 @@ ln -sfn "$S/Steuer a" "$S/Belege für 2026"
 scheitert liste
 enthaelt "ist ein Verweis"
 rm -r "$S"
-konf SERVER=archivserver "$ORDNER" "AUSLASSEN=müllerbau " AUSLASSEN=Geheim
+konf SERVER=archivserver "$ARCHIV" "$ORDNER" "AUSLASSEN=müllerbau " AUSLASSEN=Geheim
 gut "Umlaute, eckige Klammern und ß gelten in jeder Schreibweise, Verweise werden genannt"
+
+# --- Anderes Archiv: Der genannte Name gilt, und wo es ihn nicht gibt, wird nichts übertragen ---
+nichts_uebertragen() {
+    enthaelt "ACHTUNG: Auf dem Server läuft kein Archiv namens $1"
+    if grep -q "$DOK" "$NACHGESTELLT/gelesen"; then schlecht "$1: vor dem Abbruch wird nichts gelesen"; fi
+    if grep -q "docker exec" "$NACHGESTELLT/befehle"; then schlecht "$1: es wird nichts gesendet"; fi
+    [ "$(ls "$EIGEN")" = uebernahme.conf ] || schlecht "$1: es wird nichts vermerkt"
+}
+cp "$EIGEN/uebernahme.conf" "$ARBEIT/konf"
+: > "$NACHGESTELLT/gelesen"
+konf SERVER=archivserver "CONTAINER=$PROJEKT-gibt-es-nicht" "$ORDNER"
+scheitert lauf
+nichts_uebertragen "$PROJEKT-gibt-es-nicht"
+# Docker nimmt auch den Anfang einer Kennung an und fände so ein anderes Archiv; angehaltene nimmt es ebenfalls an.
+cp "$ARBEIT/konf" "$EIGEN/uebernahme.conf"
+for antwort in "/steuerarchiv-webserver-1 true" "/$MAC_CONTAINER false"; do
+    printf '#!/bin/sh\necho "%s"\n' "$antwort" > "$ARBEIT/antwort"
+    chmod +x "$ARBEIT/antwort"
+    MAC_DOCKER=$ARBEIT/antwort scheitert lauf
+    nichts_uebertragen "$MAC_CONTAINER"
+done
+gut "ein unbekannter, fremder oder angehaltener Container hält den Lauf an, bevor etwas gelesen wird"
+konf SERVER=archivserver "$ORDNER"
+: > "$NACHGESTELLT/befehle"
+scheitert lauf
+nichts_uebertragen steuerarchiv-webserver-1
+enthaelt "SPERRE: nicht erlaubt: docker inspect"
+grep -q ' steuerarchiv-webserver-1$' "$NACHGESTELLT/befehle" || schlecht "ohne Angabe gilt das normale Archiv"
+gelingt liste
+enthaelt "Ziel: steuerarchiv-webserver-1 auf archivserver"
+cp "$ARBEIT/konf" "$EIGEN/uebernahme.conf"
+gelingt liste
+enthaelt "Ziel: $MAC_CONTAINER auf archivserver"
+gut "ohne Angabe gilt das normale Archiv, die Liste nennt das Ziel"
 
 # --- Täglicher Dienst: der Bau ist nur auf einem Mac möglich, die Befehlszeile lässt sich überall ausführen ---
 # Die Variablen gehören ins Ersatzprogramm.
@@ -120,7 +156,13 @@ gut "Umlaute, eckige Klammern und ß gelten in jeder Schreibweise, Verweise werd
 for programm in osacompile plutil codesign launchctl; do printf '#!/bin/sh\n[ "$1" != -o ] || mkdir -p "$2"\n' > "$NACHGESTELLT/bin/$programm"; done
 chmod +x "$NACHGESTELLT"/bin/*
 mkdir -p "$MAC/Library/Logs"
+DIENSTDATEI=$MAC/Library/LaunchAgents/de.steuerarchiv.uebernahme.plist
+gelingt vorbereiten
+enthaelt "Vorbereitet, ohne täglichen Lauf"
+grep -q MaterializeDatalessFiles "$DIENSTDATEI" || schlecht "auch ohne Zeitplan lädt der Dienst aus iCloud nach"
+if grep -qE 'StartCalendarInterval|StartInterval|RunAtLoad' "$DIENSTDATEI"; then schlecht "vorbereitet läuft nichts von selbst"; fi
 gelingt einrichten
+grep -q StartCalendarInterval "$DIENSTDATEI" || schlecht "eingerichtet läuft es täglich"
 befehl=$(sed -n 's/^set meldung to do shell script "\(.*\)"$/\1/p' "$EIGEN/programm.applescript")
 [ -n "$befehl" ] || schlecht "Befehlszeile des Dienstes"
 [[ "$(sh -c "${befehl//uebernehmen.sh/fehlt.sh}")" == "ACHTUNG: "*abgebrochen* ]] || schlecht "auch ein Abbruch ohne eigene Meldung wird mitgeteilt"
@@ -128,7 +170,7 @@ printf '#!/bin/sh\necho "ACHTUNG: Format"\nexit 1\n' > "$ARBEIT/halb.sh"
 chmod +x "$ARBEIT/halb.sh"
 [[ "$(sh -c "${befehl//"$PWD/scripts/uebernehmen.sh"/"$ARBEIT/halb.sh"}")" == *Format*abgebrochen* ]] || schlecht "ein Abbruch nach einer anderen Meldung wird mitgeteilt"
 gelingt abschalten
-gut "der Dienst teilt auch mit, wenn das Skript gar nicht erst läuft"
+gut "vorbereitet läuft nichts von selbst; der Dienst teilt auch mit, wenn das Skript gar nicht erst läuft"
 
 # --- Erste Übernahme, eine Datei lässt sich nicht laden ---
 starte
@@ -176,11 +218,17 @@ enthaelt "2 eingelesen, 0 schon vorhanden"
 finde Kirchensteuer || schlecht "Beleg aus dem neuen Jahresordner ist genau einmal da"
 finde Habenzinsen || schlecht "geänderte Datei ist als neuer Beleg da"
 finde Sparzinsen || schlecht "die frühere Fassung bleibt im Archiv"
-rm "$EIGEN/uebernommen"
+# Was in einem Probe-Archiv liegt, fehlt dem richtigen noch.
+cp "$EIGEN/uebernahme.conf" "$ARBEIT/konf"
+konf SERVER=archivserver "$ORDNER"
+gelingt liste
+enthaelt " 0 schon übernommen"
+cp "$ARBEIT/konf" "$EIGEN/uebernahme.conf"
+rm "$EIGEN/uebernommen-$MAC_CONTAINER"
 gelingt lauf
 enthaelt "0 eingelesen"
 [ "$(anzahl)" = 6 ] || schlecht "auch ohne Merkzettel nichts doppelt"
-gut "ein neuer Jahresordner kommt von selbst dazu, Doppeltes bleibt aus, auch ohne Merkzettel"
+gut "ein neuer Jahresordner kommt von selbst dazu, Doppeltes bleibt aus, auch ohne Merkzettel; jedes Archiv hat seinen eigenen"
 
 # --- Gescheitertes, leere Datei, Server nicht erreichbar ---
 # Vier hängende Dateien vor einer gesunden: Der erste Lauf gibt auf, der zweite versucht die hängenden zuletzt.

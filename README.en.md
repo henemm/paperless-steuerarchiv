@@ -135,8 +135,8 @@ On a Mac, `scripts/uebernehmen.sh` transfers new files from folders you name eve
    ORDNER=~/Documents/Papers 20[0-9][0-9]
    AUSLASSEN=<term>
    ```
-   `ORDNER` (folder) and `AUSLASSEN` (leave out) may appear several times. Write both without quotation marks. A pattern made of `*` and ranges such as `[0-9]` only works in the last part of the path. With `20[0-9][0-9]` a new folder for the year is included by itself. `AUSLASSEN` holds back every file whose path contains the term, regardless of upper and lower case.
-3. **Check the list:** `scripts/uebernehmen.sh liste` shows every file and what would happen to it. Nothing is read, downloaded or transferred.
+   `ORDNER` (folder) and `AUSLASSEN` (leave out) may appear several times. Write both without quotation marks. A pattern made of `*` and ranges such as `[0-9]` only works in the last part of the path. With `20[0-9][0-9]` a new folder for the year is included by itself. `AUSLASSEN` holds back every file whose path contains the term, regardless of upper and lower case. If the container of your archive has a different name than usual, or files should go to a trial archive first, add `CONTAINER=<name>`. Without this line it is `steuerarchiv-webserver-1`. If no container of that name is running on the server, the transfer stops before it reads anything.
+3. **Check the list:** `scripts/uebernehmen.sh liste` shows every file, what would happen to it and which archive it would go to. Nothing is read, downloaded or transferred.
 4. **Switch on:** `scripts/uebernehmen.sh einrichten`, then run the command it prints for the first run and allow access to "Documents" when macOS asks. Only a small program of its own called "Steuerarchiv" gets this permission.
 
 - **Files stored only in iCloud** are downloaded by the Mac for this. If that fails, the file is reported and follows with the next run.
@@ -145,6 +145,7 @@ On a Mac, `scripts/uebernehmen.sh` transfers new files from folders you name eve
 - **Problems** appear as a notification on the Mac, details are in `~/Library/Logs/steuerarchiv-uebernahme.log`.
 - **Noticing when it stops:** after every run without problems the Mac writes the time (seconds since 1970) and the number of unsupported formats to `~/.local/state/steuerarchiv/uebernahme-ok` on the server. Monitoring there can raise an alarm when the time gets too old.
 - **Once by hand:** `scripts/uebernehmen.sh lauf`. **Stop it:** `scripts/uebernehmen.sh abschalten`.
+- **Try it first:** `scripts/uebernehmen.sh vorbereiten` instead of `einrichten` creates the same program without the daily run. It only transfers when you run the command it prints. Running `einrichten` later adds the daily run. The Mac keeps a separate record for each archive of what has already been transferred.
 
 ## Access for Claude
 

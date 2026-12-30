@@ -14,7 +14,8 @@ stelle_mac_nach() {
 sperre() { echo "SPERRE: $*" >&2; exit 97; }
 [ -n "${MAC_CONTAINER:-}" ] && [ -n "${MAC_DOCKER:-}" ] || sperre "kein Wegwerf-Container vorgegeben"
 [[ "$MAC_CONTAINER" =~ ^archivtest[0-9]+-webserver-1$ ]] || sperre "$MAC_CONTAINER ist kein Wegwerf-Container"
-[ "$1 $2 $3" = "exec -i $MAC_CONTAINER" ] || sperre "nicht erlaubt: docker $1 $2 $3"
+# Nachsehen, ob es einen Container gibt, ist auch für andere erfundene Namen erlaubt.
+[[ "$*" =~ ^inspect\ .*\ archivtest[0-9]+-[a-z0-9-]+$ ]] || [ "$1 $2 $3" = "exec -i $MAC_CONTAINER" ] || sperre "nicht erlaubt: docker $1 $2 $3"
 exec "$MAC_DOCKER" "$@"
 ENDE
     cat > "$NACHGESTELLT/bin/ssh" <<'ENDE'

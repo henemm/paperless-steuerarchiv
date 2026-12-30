@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Überträgt auf dem Mac neue Dateien aus ausdrücklich genannten iCloud-Ordnern als Kopie ins Archiv.
 # Die Originale werden nur gelesen. Kopiert wird zuerst in einen gewöhnlichen Ordner, von dort sendet importieren.sh.
-# Aufruf: uebernehmen.sh liste | lauf | einrichten | abschalten
+# Aufruf: uebernehmen.sh liste | lauf | vorbereiten | einrichten | abschalten
 #   liste       zeigt, was übernommen würde; liest keine Inhalte, lädt nichts und sendet nichts
 #   lauf        überträgt, was noch nicht übernommen ist
+#   vorbereiten wie einrichten, aber ohne täglichen Lauf: überträgt nur, wenn man es anstößt
 #   einrichten  überträgt ab jetzt täglich um 20 Uhr
 #   abschalten  beendet das wieder; Einstellungen und Merkzettel bleiben
 # Einstellungen: ~/Library/Application Support/steuerarchiv/uebernahme.conf, siehe README. Nur Mittel des Macs, also bash 3.2.
@@ -17,6 +18,7 @@ problem() { echo "ACHTUNG: $*"; probleme=$((probleme + 1)); }
 HIER=$(cd "$(dirname "$0")" && pwd -P)
 EIGEN="$HOME/Library/Application Support/steuerarchiv"
 KONF=$EIGEN/uebernahme.conf
+# Je Archiv einer, der Name des Containers kommt dahinter: Was in einem Probe-Archiv liegt, fehlt dem richtigen noch.
 # Je Zeile: Prüfsumme (oder „-“ für ein gemeldetes fremdes Format), Tabulator, Größe, Änderungszeit, Pfad.
 MERKZETTEL=$EIGEN/uebernommen
 # Pfade, deren Laden schon einmal hängen blieb; sie kommen zuletzt an die Reihe und halten so nichts auf.
@@ -28,6 +30,7 @@ WARTEZEIT=${UEBERNAHME_WARTEZEIT:-600}
 DIENST=de.steuerarchiv.uebernahme
 PROGRAMM=$EIGEN/Steuerarchiv.app
 DIENSTDATEI=$HOME/Library/LaunchAgents/$DIENST.plist
+ANSTOSS="Gleich jetzt: launchctl kickstart gui/$UID/$DIENST"
 probleme=0
 
 # --- Einstellungen: Zeile für Zeile, ein Tippfehler hält an, statt etwas durchzulassen ---
@@ -35,6 +38,7 @@ lies_einstellungen() {
     local zeile wert
     [ -r "$KONF" ] || fehler "Einstellungen fehlen: $KONF"
     SERVER=
+    CONTAINER=${ARCHIV_CONTAINER:-steuerarchiv-webserver-1}
     : > "$ARBEIT/ordner"; : > "$ARBEIT/begriffe"
     while IFS= read -r zeile || [ -n "$zeile" ]; do
         case "$zeile" in ''|'#'*) continue ;; esac
@@ -43,12 +47,15 @@ lies_einstellungen() {
         case "$wert" in [\"\']*|"„"*|"“"*|"”"*|"‚"*|"‘"*|"’"*|"»"*|"«"*|*' #'*) fehler "Ohne Anführungszeichen und Kommentar angeben: $zeile" ;; esac
         case "$zeile" in
             SERVER=*) SERVER=$wert ;;
+            CONTAINER=*) CONTAINER=$wert ;;
             ORDNER=*) merke_ordner "$wert" ;;
             AUSLASSEN=*) printf '%s\n' "$wert" >> "$ARBEIT/begriffe" ;;
             *) fehler "Unbekannte Angabe in uebernahme.conf: $zeile" ;;
         esac
     done < "$KONF"
     [ -n "$SERVER" ] && [[ "$SERVER" != -* ]] || fehler "In uebernahme.conf fehlt ein gültiger SERVER"
+    [[ "$CONTAINER" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fehler "Ungültiger CONTAINER: $CONTAINER"
+    MERKZETTEL=$MERKZETTEL-$CONTAINER
     [ -s "$ARBEIT/ordner" ] || fehler "In uebernahme.conf fehlt ORDNER"
 }
 
@@ -75,6 +82,17 @@ merke_ordner() {
         (cd "$ordner" && pwd -P) >> "$ARBEIT/ordner" || fehler "$ordner ist nicht lesbar"
     done < "$ARBEIT/kandidaten"
     [ $treffer = ja ] || fehler "Kein Ordner passt zu $1. Entweder gibt es ihn nicht, oder dem Programm fehlt die Erlaubnis für „Dokumente“ (Systemeinstellungen, Datenschutz & Sicherheit, Dateien & Ordner)"
+}
+
+# Hält an, bevor etwas gelesen wird, wenn es das genannte Archiv nicht gibt. Verglichen wird der volle Name:
+# Docker nimmt auch den Anfang einer Kennung an und träfe so womöglich ein anderes Archiv.
+pruefe_ziel() {
+    local antwort status=0
+    # Der Name ist oben geprüft und soll hier schon eingesetzt werden.
+    # shellcheck disable=SC2029
+    antwort=$(ssh -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "docker inspect --type container -f '{{.Name}} {{.State.Running}}' $CONTAINER") || status=$?
+    [ $status != 255 ] || fehler "Der Server ist nicht erreichbar"
+    [ "$antwort" = "/$CONTAINER true" ] || fehler "Auf dem Server läuft kein Archiv namens $CONTAINER, oder dem Benutzer dort fehlt der Zugriff auf Docker"
 }
 
 # --- Dateien suchen ---
@@ -186,7 +204,7 @@ sende() {
     local zeile rest nummer pfad ausgang offen
     eingelesen=0 vorhanden=0
     [ -s "$ARBEIT/unterwegs" ] || return 0
-    "$HIER/importieren.sh" --server "$SERVER" "$ARBEIT/kopien" > "$ARBEIT/ausgabe" 2>&1 || true
+    ARCHIV_CONTAINER=$CONTAINER "$HIER/importieren.sh" --server "$SERVER" "$ARBEIT/kopien" > "$ARBEIT/ausgabe" 2>&1 || true
     while IFS= read -r zeile; do
         ausgang=${zeile%%: *} rest=${zeile#*: }; nummer=${rest%%/*}
         pfad=$(awk -F '\t' -v n="$nummer" '$1 == n { print; exit }' "$ARBEIT/unterwegs" | cut -f 3- | cut -d ' ' -f 3-)
@@ -225,6 +243,7 @@ ENDE
     cp "$quelle" "$EIGEN/programm.applescript"
 }
 
+# $1 = Zeitplan oder nichts
 richte_ein() {
     baue_programm
     mkdir -p "$(dirname "$DIENSTDATEI")"
@@ -235,16 +254,15 @@ richte_ein() {
 <plist version="1.0"><dict>
 <key>Label</key><string>$DIENST</string>
 <key>ProgramArguments</key><array><string>$PROGRAMM/Contents/MacOS/applet</string></array>
-<key>StartCalendarInterval</key><dict><key>Hour</key><integer>20</integer><key>Minute</key><integer>0</integer></dict>
+$1
 <key>MaterializeDatalessFiles</key><true/>
 </dict></plist>
 ENDE
     launchctl bootout "gui/$UID/$DIENST" 2>/dev/null || true
     launchctl bootstrap "gui/$UID" "$DIENSTDATEI"
-    echo "Eingerichtet, täglich um 20 Uhr. Gleich jetzt: launchctl kickstart gui/$UID/$DIENST"
 }
 
-[ $# = 1 ] || fehler "Aufruf: uebernehmen.sh liste | lauf | einrichten | abschalten"
+[ $# = 1 ] || fehler "Aufruf: uebernehmen.sh liste | lauf | vorbereiten | einrichten | abschalten"
 if [ "$1" = abschalten ]; then
     launchctl bootout "gui/$UID/$DIENST" 2>/dev/null || true
     rm -rf "$DIENSTDATEI" "$PROGRAMM" "$EIGEN/programm.applescript"
@@ -258,9 +276,10 @@ case "$1" in
     liste)
         suche_dateien
         gehe_durch liste
+        echo "Ziel: $CONTAINER auf $SERVER"
         echo "Ergebnis: $neu neu, $alt schon übernommen, $aus ausgelassen, $fremd Format nicht unterstützt" ;;
     lauf)
-        ssh -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" true || fehler "Der Server ist nicht erreichbar"
+        pruefe_ziel
         suche_dateien
         gehe_durch lauf
         sende
@@ -269,6 +288,11 @@ case "$1" in
         # Daran erkennt eine Überwachung auf dem Server, dass die Übernahme noch läuft.
         ssh -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "umask 077; d=~/.local/state/steuerarchiv; mkdir -p \$d && echo \"\$(date +%s) $fremd\" > \$d/uebernahme-ok.neu && mv \$d/uebernahme-ok.neu \$d/uebernahme-ok" ||
             fehler "Der Zeitpunkt ließ sich nicht auf dem Server ablegen" ;;
-    einrichten) richte_ein ;;
+    vorbereiten)
+        richte_ein ""
+        echo "Vorbereitet, ohne täglichen Lauf. $ANSTOSS" ;;
+    einrichten)
+        richte_ein "<key>StartCalendarInterval</key><dict><key>Hour</key><integer>20</integer><key>Minute</key><integer>0</integer></dict>"
+        echo "Eingerichtet, täglich um 20 Uhr. $ANSTOSS" ;;
     *) fehler "Unbekannter Befehl: $1" ;;
 esac
