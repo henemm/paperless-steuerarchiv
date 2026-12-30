@@ -173,21 +173,20 @@ pruefe_ausfall() {
     gut "sobald der zweite Rechner wieder da ist, startet das Archiv von selbst"
 }
 
-webserver() { docker ps -aq --no-trunc --filter label=com.docker.compose.project=steuerarchiv --filter label=com.docker.compose.service=webserver; }
-liest() { docker top "$(webserver)" | grep tesseract >/dev/null; }
+# Hauptprozess von Paperless. Angehalten (STOP) beendet er sich nicht, wie beim Lesen eines langen Belegs.
+paperless() { docker inspect -f '{{.State.Pid}}' "$(webserver)"; }
+webserver() { docker ps -aq --filter label=com.docker.compose.project=steuerarchiv --filter label=com.docker.compose.service=webserver; }
 
 # Etwa bei einem Update von Docker.
 pruefe_docker() {
-    local id seit
+    local id pid seit
     sudo systemctl restart docker
     warte 240 aktiv || schlecht "Archiv kommt nach einem Docker-Neustart wieder"
     laeuft || schlecht "Archiv antwortet nach einem Docker-Neustart"
 
     # Absturz: Docker darf beim Neustart nicht auf das Archiv warten, sonst stehen alle Container des Servers.
-    # Mitten im Einlesen beendet sich Paperless nicht mehr von selbst, weil die Datenbank vor ihm weg ist.
-    docker exec -i "$(webserver)" python3 - < tests/langer_beleg.py > "$ARBEIT/lang.pdf"
-    cp "$ARBEIT/lang.pdf" "$DATEN/eingang/lang.pdf"
-    warte 60 liest || schlecht "Texterkennung läuft beim Absturz"
+    # Bearbeitet Paperless gerade etwas, endet es womöglich nie von selbst, weil die Datenbank vor ihm weg ist.
+    sudo kill -STOP "$(paperless)"
     seit=$SECONDS
     sudo systemctl kill -s KILL docker
     sleep 1
@@ -197,10 +196,11 @@ pruefe_docker() {
     warte 60 laeuft || schlecht "Archiv antwortet nach einem Absturz von Docker"
     gut "stürzt Docker ab, hält das Archiv den Neustart nicht auf und kommt selbst wieder"
 
-    # Eingefroren steht Paperless für einen Beleg, der noch 45 Sekunden braucht.
+    # Ein Beleg, der noch 45 Sekunden braucht, ist länger als die Frist in compose.yaml.
     id=$(webserver)
-    echo 1 | sudo tee "/sys/fs/cgroup/system.slice/docker-$id.scope/cgroup.freeze" >/dev/null
-    { sleep 45; echo 0 | sudo tee "/sys/fs/cgroup/system.slice/docker-$id.scope/cgroup.freeze" >/dev/null; } &
+    pid=$(paperless)
+    sudo kill -STOP "$pid"
+    { sleep 45; sudo kill -CONT "$pid"; } &
     sudo systemctl stop steuerarchiv
     wait
     [ "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0 ] || schlecht "geordnetes Anhalten wartet auf einen Beleg, der gerade gelesen wird"
