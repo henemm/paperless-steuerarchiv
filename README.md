@@ -2,9 +2,9 @@
 
 Deutsch · [English](README.en.md)
 
-Privates Dokumentenarchiv für Haus und Steuer auf Basis von [Paperless-ngx](https://docs.paperless-ngx.com/), erreichbar nur über [Tailscale](https://tailscale.com/), mit verschlüsselter Sicherung und Jahresliste je Steuerjahr.
+Privates Dokumentenarchiv für Haus und Steuer auf Basis von [Paperless-ngx](https://docs.paperless-ngx.com/), erreichbar nur über [Tailscale](https://tailscale.com/), mit verschlüsselter Sicherung und einem getrennten Zugang für Claude.
 
-**Stand:** im Aufbau, noch nicht installierbar.
+**Stand:** jung, aber benutzbar. Archiv, Sicherung, Ordnung, Import und die Konten für Claude laufen auf einem Server und sind mit erfundenen Belegen erprobt, auch das Zurückspielen und ein Neustart. Die Verbindung von Claude auf dem Mac ist bisher nur mit einem nachgestellten Mac geprüft und wird durch einen Dienst auf dem Server ersetzt. Eine Jahresliste je Steuerjahr gibt es noch nicht.
 
 ## Einrichten
 
@@ -178,16 +178,16 @@ Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut 
 
 ## Mitarbeiten: Schutzprüfungen einrichten
 
-Vor jedem Commit und Push wird auf Geheimnisse, auf Begriffe einer privaten Sperrliste und auf Binärdateien geprüft. Einmalig nach dem Klonen:
+Vor jedem Commit und Push wird auf Geheimnisse, auf Begriffe einer privaten Sperrliste, auf Binärdateien und auf Sitzungslinks von Claude Code geprüft. Einmalig nach dem Klonen:
 
 1. [gitleaks](https://github.com/gitleaks/gitleaks) ab Version 8.30 installieren.
 2. Prüfungen einschalten: `git config core.hooksPath .githooks`
 3. Sperrliste außerhalb des Repos anlegen (sie darf leer sein), ein Begriff je Zeile, etwa eigene Namen, Rechnernamen und Adressen. Begriffe gelten auch als Wortteil, mit vorangestelltem `=` nur als ganzes Wort:
    `mkdir -p ~/.config/paperless-steuerarchiv && touch ~/.config/paperless-steuerarchiv/sperrliste.txt`
 
-Ganze Historie prüfen: `scripts/schutz.sh historie`. Tests: `tests/test_schutz.sh`.
+Texte für Issues und Pull Requests prüfen: `scripts/schutz.sh nachricht <Datei>`. Ganze Historie prüfen: `scripts/schutz.sh historie`. Tests: `tests/test_schutz.sh`.
 
-`--no-verify` umgeht die örtlichen Prüfungen. Die Prüfung auf GitHub sucht deshalb zusätzlich nach Geheimnissen; die private Sperrliste kennt sie nicht.
+`--no-verify` umgeht die örtlichen Prüfungen. Die Prüfung auf GitHub sucht deshalb noch einmal nach Geheimnissen, Binärdateien und Sitzungslinks; die private Sperrliste kennt sie nicht.
 
 ## Lizenz
 

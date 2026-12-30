@@ -39,8 +39,9 @@ Privates Dokumentenarchiv für Haus und Steuer auf Basis von Paperless-ngx, nur 
 - **Ausliefern:** nach dem Merge auf dem Server den Projektordner aktualisieren und `sudo scripts/dienst.sh einrichten`; echte Daten liegen unter `/srv/archiv`.
 
 ## Verbote und Besonderheiten
-- **Keine privaten Angaben** in Dateien, Commits und Issues (Rechnernamen, Adressen, Personennamen, Inhalte von Unterlagen, Sitzungslinks), weil eine Veröffentlichung geprüft wird (#8). Im Rollen-Block oben steht deshalb „Auftraggeber“ statt des Namens aus der gemeinsamen Vorlage; sonst ist er wortgleich.
+- **Keine privaten Angaben** in Dateien, Commits und Issues (Rechnernamen, Adressen, Personennamen, Inhalte von Unterlagen, Sitzungslinks), weil das Projekt öffentlich ist. Die Zeile „Claude-Session“ und der Link am Ende von PRs entfallen hier, die Schutzprüfung weist sie ab. Im Rollen-Block oben steht deshalb „Auftraggeber“ statt des Namens aus der gemeinsamen Vorlage; sonst ist er wortgleich.
 - **Schutzprüfung:** einmal je Klon `git config core.hooksPath .githooks`; Texte für Issues und PRs vorher mit `scripts/schutz.sh nachricht <Datei>` prüfen; nie `--no-verify`.
 - **Keine Binärdateien** im Repo; Testbelege werden aus Text erzeugt.
 - **Zugangswerte nie ausgeben.**
-- **Branch-Schutz** ist bei diesem privaten Repo im heutigen Tarif nicht möglich: vor jedem Merge selbst prüfen, dass die CI grün ist.
+- **Branch-Schutz:** `main` nimmt nur PRs mit grüner CI an, auch vom Eigentümer. Pflicht sind `schutz` und jeder Teil der Matrix einzeln: Kommt ein Teil dazu oder fällt einer weg, die Liste im Branch-Schutz im selben Zug anpassen.
+- **Fremde Beiträge:** Prüfläufe externer PRs starten erst nach Freigabe; vorher den Inhalt lesen, vor allem Änderungen an Workflow, Skripten und Tests.
