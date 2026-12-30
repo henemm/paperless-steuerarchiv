@@ -24,7 +24,7 @@ Restart=on-failure
 RestartSec=60
 # Muss über den Fristen in dienst.sh liegen (20 Minuten Herunterladen, 20 Minuten bis Paperless antwortet).
 TimeoutStartSec=45min
-# Muss über der Frist in compose.yaml liegen (5 Minuten), sonst geht ein gerade gelesener Beleg verloren.
+# Muss über LESEFRIST in dienst.sh liegen (5 Minuten), sonst geht ein gerade gelesener Beleg verloren.
 TimeoutStopSec=8min
 
 [Install]
