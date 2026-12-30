@@ -25,7 +25,7 @@ if [ "$pruefen" = ja ]; then
     lsblk -n -s -o TYPE "$quelle" | grep -x crypt >/dev/null || fehler "$DATEN liegt nicht auf einem verschlüsselten Laufwerk"
 fi
 
-ORDNER=(arbeit daten datenbank dokumente eingang export geheimnisse konfiguration warteschlange)
+ORDNER=(anmeldung arbeit daten datenbank dokumente eingang export geheimnisse konfiguration warteschlange)
 KONF=$DATEN/konfiguration/archiv.conf
 
 # --- Erst alles prüfen, dann schreiben ---
@@ -51,7 +51,7 @@ chmod 1777 "$DATEN/arbeit"
 # Die Datenbank läuft unter eigener Kennung und muss durch den Ordner hindurch; ihre Dateien schützt sie selbst.
 chmod 711 "$DATEN/datenbank"
 
-for name in datenbank sitzungen; do
+for name in datenbank sitzungen anmeldung intern-lesen intern-pflegen; do
     datei=$DATEN/geheimnisse/$name
     [ -s "$datei" ] || head -c 48 /dev/urandom | base64 -w0 | tr '+/' '-_' > "$datei"
 done

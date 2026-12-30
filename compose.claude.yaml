@@ -1,0 +1,87 @@
+# Zusatz zu compose.yaml: die Verbindung für Claude, ein Abbild und drei Container.
+# Eigene Datei, damit ein unbrauchbarer Wert oder ein fehlendes Geheimnis das Archiv nicht aufhält. scripts/dienst.sh
+# startet sie nach dem Archiv, sobald ARCHIV_CLAUDE_URL in archiv.conf steht.
+x-claude: &claude
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  # Protokolle lägen sonst unverschlüsselt auf der Systemplatte.
+  logging:
+    driver: none
+  ulimits:
+    core: 0
+  image: ${COMPOSE_PROJECT_NAME}-claude
+  build: ./claude
+  # Das Abbild entsteht nur auf dem Server, im Internet sucht Docker nie danach.
+  pull_policy: never
+  user: "${ARCHIV_UID:-1000}:${ARCHIV_GID:-1000}"
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  mem_limit: 384m
+  memswap_limit: 384m
+  healthcheck:
+    test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 5)"]
+    interval: 60s
+    timeout: 10s
+    start_period: 90s
+    start_interval: 3s
+
+services:
+  # Kennen je einen Schlüssel zum Archiv, sind aber weder vom Server noch aus dem Internet erreichbar.
+  mcp-lesen:
+    <<: *claude
+    command: [lesen]
+    networks: [mcp, anmeldung]
+    secrets: [archiv-lesen, intern-lesen]
+
+  mcp-pflegen:
+    <<: *claude
+    command: [pflegen]
+    networks: [mcp, anmeldung]
+    secrets: [archiv-pflegen, intern-pflegen]
+
+  # Steht als Einziges nach außen und erreicht das Archiv selbst nicht.
+  anmeldung:
+    <<: *claude
+    command: [anmeldung]
+    networks: [anmeldung, login]
+    # Die Netzsperre lässt nur öffentliche Namensdienste zu, der des Servers steht womöglich im eigenen Netz.
+    dns: [9.9.9.9, 149.112.112.112]
+    ports:
+      - "127.0.0.1:${ARCHIV_CLAUDE_PORT:-8001}:8000"
+    environment:
+      ANMELDUNG_ADRESSE: ${ARCHIV_CLAUDE_URL:-}
+      ANMELDUNG_ERLAUBT: ${ARCHIV_CLAUDE_KONTO:-}
+      ANMELDUNG_GITHUB_APP: ${ARCHIV_CLAUDE_APP:-}
+    secrets: [intern-lesen, intern-pflegen, github, anmeldung]
+    volumes:
+      - type: bind
+        source: ${ARCHIV_DATEN:?}/anmeldung
+        target: /anmeldung
+        bind:
+          create_host_path: false
+
+secrets:
+  archiv-lesen:
+    file: ${ARCHIV_DATEN:?}/geheimnisse/archiv-lesen
+  archiv-pflegen:
+    file: ${ARCHIV_DATEN:?}/geheimnisse/archiv-pflegen
+  intern-lesen:
+    file: ${ARCHIV_DATEN:?}/geheimnisse/intern-lesen
+  intern-pflegen:
+    file: ${ARCHIV_DATEN:?}/geheimnisse/intern-pflegen
+  github:
+    file: ${ARCHIV_DATEN:?}/geheimnisse/github
+  anmeldung:
+    file: ${ARCHIV_DATEN:?}/geheimnisse/anmeldung
+
+networks:
+  # Hier spricht die Anmeldung mit den MCP-Servern, ohne Weg zum Server und zum Archiv.
+  anmeldung:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  # Die Anmeldung fragt GitHub. Was sonst noch hinausdarf, regelt die Sperre aus scripts/dienst.sh.
+  login:
+    driver_opts:
+      com.docker.network.bridge.name: ${ARCHIV_BRUECKE_LOGIN-br-archiv-login}

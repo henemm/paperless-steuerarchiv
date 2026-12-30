@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Verbindet Claude mit einem Wegwerf-Archiv: Anmeldung, MCP-Server und Archiv sind echt, nur GitHub ist nachgestellt.
+# Wer sich anmelden darf, prüft test_verbindung.sh; hier geht es um das, was danach mit den Belegen möglich ist.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18773}
+# shellcheck source=tests/helfer.sh
+. tests/helfer.sh
+
+export ARCHIV_CONTAINER=$PROJEKT-webserver-1 CLAUDE_PORT=$((PORT + 1000))
+TEILE=(mcp-lesen mcp-pflegen anmeldung)
+api() { local pfad=$1; shift; curl -sS --fail-with-body -K "$ARBEIT/anmeldung" "$@" "$ADRESSE/api/$pfad"; }
+# Aufrufe zeilenweise als [Werkzeug, Angaben], die Antworten stehen danach in $ARBEIT/antwort.
+mcp() { archiv run --rm -T --no-deps --use-aliases github "$1" > "$ARBEIT/antwort" 2>"$ARBEIT/fehler" || schlecht "Zugang $1 antwortet ($(tail -n 5 "$ARBEIT/fehler"))"; }
+antwort() { jq -r "$1" "$ARBEIT/antwort"; }
+geht() { [ "$(antwort ".antworten[$1].geht")" = true ] || schlecht "$2 ($(antwort ".antworten[$1].inhalt" | head -c 600))"; }
+geht_nicht() { [ "$(antwort ".antworten[$1].geht")" = false ] || schlecht "$2 wird abgelehnt"; }
+beleg() { api "documents/$1/" | jq -S 'del(.modified)'; }
+# Wie scripts/dienst.sh
+starte_claude() { archiv up -d --no-build --no-deps --force-recreate --wait --wait-timeout 180 "$@" 2>"$ARBEIT/start"; }
+# Öffnet aus einem Container der Verbindung eine Leitung: Teil, Ziel, Port
+erreicht() { archiv exec -T "$1" python -c 'import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), 4)' "$2" "$3" 2>/dev/null; }
+
+# --- Aufbau ---
+sed -i -e "s|^ARCHIV_CLAUDE_URL=.*|ARCHIV_CLAUDE_URL=https://archiv.example/mein-archiv|" -e "s|^ARCHIV_CLAUDE_PORT=.*|ARCHIV_CLAUDE_PORT=$CLAUDE_PORT|" \
+    -e "s|^ARCHIV_CLAUDE_KONTO=.*|ARCHIV_CLAUDE_KONTO=4711|" -e "s|^ARCHIV_CLAUDE_APP=.*|ARCHIV_CLAUDE_APP=Iv1.probe|" "$KONF"
+cp "$KONF" "$ARBEIT/konf"
+cat > "$ARBEIT/zusatz.yaml" <<ENDE
+services:
+  anmeldung:
+    environment:
+      ANMELDUNG_GITHUB: http://github:9000
+      ANMELDUNG_GITHUB_API: http://github:9000
+  github:
+    image: $PROJEKT-claude
+    user: "$(id -u):$(id -g)"
+    entrypoint: [python, /tests/zugang_innen.py]
+    networks: [anmeldung]
+    volumes: ["$PWD/tests:/tests:ro"]
+ENDE
+starte
+export COMPOSE_FILE=compose.yaml:compose.claude.yaml:$ARBEIT/zusatz.yaml
+lege_konto_an
+scripts/ordnung.sh einrichten >/dev/null || schlecht "Ordnung einrichten"
+mkdir "$ARBEIT/belege"
+im_archiv() { archiv exec -T webserver bash -lc "cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 - $1" < tests/belege.py; }
+im_archiv erzeugen | tar -x -C "$ARBEIT/belege"
+scripts/importieren.sh "$ARBEIT/belege" >/dev/null || schlecht "Belege einlesen"
+im_archiv einordnen || schlecht "Belege einordnen"
+finde Dachrinne || schlecht "Beleg ist auffindbar"
+D=$(frage Dachrinne | jq '.results[0].id')
+scripts/konten.sh einrichten >/dev/null || schlecht "Konten einrichten"
+G=$DATEN/geheimnisse
+for konto in lesen pflegen; do scripts/konten.sh schluessel "$konto" "$G/archiv-$konto" >/dev/null || schlecht "Schlüssel für $konto"; done
+(umask 077; echo github-geheimnis > "$G/github")
+archiv build --quiet anmeldung >/dev/null || schlecht "Abbild bauen"
+starte_claude "${TEILE[@]}" || { nenne_startgrund; schlecht "die Verbindung startet"; }
+gut "die Verbindung startet neben dem laufenden Archiv"
+
+# --- Wer erreicht wen? ---
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Host: archiv.example' "http://127.0.0.1:$CLAUDE_PORT/mein-archiv/lesen/mcp")" = 401 ] ||
+    schlecht "auf dem Server antwortet die Anmeldung und verlangt einen Nachweis"
+[ "$(docker ps --filter "label=com.docker.compose.project=$PROJEKT" --format '{{.Ports}}' | grep -o '[0-9.]*:[0-9]*->' | sort)" = "$(printf '127.0.0.1:%s->\n' "$PORT" "$CLAUDE_PORT" | sort)" ] ||
+    schlecht "nach außen gibt es nur die beiden örtlichen Ports"
+adresse() { docker inspect "$PROJEKT-$1-1" | jq -r --arg netz "${PROJEKT}_$2" '.[0].NetworkSettings.Networks[$netz].IPAddress // empty'; }
+WEB=$(adresse webserver mcp) DB=$(adresse db intern) BROKER=$(adresse broker intern)
+if [ -z "$WEB" ] || [ -z "$DB" ] || [ -z "$BROKER" ]; then schlecht "die Adressen der Container sind bekannt"; fi
+for teil in mcp-lesen mcp-pflegen; do
+    erreicht "$teil" webserver 8000 || schlecht "$teil erreicht das Archiv"
+    erreicht anmeldung "$teil" 8000 || schlecht "die Anmeldung erreicht $teil"
+    for ziel in "$DB 5432" "$BROKER 6379" "1.1.1.1 443"; do
+        if erreicht "$teil" "${ziel% *}" "${ziel#* }"; then schlecht "$teil erreicht $ziel nicht"; fi
+    done
+done
+for ziel in "$WEB 8000" "$DB 5432" "$BROKER 6379"; do
+    if erreicht anmeldung "${ziel% *}" "${ziel#* }"; then schlecht "die Anmeldung erreicht $ziel nicht"; fi
+done
+gut "die MCP-Server kommen zum Archiv, aber nicht an Datenbank, Warteschlange und Internet, die Anmeldung nicht zum Archiv"
+
+# --- Lesen ---
+beleg "$D" > "$ARBEIT/vorher"
+aendern="[\"update_document\",{\"document_id\":$D,\"tags_add\":[\"für Steuerberater\"]}]"
+mcp lesen <<ENDE
+["search_documents",{"query":"Dachrinne"}]
+["get_document",{"document_id":$D}]
+["get_document_content",{"document_id":$D}]
+["search_documents",{"tags_all":["Steuer"],"custom_field_query":["AND",[["Steuerjahr","exact",2025],["Steuerkategorie","exact","Spenden"]]]}]
+["list_taxonomy",{"kind":"custom_field"}]
+["get_instance_overview",{}]
+["get_document_pages",{"document_id":$D}]
+["download_document",{"document_id":$D}]
+$aendern
+ENDE
+WERKZEUGE=download_document,get_document,get_document_content,get_document_pages,get_document_thumbnail,get_instance_overview,list_taxonomy,search_documents
+[ "$(antwort '.werkzeuge | join(",")')" = "$WERKZEUGE" ] || schlecht "Werkzeuge von lesen ($(antwort '.werkzeuge | join(",")'))"
+for paar in "0 Suchen" "1 Angaben lesen" "2 Text lesen" "3 nach Feldern suchen" "4 Felder auflisten" "5 Überblick" "6 Seiten ansehen" "7 Herunterladen"; do
+    geht "${paar%% *}" "${paar#* }"
+done
+[[ "$(antwort '.antworten[0].inhalt')" == *"Dachreparatur"* ]] || schlecht "die Suche nennt den Beleg"
+[[ "$(antwort '.antworten[1].inhalt')" == *"1190.00"* ]] || schlecht "die Angaben nennen den Betrag"
+[[ "$(antwort '.antworten[2].inhalt')" == *"Arbeitskosten 714,00 EUR"* ]] || schlecht "der Text ist lesbar"
+[[ "$(antwort '.antworten[3].inhalt')" == *"Spendenbescheinigung"* ]] || schlecht "die Suche nach Feldern findet die Spende"
+geht_nicht 8 "Ändern über lesen"
+beleg "$D" | diff "$ARBEIT/vorher" - >&2 || schlecht "über lesen ändert sich nichts"
+gut "lesen: Suchen, Beleg lesen und Angaben abfragen gelingt, Ändern wird nicht angeboten und scheitert"
+
+# --- Pflegen ---
+mcp pflegen <<ENDE
+["update_document",{"document_id":$D,"tags_add":["für Steuerberater"],"tags_remove":["Haus"],"custom_fields":{"Betrag":"EUR1200.00","Steuerkategorie":"Sonstiges oder unklar"}}]
+["update_document",{"document_id":$D,"title":"Anderer Titel"}]
+["update_document",{"document_id":$D,"tags_add":["Neuer Tag"],"create_missing_tags":true}]
+["delete_document",{"document_id":$D}]
+ENDE
+[ "$(antwort '.werkzeuge | join(",")')" = "$WERKZEUGE,update_document" ] || schlecht "Werkzeuge von pflegen ($(antwort '.werkzeuge | join(",")'))"
+geht 0 "Tag und Felder ändern"
+geht_nicht 1 "Titel ändern"
+geht_nicht 2 "Tag anlegen"
+geht_nicht 3 "Löschen"
+api 'tags/?page_size=100' > "$ARBEIT/tags"
+api 'custom_fields/?page_size=100' > "$ARBEIT/felder"
+# Dieselbe Änderung am alten Stand, der Rest muss genau gleich bleiben.
+soll=$(jq -S --slurpfile tags "$ARBEIT/tags" --slurpfile felder "$ARBEIT/felder" '
+    def tag($n): $tags[0].results[] | select(.name == $n) | .id;
+    def feld($n): $felder[0].results[] | select(.name == $n);
+    (feld("Steuerkategorie").extra_data.select_options[] | select(.label == "Sonstiges oder unklar") | .id) as $fach
+    | .tags = ((.tags - [tag("Haus")]) + [tag("für Steuerberater")] | sort)
+    | .custom_fields |= (map(if .field == feld("Betrag").id then .value = "EUR1200.00"
+        elif .field == feld("Steuerkategorie").id then .value = $fach else . end) | sort_by(.field))' "$ARBEIT/vorher")
+beleg "$D" > "$ARBEIT/gepflegt"
+diff <(echo "$soll") <(jq -S '.tags |= sort | .custom_fields |= sort_by(.field)' "$ARBEIT/gepflegt") >&2 || schlecht "nur Tag und Felder haben sich geändert"
+gut "pflegen: Tags und Felder ändern gelingt, alles Übrige bleibt, Titel, neue Tags und Löschen scheitern"
+
+# --- Zugangsschlüssel ---
+for datei in "$G"/{archiv-lesen,archiv-pflegen,intern-lesen,intern-pflegen,github,anmeldung}; do cat "$datei"; echo; done | grep . > "$ARBEIT/muster"
+[ "$(wc -l < "$ARBEIT/muster")" = 6 ] || schlecht "sechs Geheimnisse"
+for container in $(archiv ps -aq); do docker inspect "$container"; done > "$ARBEIT/beschreibung"
+docker image inspect "$PROJEKT-claude" >> "$ARBEIT/beschreibung"
+! grep -qF -f "$ARBEIT/muster" "$ARBEIT/beschreibung" || schlecht "Docker kennt kein Geheimnis"
+[ "$(jq -s '[.[][] | select(.HostConfig) | .HostConfig.LogConfig.Type] | unique | join(",")' "$ARBEIT/beschreibung")" = '"none"' ] || schlecht "kein Container schreibt ein Protokoll auf die Systemplatte"
+! grep -rqF -f "$ARBEIT/muster" "$DATEN/anmeldung" || schlecht "bei den Anmeldungen liegt kein Geheimnis"
+gut "die Geheimnisse stehen nur im Ordner auf dem verschlüsselten Laufwerk"
+
+# Der Schalter im MCP-Server ist nur Komfort, die Grenze zieht das Archiv.
+cp "$G/archiv-lesen" "$G/archiv-pflegen"
+starte_claude mcp-pflegen || { nenne_startgrund; schlecht "Neustart mit dem Schlüssel für lesen"; }
+mcp pflegen <<< "[\"update_document\",{\"document_id\":$D,\"tags_remove\":[\"für Steuerberater\"]}]"
+geht_nicht 0 "Ändern mit dem Schlüssel für lesen"
+beleg "$D" | diff "$ARBEIT/gepflegt" - >&2 || schlecht "mit dem Schlüssel für lesen ändert sich nichts"
+gut "mit dem Schlüssel für lesen lehnt das Archiv jede Änderung ab, auch ohne Nur-Lesen-Schalter"
+echo "Alle Prüfungen bestanden."
