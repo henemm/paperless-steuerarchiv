@@ -1,4 +1,5 @@
 # Der MCP-Server für Claude mit allen Bausteinen, jeder mit fester Version und Prüfsumme. Grundlage für den Dienst auf dem Server.
+# Benutzt von claude/Dockerfile, erprobt von tests/test_verbindung.sh.
 # Erzeugt aus der uv.lock des geprüften Standes v0.6.3 von https://github.com/gardenbaum/mcp-server-paperless mit
 #   uv export --frozen --no-dev --no-emit-project --no-annotate --no-header
 # Vor einer neuen Version: Quelltext und Änderungen durchsehen.
