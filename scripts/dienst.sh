@@ -32,7 +32,7 @@ SELBST=${ARCHIV_OEFFNET_SELBST:-ja}
 # Gibt aus, was an diesen beiden Einstellungen falsch ist. Beim Anhalten zählt es nicht, das soll immer gelingen.
 falsch_eingestellt() {
     case "$SELBST" in
-        ja) [ "$OFFEN" = /dev/mapper/archiv ] || echo "ARCHIV_GERAET gilt in $KONF nur zusammen mit ARCHIV_OEFFNET_SELBST=nein" ;;
+        ja) [ -z "${ARCHIV_GERAET:-}" ] || echo "ARCHIV_GERAET gilt in $KONF nur zusammen mit ARCHIV_OEFFNET_SELBST=nein" ;;
         # So nennt findmnt das Gerät, nur damit lässt es sich später vergleichen.
         nein)
             if ! [[ "$OFFEN" =~ ^/dev/mapper/[A-Za-z0-9+_.-]+$ ]]; then
@@ -100,9 +100,10 @@ EOF
 start() {
     local compose=(docker compose --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf" -f "$ZIEL/compose.yaml") ende grund
     [ -s "$STOERUNG" ] || echo "$EPOCHSECONDS" > "$STOERUNG"
+    # Zuerst: Beim Neuladen läuft das Archiv schon, auch mit falscher Einstellung nie ohne Sperre.
+    sperre || scheitert "Die Netzsperre lässt sich nicht setzen. Ist nftables installiert?"
     grund=$(falsch_eingestellt)
     [ -z "$grund" ] || scheitert "$grund"
-    sperre || scheitert "Die Netzsperre lässt sich nicht setzen. Ist nftables installiert?"
     mountpoint -q "$ARCHIV_DATEN" || haenge_ein
     unser_laufwerk || scheitert "Unter $ARCHIV_DATEN ist ein anderes Laufwerk eingehängt"
     [ -z "$(find "$ARCHIV_DATEN" -maxdepth 1 -type l)" ] || scheitert "In $ARCHIV_DATEN führt ein Verweis womöglich vom Laufwerk herunter"

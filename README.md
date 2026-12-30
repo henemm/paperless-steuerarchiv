@@ -69,7 +69,7 @@ Trägt das verschlüsselte Laufwerk mehrere Dienste, öffnet es einer davon oder
 
 1. **Bereich anlegen:** `sudo lvcreate -L <Größe> -n archiv <Gruppe>`, dann `sudo mkfs.ext4 -m 0 /dev/mapper/<Gruppe>-archiv`. Bindestriche in den Namen verdoppelt LVM, den genauen Namen zeigt `ls /dev/mapper`. Einen Bereich, der nicht auf einem verschlüsselten Laufwerk liegt, lehnt das Archiv ab.
 2. **Einhängen:** `sudo mkdir -p /srv/archiv && sudo chattr +i /srv/archiv`, dann `sudo mount -o nodev,nosuid /dev/mapper/<Gruppe>-archiv /srv/archiv` und `sudo chown "$(id -un):" /srv/archiv && sudo chmod 700 /srv/archiv`. Der gesperrte leere Ordner verhindert, dass ohne den Bereich etwas unverschlüsselt geschrieben wird.
-3. **Eintragen** in `/etc/steuerarchiv/laufwerk.conf`:
+3. **Eintragen** in `/etc/steuerarchiv/laufwerk.conf`, den Ordner vorher mit `sudo mkdir -p /etc/steuerarchiv` anlegen:
 
    ```
    ARCHIV_LAUFWERK=/dev/disk/by-uuid/<Kennung aus sudo cryptsetup luksUUID>
@@ -78,7 +78,7 @@ Trägt das verschlüsselte Laufwerk mehrere Dienste, öffnet es einer davon oder
    ARCHIV_OEFFNET_SELBST=nein
    ```
 
-4. **Reihenfolge festlegen** in `/etc/systemd/system/steuerarchiv.service.d/laufwerk.conf`, danach `sudo systemctl daemon-reload`:
+4. **Reihenfolge festlegen** in `/etc/systemd/system/steuerarchiv.service.d/laufwerk.conf`, auch diesen Ordner vorher mit `sudo mkdir -p` anlegen, danach `sudo systemctl daemon-reload`:
 
    ```
    [Unit]
@@ -92,7 +92,7 @@ Weiter geht es mit Schritt 3 unter „Einrichten“.
 - **Noch nicht offen:** Das Archiv versucht es jede Minute neu und meldet sich nach 15 Minuten einmal, wie oben. Öffnen muss das Laufwerk der andere Dienst, auch er sollte es deshalb wiederholt versuchen.
 - **Notfall-Passwort:** `sudo cryptsetup open <Laufwerk> <Name>` mit dem Namen, den der andere Dienst benutzt, bei LVM danach `sudo vgchange -ay <Gruppe>`, dann `sudo systemctl start steuerarchiv`.
 - **Ändern:** Die beiden letzten Zeilen in `laufwerk.conf` nur bei angehaltenem Archiv ändern.
-- **Zurückspielen:** Den leeren Bereich vorher wie in Schritt 2 einhängen.
+- **Zurückspielen:** Den leeren Bereich vorher wie in Schritt 2 einhängen, auf einem neuen Server auch die Schritte 3 und 4 erledigen.
 
 ## Ordnen
 
@@ -180,7 +180,7 @@ Gut zu wissen:
 
 Du brauchst das Sicherungs-Passwort und den Zugang zum Ziel, beides aus dem Passwortmanager, und dieses Projekt in der Version, mit der gesichert wurde: Paperless liest nur Exporte der eigenen Version zuverlässig ein.
 
-1. Neues Laufwerk verschlüsseln wie unter „Einrichten“, Schritte 1 und 2, oder einen leeren Bereich einhängen wie unter „Laufwerk mit anderen Diensten teilen“.
+1. Neues Laufwerk verschlüsseln wie unter „Einrichten“, Schritte 1 und 2, oder einen leeren Bereich vorbereiten wie unter „Laufwerk mit anderen Diensten teilen“, Schritte 1 bis 4.
 2. restic installieren und `/etc/steuerarchiv/sicherung.conf` anlegen wie oben.
 3. `sudo scripts/sicherung.sh zurueckspielen` holt die letzte Sicherung, liest sie ein und vergleicht sie. Ist sie unbrauchbar oder fehlt darin etwas, nennt `sudo scripts/sicherung.sh staende` alle älteren, und `sudo scripts/sicherung.sh zurueckspielen --stand <Kennung>` holt eine davon. Ein vorhandenes Archiv überschreibt der Befehl nie. Bricht er ab, vor dem nächsten Versuch die Ordner `export`, `dokumente`, `daten` und `datenbank` unter `/srv/archiv` leeren.
 4. `sudo scripts/dienst.sh einrichten`, dann `sudo scripts/sicherung.sh einrichten`, damit wieder jede Nacht gesichert wird. Auf einem neuen Server danach `ARCHIV_URL` in `archiv.conf` anpassen, mit `sudo systemctl reload steuerarchiv` übernehmen und das Archiv wieder freigeben.

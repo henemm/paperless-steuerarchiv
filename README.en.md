@@ -71,7 +71,7 @@ If the encrypted drive holds several services, one of them, or a separate servic
 
 1. **Create the volume:** `sudo lvcreate -L <size> -n archiv <group>`, then `sudo mkfs.ext4 -m 0 /dev/mapper/<group>-archiv`. LVM doubles hyphens within names; `ls /dev/mapper` shows the exact name. The archive rejects a volume that is not on an encrypted drive.
 2. **Mount it:** `sudo mkdir -p /srv/archiv && sudo chattr +i /srv/archiv`, then `sudo mount -o nodev,nosuid /dev/mapper/<group>-archiv /srv/archiv` and `sudo chown "$(id -un):" /srv/archiv && sudo chmod 700 /srv/archiv`. The locked empty folder prevents anything from being written unencrypted while the volume is missing.
-3. **Enter it** in `/etc/steuerarchiv/laufwerk.conf`:
+3. **Enter it** in `/etc/steuerarchiv/laufwerk.conf`; create the folder first with `sudo mkdir -p /etc/steuerarchiv`:
 
    ```
    ARCHIV_LAUFWERK=/dev/disk/by-uuid/<ID from sudo cryptsetup luksUUID>
@@ -80,7 +80,7 @@ If the encrypted drive holds several services, one of them, or a separate servic
    ARCHIV_OEFFNET_SELBST=nein
    ```
 
-4. **Set the order** in `/etc/systemd/system/steuerarchiv.service.d/laufwerk.conf`, then `sudo systemctl daemon-reload`:
+4. **Set the order** in `/etc/systemd/system/steuerarchiv.service.d/laufwerk.conf`, creating this folder first with `sudo mkdir -p` as well, then `sudo systemctl daemon-reload`:
 
    ```
    [Unit]
@@ -94,7 +94,7 @@ Continue with step 3 under “Setup”.
 - **Not unlocked yet:** the archive tries again every minute and notifies you once after 15 minutes, as above. Unlocking is up to the other service, so that one should keep trying too.
 - **Emergency passphrase:** `sudo cryptsetup open <drive> <name>` with the name the other service uses, with LVM then `sudo vgchange -ay <group>`, then `sudo systemctl start steuerarchiv`.
 - **Changing it:** only change the last two lines in `laufwerk.conf` while the archive is stopped.
-- **Restoring:** mount the empty volume first, as in step 2.
+- **Restoring:** mount the empty volume first, as in step 2; on a new server, do steps 3 and 4 as well.
 
 ## Organising
 
@@ -182,7 +182,7 @@ Good to know:
 
 You need the backup password and the login for the destination, both from your password manager, and this project in the version that made the backup: Paperless reliably imports only exports from its own version.
 
-1. Encrypt a new drive as described under “Setup”, steps 1 and 2, or mount an empty volume as described under “Share the drive with other services”.
+1. Encrypt a new drive as described under “Setup”, steps 1 and 2, or prepare an empty volume as described under “Share the drive with other services”, steps 1 to 4.
 2. Install restic and create `/etc/steuerarchiv/sicherung.conf` as above.
 3. `sudo scripts/sicherung.sh zurueckspielen` fetches the latest backup, imports it and compares it. If it is unusable or something is missing, `sudo scripts/sicherung.sh staende` lists all older ones, and `sudo scripts/sicherung.sh zurueckspielen --stand <ID>` fetches one of them. The command never overwrites an existing archive. If it stops partway, empty the folders `export`, `dokumente`, `daten` and `datenbank` under `/srv/archiv` before you try again.
 4. `sudo scripts/dienst.sh einrichten`, then `sudo scripts/sicherung.sh einrichten`, so that backups run every night again. On a new server, then adjust `ARCHIV_URL` in `archiv.conf`, apply it with `sudo systemctl reload steuerarchiv` and share the archive again.
