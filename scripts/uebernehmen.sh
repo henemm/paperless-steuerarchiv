@@ -269,11 +269,29 @@ sende() {
 }
 
 # --- Dienst ---
+# $1 = Sekunden, danach der Befehl. Beendet auch alles, was er gestartet hat: Die Shell selbst wartet sonst weiter,
+# bis etwa ein hängendes ssh zurückkommt, und hält so lange die Sperre.
+mit_frist() {
+    # shellcheck disable=SC2016
+    perl -e '
+        my $frist = shift;
+        my $kind = fork // die;
+        if (!$kind) { exec @ARGV or die }
+        $SIG{ALRM} = sub {
+            my (@alle, %kinder) = $kind;
+            for (`ps -axo pid=,ppid=`) { my ($p, $eltern) = split; push @{$kinder{$eltern}}, $p }
+            for (my $i = 0; $i < @alle; $i++) { push @alle, @{$kinder{$alle[$i]} || []} }
+            kill TERM => @alle;
+        };
+        alarm $frist;
+        1 until waitpid($kind, 0) == $kind;
+        exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"
+}
+
 # Ein Lauf, der nur ausgibt, was der Mac mitteilen soll: Neues sofort, Andauerndes höchstens einmal am Tag.
 dienst() {
     local zeile jetzt anzahl status=0 gemeldet=$EIGEN/gemeldet
-    # Die Frist gilt auch nach „exec“ weiter.
-    perl -e 'alarm shift; exec @ARGV or die' "$HOECHSTENS" "$HIER/uebernehmen.sh" lauf > "$ARBEIT/protokoll" 2>&1 || status=$?
+    mit_frist "$HOECHSTENS" "$HIER/uebernehmen.sh" lauf > "$ARBEIT/protokoll" 2>&1 || status=$?
     jetzt=$(date +%s)
     case $status in
         "$LAEUFT_SCHON"|"$OHNE_VERBINDUNG")

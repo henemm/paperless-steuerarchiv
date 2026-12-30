@@ -230,9 +230,11 @@ MAC_DOCKER=$ARBEIT/antwort dienst
 for i in 1 2 3 4 5; do grep -q "ACHTUNG: Format.*Brief $i.docx" "$PROTOKOLL" || schlecht "das Protokoll nennt Brief $i"; done
 rm "$DOK/Unterlagen 2025/Brief "*.docx
 # Der Server nimmt die Verbindung an, antwortet aber nie.
-printf '#!/bin/sh\nexec sleep 5\n' > "$ARBEIT/stumm"; chmod +x "$ARBEIT/stumm"
+printf '#!/bin/sh\nexec sleep 60\n' > "$ARBEIT/stumm"; chmod +x "$ARBEIT/stumm"
+SECONDS=0
 UEBERNAHME_HOECHSTENS=1 MAC_DOCKER=$ARBEIT/stumm dienst; enthaelt "ACHTUNG: Die Übernahme ist abgebrochen"
-sleep 5
+[ $SECONDS -lt 20 ] || schlecht "ein hängender Lauf endet nach der Frist ($SECONDS s)"
+MAC_DOCKER=$ARBEIT/antwort scheitert lauf; ohne "Es läuft schon"
 # Lässt sich die Sperre nicht setzen, ist das kein laufender Lauf.
 # shellcheck disable=SC2016
 printf '#!/bin/sh\ncase "$*" in *flock*) exit 2 ;; esac\nexec /usr/bin/perl "$@"\n' > "$NACHGESTELLT/bin/perl"; chmod +x "$NACHGESTELLT/bin/perl"
