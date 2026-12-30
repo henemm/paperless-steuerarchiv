@@ -35,7 +35,18 @@ sed -i -e "s|^ARCHIV_PORT=.*|ARCHIV_PORT=$PORT|" -e "s|^ARCHIV_URL=.*|ARCHIV_URL
 cp "$KONF" "$ARBEIT/konf"
 
 starte() {
-    archiv up -d --wait --wait-timeout 150 --quiet-pull 2>/dev/null || schlecht "Archiv startet"
+    archiv up -d --wait --wait-timeout 150 --quiet-pull 2>"$ARBEIT/start" || { nenne_startgrund; schlecht "Archiv startet"; }
+}
+# Die Container schreiben keine Protokolle, es bleiben die Meldung von Docker und ihr Zustand.
+# Nie die ganze Beschreibung eines Containers ausgeben, sie enthält seine Umgebung.
+nenne_startgrund() {
+    local c
+    echo "Letzte Zeilen der Meldung:" >&2
+    tail -n 20 "$ARBEIT/start" >&2
+    echo "Zustand der Container:" >&2
+    for c in $(archiv ps -aq); do
+        docker inspect -f '{{.Name}} Status={{.State.Status}} Ende={{.State.ExitCode}} Speichermangel={{.State.OOMKilled}}{{with .State.Health}} Prüfung={{.Status}}{{end}} {{.State.Error}}' "$c" >&2
+    done
 }
 
 # Legt das Konto „test“ an; frage() sucht damit im Volltext.
