@@ -33,16 +33,14 @@ services:
       ANMELDUNG_GITHUB: http://github:9000
       ANMELDUNG_GITHUB_API: http://github:9000
   github:
-    profiles: [claude]
     image: $PROJEKT-claude
     user: "$(id -u):$(id -g)"
     entrypoint: [python, /tests/zugang_innen.py]
     networks: [anmeldung]
     volumes: ["$PWD/tests:/tests:ro"]
 ENDE
-export COMPOSE_FILE=compose.yaml:$ARBEIT/zusatz.yaml
 starte
-[ -z "$(archiv ps -aq "${TEILE[@]}")" ] || schlecht "ohne ausdrücklichen Aufruf startet die Verbindung nicht"
+export COMPOSE_FILE=compose.yaml:compose.claude.yaml:$ARBEIT/zusatz.yaml
 lege_konto_an
 scripts/ordnung.sh einrichten >/dev/null || schlecht "Ordnung einrichten"
 mkdir "$ARBEIT/belege"
@@ -65,18 +63,20 @@ gut "die Verbindung startet neben dem laufenden Archiv"
     schlecht "auf dem Server antwortet die Anmeldung und verlangt einen Nachweis"
 [ "$(docker ps --filter "label=com.docker.compose.project=$PROJEKT" --format '{{.Ports}}' | grep -o '[0-9.]*:[0-9]*->' | sort)" = "$(printf '127.0.0.1:%s->\n' "$PORT" "$CLAUDE_PORT" | sort)" ] ||
     schlecht "nach außen gibt es nur die beiden örtlichen Ports"
-adresse() { docker inspect "$PROJEKT-$1-1" | jq -r --arg netz "${PROJEKT}_$2" '.[0].NetworkSettings.Networks[$netz].IPAddress'; }
+adresse() { docker inspect "$PROJEKT-$1-1" | jq -r --arg netz "${PROJEKT}_$2" '.[0].NetworkSettings.Networks[$netz].IPAddress // empty'; }
+WEB=$(adresse webserver mcp) DB=$(adresse db intern) BROKER=$(adresse broker intern)
+if [ -z "$WEB" ] || [ -z "$DB" ] || [ -z "$BROKER" ]; then schlecht "die Adressen der Container sind bekannt"; fi
 for teil in mcp-lesen mcp-pflegen; do
     erreicht "$teil" webserver 8000 || schlecht "$teil erreicht das Archiv"
     erreicht anmeldung "$teil" 8000 || schlecht "die Anmeldung erreicht $teil"
-    for ziel in "$(adresse db intern) 5432" "$(adresse broker intern) 6379" "1.1.1.1 443"; do
+    for ziel in "$DB 5432" "$BROKER 6379" "1.1.1.1 443"; do
         if erreicht "$teil" "${ziel% *}" "${ziel#* }"; then schlecht "$teil erreicht $ziel nicht"; fi
     done
 done
-for ziel in "$(adresse webserver mcp) 8000" "$(adresse db intern) 5432" "$(adresse broker intern) 6379"; do
+for ziel in "$WEB 8000" "$DB 5432" "$BROKER 6379"; do
     if erreicht anmeldung "${ziel% *}" "${ziel#* }"; then schlecht "die Anmeldung erreicht $ziel nicht"; fi
 done
-gut "die MCP-Server erreichen nur das Archiv, die Anmeldung nur die MCP-Server"
+gut "die MCP-Server kommen zum Archiv, aber nicht an Datenbank, Warteschlange und Internet, die Anmeldung nicht zum Archiv"
 
 # --- Lesen ---
 beleg "$D" > "$ARBEIT/vorher"

@@ -189,12 +189,25 @@ verbinde_claude() {
     for konto in lesen pflegen; do sudo scripts/konten.sh schluessel "$konto" "$g/archiv-$konto" >/dev/null || schlecht "Schlüssel für $konto"; done
     sed -i -e "s|^ARCHIV_CLAUDE_URL=.*|ARCHIV_CLAUDE_URL=https://archiv.example/mein-archiv|" \
         -e "s|^ARCHIV_CLAUDE_KONTO=.*|ARCHIV_CLAUDE_KONTO=4711|" -e "s|^ARCHIV_CLAUDE_APP=.*|ARCHIV_CLAUDE_APP=Iv1.probe|" "$DATEN/konfiguration/archiv.conf"
-    if ausgabe=$(sudo scripts/dienst.sh einrichten 2>&1); then schlecht "ein fehlendes Geheimnis fällt beim Einrichten auf"; fi
-    grep -q "Verbindung für Claude startet nicht" <<< "$ausgabe" || schlecht "Meldung zum fehlenden Geheimnis ($ausgabe)"
-    if ! aktiv || ! laeuft; then schlecht "das Archiv läuft auch ohne die Verbindung für Claude"; fi
+    # Erwartete Meldung, Grund
+    scheitert_allein() {
+        if ausgabe=$(sudo scripts/dienst.sh einrichten 2>&1); then schlecht "$2 fällt beim Einrichten auf"; fi
+        grep -q "$1" <<< "$ausgabe" || schlecht "Meldung: $2 ($ausgabe)"
+        if ! aktiv || ! laeuft; then schlecht "$2: das Archiv läuft trotzdem"; fi
+    }
+    sed -i.gut '$a RUN false' claude/Dockerfile
+    echo "# neuer Stand" >> compose.yaml
+    scheitert_allein "lässt sich nicht bauen" "ein gescheiterter Bau"
+    tail -n 1 /usr/local/lib/steuerarchiv/compose.yaml | grep -q "neuer Stand" || schlecht "das Archiv wird auch bei gescheitertem Bau aufgefrischt"
+    mv claude/Dockerfile.gut claude/Dockerfile
+    sed -i '$d' compose.yaml
+    scheitert_allein "Verbindung für Claude startet nicht" "ein fehlendes Geheimnis"
+    (umask 077; echo github-geheimnis > "$g/github")
+    sed -i "s|^ARCHIV_CLAUDE_PORT=.*|ARCHIV_CLAUDE_PORT=80O1|" "$DATEN/konfiguration/archiv.conf"
+    scheitert_allein "Verbindung mit Claude lässt sich nicht bauen" "ein vertippter Port"
+    sed -i "s|^ARCHIV_CLAUDE_PORT=.*|ARCHIV_CLAUDE_PORT=8001|" "$DATEN/konfiguration/archiv.conf"
     gut "startet die Verbindung für Claude nicht, meldet das Einrichten es, und das Archiv läuft weiter"
 
-    (umask 077; echo github-geheimnis > "$g/github")
     sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten mit der Verbindung für Claude"
     verbunden || schlecht "die Anmeldung antwortet und verlangt einen Nachweis"
     gut "die Verbindung für Claude startet mit dem Dienst"
@@ -202,7 +215,8 @@ verbinde_claude() {
 verbunden() { [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Host: archiv.example' http://127.0.0.1:8001/mein-archiv/lesen/mcp)" = 401 ]; }
 
 trenne_claude() {
-    sed -i "s|^ARCHIV_CLAUDE_URL=.*|ARCHIV_CLAUDE_URL=|" "$DATEN/konfiguration/archiv.conf"
+    # Abgeschaltet stört auch ein unbrauchbarer Port nicht.
+    sed -i -e "s|^ARCHIV_CLAUDE_URL=.*|ARCHIV_CLAUDE_URL=|" -e "s|^ARCHIV_CLAUDE_PORT=.*|ARCHIV_CLAUDE_PORT=80O1|" "$DATEN/konfiguration/archiv.conf"
     sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten ohne die Verbindung für Claude"
     laeuft || schlecht "das Archiv läuft nach dem Abschalten weiter"
     [ "$(docker ps -a --filter label=com.docker.compose.project=steuerarchiv --format '{{.Label "com.docker.compose.service"}}' | sort | xargs)" = "broker db webserver" ] ||
@@ -213,7 +227,7 @@ trenne_claude() {
 # Ein Webserver auf allen Adressen des Rechners und ein nachgestelltes anderes Gerät, das zählt, was ankommt.
 # Eine Verbindung dorthin wäre das falsche Maß: Docker verwirft schon die Antworten, hinaus käme trotzdem alles.
 pruefe_netz() {
-    local intern beginn
+    local intern beginn ziel
     mkdir "$ARBEIT/seite"
     sudo ip netns add geraet
     sudo ip link add zum-geraet type veth peer name eth0 netns geraet
@@ -221,6 +235,11 @@ pruefe_netz() {
     sudo ip link set zum-geraet up
     sudo ip -n geraet addr add 10.99.0.2/24 dev eth0
     sudo ip -n geraet link set eth0 up
+    # Auch Tailscale und die übrigen Bereiche eigener Netze, jeder steht in der Sperre für sich.
+    for ziel in 100.99.0 172.31.250 192.168.250; do
+        sudo ip addr add "$ziel.1/24" dev zum-geraet
+        sudo ip -n geraet addr add "$ziel.2/24" dev eth0
+    done
     sudo ip -n geraet route add default via 10.99.0.1
     python3 -m http.server 8797 --bind 0.0.0.0 --directory "$ARBEIT/seite" >/dev/null 2>&1 &
     sudo ip netns exec geraet nft -f - <<< 'table ip post { chain an { type filter hook input priority 0; meta l4proto { tcp, udp } th dport { 53, 443, 8798 } counter; }; }'
@@ -245,15 +264,16 @@ try: socket.create_connection((sys.argv[1], int(sys.argv[2])), 4)
 except ConnectionRefusedError: pass
 except OSError: sys.exit(1)' "$1" "$2"
     }
-    # Versucht es beim anderen Gerät auch auf den Ports, die ins Internet offen sind.
+    GERAETE=(10.99.0.2 100.99.0.2 172.31.250.2 192.168.250.2)
+    # Versucht es unter dieser Adresse des anderen Geräts auch auf den Ports, die ins Internet offen sind.
     anmeldung_schickt() {
         local vorher
         vorher=$(angekommen)
-        docker exec "$(dienst anmeldung)" python -c 'import socket
-for port in 53, 8798: socket.socket(type=socket.SOCK_DGRAM).sendto(b"hallo", ("10.99.0.2", port))
+        docker exec "$(dienst anmeldung)" python -c 'import socket, sys
+for port in 53, 8798: socket.socket(type=socket.SOCK_DGRAM).sendto(b"hallo", (sys.argv[1], port))
 for port in 53, 443:
-    try: socket.create_connection(("10.99.0.2", port), 2)
-    except OSError: pass' || schlecht "Nachrichten der Anmeldung gehen ab"
+    try: socket.create_connection((sys.argv[1], port), 1)
+    except OSError: pass' "$1" || schlecht "Nachrichten der Anmeldung gehen ab"
         sleep 1
         [ "$(angekommen)" -gt "$vorher" ]
     }
@@ -262,7 +282,9 @@ for port in 53, 443:
         for ziel in $(hostname -I | tr ' ' '\n' | grep -v :) "$(netz login).1"; do
             if leitung "$ziel" 8797; then schlecht "$1: die Anmeldung erreicht $ziel nicht"; fi
         done
-        if anmeldung_schickt; then schlecht "$1: die Anmeldung schickt nichts an andere Geräte"; fi
+        for ziel in "${GERAETE[@]}"; do
+            if anmeldung_schickt "$ziel"; then schlecht "$1: die Anmeldung schickt nichts an $ziel"; fi
+        done
         if leitung github.com 80; then schlecht "$1: die Anmeldung kommt unverschlüsselt nicht ins Internet"; fi
         leitung api.github.com 443 || schlecht "$1: die Anmeldung erreicht GitHub"
         verbunden || schlecht "$1: die Anmeldung antwortet auf dem Server"
@@ -282,7 +304,9 @@ for port in 53, 443:
     erreicht "$(netz zugang).1" || schlecht "Gegenprobe: ohne Sperre ist der Server erreichbar"
     schickt || schlecht "Gegenprobe: ohne Sperre kommt eine Nachricht beim anderen Gerät an"
     leitung "$(netz login).1" 8797 || schlecht "Gegenprobe: ohne Sperre erreicht die Anmeldung den Server"
-    anmeldung_schickt || schlecht "Gegenprobe: ohne Sperre erreicht die Anmeldung das andere Gerät"
+    for ziel in "${GERAETE[@]}"; do
+        anmeldung_schickt "$ziel" || schlecht "Gegenprobe: ohne Sperre erreicht die Anmeldung $ziel"
+    done
     leitung github.com 80 || schlecht "Gegenprobe: ohne Sperre kommt die Anmeldung unverschlüsselt ins Internet"
     # Das interne Netz ist auch ohne die Sperre dicht.
     intern=$(netz intern)

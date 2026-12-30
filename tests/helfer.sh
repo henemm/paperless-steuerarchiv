@@ -20,7 +20,7 @@ aufraeumen() {
     local status=$?
     trap - EXIT
     set +e
-    [ -f "$ARBEIT/konf" ] && docker compose -p "$PROJEKT" --env-file "$ARBEIT/konf" --profile '*' down -v --timeout 20 >/dev/null 2>&1
+    [ -f "$ARBEIT/konf" ] && docker compose -p "$PROJEKT" --env-file "$ARBEIT/konf" down -v --timeout 20 >/dev/null 2>&1
     docker rm -f "$PROJEKT-ziel" >/dev/null 2>&1
     docker image rm "$PROJEKT-claude" >/dev/null 2>&1
     # Die Datenbank legt Dateien unter fremder Kennung an, deshalb räumt ein Container auf.

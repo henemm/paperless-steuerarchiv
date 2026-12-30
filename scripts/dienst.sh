@@ -15,6 +15,8 @@ OHNE_CLAUDE=/run/steuerarchiv-ohne-claude
 # Netzbrücken, über die Paperless und die Anmeldung den Server erreichen. Haben Vorrang vor archiv.conf,
 # damit die Sperre immer passt.
 export ARCHIV_BRUECKE=br-steuerarchiv ARCHIV_BRUECKE_LOGIN=br-archiv-login
+# compose.yaml allein kennt die Container für Claude nicht und soll sie nicht als Reste melden.
+export COMPOSE_IGNORE_ORPHANS=true
 
 fehler() { echo "ARCHIV: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || fehler "Bitte mit sudo aufrufen"
@@ -73,7 +75,7 @@ EOF
 }
 
 start() {
-    local compose=(docker compose -f "$ZIEL/compose.yaml" --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf") ende
+    local compose=(docker compose --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf" -f "$ZIEL/compose.yaml") ende
     [ -s "$STOERUNG" ] || echo "$EPOCHSECONDS" > "$STOERUNG"
     sperre || scheitert "Die Netzsperre lässt sich nicht setzen. Ist nftables installiert?"
     mountpoint -q "$ARCHIV_DATEN" || haenge_ein
@@ -99,7 +101,9 @@ claude_eingerichtet() { grep -q '^ARCHIV_CLAUDE_URL=.' "$ARCHIV_DATEN/konfigurat
 # liefe nach einem Wechsel der alte weiter. Eine Störung hier hält das Archiv nicht an.
 starte_claude() {
     local teile=(mcp-lesen mcp-pflegen anmeldung)
-    if ! claude_eingerichtet; then "${compose[@]}" rm --stop --force "${teile[@]}"; return; fi
+    compose+=(-f "$ZIEL/compose.claude.yaml")
+    # Zum Abschalten zählt der Port nicht, auch ein unbrauchbarer soll dabei nicht stören.
+    if ! claude_eingerichtet; then ARCHIV_CLAUDE_PORT=8001 "${compose[@]}" rm --stop --force "${teile[@]}"; return; fi
     "${compose[@]}" up -d --no-build --no-deps --force-recreate --wait --wait-timeout 180 "${teile[@]}"
 }
 
@@ -115,18 +119,19 @@ stop() {
 
 # Der Dienst arbeitet mit Kopien: Änderungen im Projektordner wirken erst nach erneutem Einrichten.
 einrichten() {
+    local gebaut=ja
     cd "$(dirname "$0")/.."
     [ -s "$ARCHIV_DATEN/konfiguration/archiv.conf" ] || fehler "Zuerst ohne sudo: scripts/einrichten.sh $ARCHIV_DATEN"
     # Sonst hielte das laufende Archiv an und startete nicht wieder.
     grep -qF "paperless-ngx:$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' sperre/apps.py)@" compose.yaml ||
         fehler "Die Sperre in sperre/apps.py ist nicht für die Paperless-Version aus compose.yaml geprüft, nichts geändert"
     if claude_eingerichtet; then
-        docker compose --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf" build --quiet anmeldung ||
-            fehler "Das Programm für die Verbindung mit Claude lässt sich nicht bauen, nichts geändert"
+        # Das Archiv wartet nicht darauf: Ist die Paketquelle weg, soll es trotzdem starten.
+        docker compose --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf" -f compose.yaml -f compose.claude.yaml build --quiet anmeldung || gebaut=nein
     fi
     install -D -m 755 scripts/dienst.sh "$ZIEL/dienst.sh"
     install -m 755 scripts/sicherung.sh "$ZIEL/sicherung.sh"
-    install -m 644 compose.yaml "$ZIEL/compose.yaml"
+    install -m 644 compose.yaml compose.claude.yaml "$ZIEL/"
     install -d -m 755 "$ZIEL/sperre"
     install -m 644 sperre/*.py "$ZIEL/sperre/"
     install -m 644 systemd/* /etc/systemd/system/
@@ -135,6 +140,7 @@ einrichten() {
     echo "Archiv startet, beim ersten Mal dauert das einige Minuten."
     systemctl reload-or-restart steuerarchiv.service || fehler "Start gescheitert, Grund: journalctl -u steuerarchiv"
     echo "Archiv läuft und startet künftig von selbst."
+    [ $gebaut = ja ] || fehler "Das Programm für die Verbindung mit Claude lässt sich nicht bauen, Grund siehe oben. Danach noch einmal einrichten"
     [ ! -e "$OHNE_CLAUDE" ] || fehler "Die Verbindung für Claude startet nicht, Grund: journalctl -u steuerarchiv"
 }
 
