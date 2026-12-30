@@ -11,6 +11,8 @@ MELDEN=/etc/steuerarchiv/melden
 STOERUNG=/run/steuerarchiv-stoerung
 # Gibt es diese Datei, läuft das Archiv, aber die Verbindung für Claude nicht.
 OHNE_CLAUDE=/run/steuerarchiv-ohne-claude
+# So viele Sekunden darf Paperless beim geordneten Anhalten einen Beleg noch fertig lesen.
+LESEFRIST=300
 # Netzbrücken, über die Paperless und die Anmeldung den Server erreichen. Haben Vorrang vor archiv.conf,
 # damit die Sperre immer passt.
 export ARCHIV_BRUECKE=br-steuerarchiv ARCHIV_BRUECKE_LOGIN=br-archiv-login
@@ -109,11 +111,11 @@ start() {
     [ -z "$(find "$ARCHIV_DATEN" -maxdepth 1 -type l)" ] || scheitert "In $ARCHIV_DATEN führt ein Verweis womöglich vom Laufwerk herunter"
     ARCHIV_SPERRE=$(sha256sum < "$ZIEL/sperre/apps.py") || scheitert "Die Sperre für die Konten von Claude fehlt"
     export ARCHIV_SPERRE=${ARCHIV_SPERRE%% *}
-    timeout 20m "${compose[@]}" up -d --quiet-pull || scheitert "Docker kann Paperless nicht starten"
+    timeout 20m "${compose[@]}" up -d --timeout "$LESEFRIST" --quiet-pull || scheitert "Docker kann Paperless nicht starten"
     # Docker hält Paperless nach gut zwei Minuten für krank. Eine Umstellung der Datenbank nach einem
     # Update dauert womöglich länger und soll nicht abgebrochen werden.
     ende=$((SECONDS + 900))
-    until "${compose[@]}" up -d --wait --wait-timeout 300; do
+    until "${compose[@]}" up -d --timeout "$LESEFRIST" --wait --wait-timeout 300; do
         [ $SECONDS -lt $ende ] || scheitert "Paperless wird nicht gesund"
         sleep 10
     done
@@ -138,6 +140,9 @@ stop() {
     # Ist Docker abgestürzt, wartet sein Neustart auf dieses Skript und dieses vergeblich auf Docker:
     # Alle Container des Servers stünden still. Der nächste Start kommt mit dem offenen Laufwerk zurecht.
     systemctl is-active --quiet docker.service || { echo "Docker läuft nicht, das Laufwerk bleibt offen"; return 0; }
+    # Paperless zuerst und mit langer Frist. Die übrigen Container brauchen sie nicht.
+    docker ps -q --filter label=com.docker.compose.project=steuerarchiv --filter label=com.docker.compose.service=webserver |
+        xargs -r docker stop -t "$LESEFRIST" >/dev/null || fehler "Paperless lässt sich nicht anhalten, das Laufwerk bleibt offen"
     docker compose -p steuerarchiv stop || fehler "Paperless lässt sich nicht anhalten, das Laufwerk bleibt offen"
     if unser_laufwerk; then
         umount "$ARCHIV_DATEN" || fehler "$ARCHIV_DATEN wird noch benutzt und bleibt offen"

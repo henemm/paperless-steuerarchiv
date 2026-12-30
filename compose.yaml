@@ -56,8 +56,10 @@ services:
     # Docker würde Namen sonst über den Server im Internet nachschlagen; so ließen sich
     # Inhalte hinausschleusen. Die Namen db und broker kennt Docker selbst.
     dns: ["127.0.0.1"]
-    # Nach 10 Sekunden bräche Docker sonst ab, und ein halb gelesener Beleg ginge verloren.
-    stop_grace_period: 5m
+    # So lange wartet Docker nach einem eigenen Absturz auf Paperless, und mit ihm alle Container des Servers.
+    # Zu retten ist dann nichts mehr, die Datenbank ist schon beendet. Zum geordneten Anhalten gibt
+    # scripts/dienst.sh fünf Minuten, damit ein gerade gelesener Beleg fertig wird.
+    stop_grace_period: 30s
     # Ohne 127.0.0.1 wäre der Port öffentlich, auch an einer Firewall wie ufw vorbei.
     ports:
       - "127.0.0.1:${ARCHIV_PORT:-8000}:8000"

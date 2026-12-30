@@ -20,7 +20,8 @@ for _ in $(seq 60); do
     sleep 0.5
 done
 [ -n "$gelesen" ] || schlecht "Texterkennung läuft beim Anhalten"
-archiv stop 2>/dev/null
+# Mit der Frist, die scripts/dienst.sh im Betrieb gibt.
+archiv stop --timeout 300 2>/dev/null
 ende=$(docker inspect -f '{{.State.ExitCode}}' "$(archiv ps -aq webserver)")
 [ "$ende" = 0 ] || schlecht "Anhalten wartet, bis der Beleg eingelesen ist (Ende mit $ende)"
 gut "Anhalten wartet, bis der Beleg eingelesen ist"
