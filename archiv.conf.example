@@ -17,3 +17,13 @@ ARCHIV_ZEITZONE=Europe/Berlin
 # Besitzer der Dokumente auf dem Server (id -u und id -g), einrichten.sh trägt sie ein
 ARCHIV_UID=1000
 ARCHIV_GID=1000
+
+# Verbindung für Claude, siehe README. Ohne Adresse bleibt sie aus.
+# Öffentliche Adresse mit Pfad, ohne Schrägstrich am Ende, etwa https://mcp.example.com/archiv
+ARCHIV_CLAUDE_URL=
+# Port auf dem Server, nur über 127.0.0.1 erreichbar
+ARCHIV_CLAUDE_PORT=8001
+# Nummer des einzigen GitHub-Kontos, das sich anmelden darf: https://api.github.com/users/<name> zeigt sie unter „id“
+ARCHIV_CLAUDE_KONTO=
+# „Client ID“ der eigenen GitHub App
+ARCHIV_CLAUDE_APP=

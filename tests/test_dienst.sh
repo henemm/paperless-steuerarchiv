@@ -3,7 +3,7 @@
 #   test_dienst.sh anlegen   Ablehnungen, Abbruch, Start als Dienst, Anhalten, Notfall-Passwort
 #   test_dienst.sh ausfall   zweiter Rechner fehlt und kommt wieder
 #   test_dienst.sh docker    Docker startet neu, stürzt ab, hält an, startet
-#   test_dienst.sh netz      Container erreichen weder den Server noch andere Geräte
+#   test_dienst.sh netz      Container erreichen weder den Server noch andere Geräte, Verbindung für Claude an und aus
 #   test_dienst.sh sicherung nächtliche Sicherung als Dienst, Rückspielprobe mit root-Rechten
 #   test_dienst.sh umzug     Archiv aus der Sicherung auf einem neuen Laufwerk
 # Verändert den Rechner (systemd, /etc, /srv/archiv) und läuft deshalb nur auf einem
@@ -181,6 +181,35 @@ pruefe_docker() {
     gut "das Archiv folgt Docker beim Neustart, beim Anhalten und beim Start"
 }
 
+# Schaltet die Verbindung für Claude ein, zuerst unvollständig.
+verbinde_claude() {
+    local g=$DATEN/geheimnisse konto ausgabe
+    sudo scripts/ordnung.sh einrichten >/dev/null || schlecht "Ordnung einrichten"
+    sudo scripts/konten.sh einrichten >/dev/null || schlecht "Konten einrichten"
+    for konto in lesen pflegen; do sudo scripts/konten.sh schluessel "$konto" "$g/archiv-$konto" >/dev/null || schlecht "Schlüssel für $konto"; done
+    sed -i -e "s|^ARCHIV_CLAUDE_URL=.*|ARCHIV_CLAUDE_URL=https://archiv.example/mein-archiv|" \
+        -e "s|^ARCHIV_CLAUDE_KONTO=.*|ARCHIV_CLAUDE_KONTO=4711|" -e "s|^ARCHIV_CLAUDE_APP=.*|ARCHIV_CLAUDE_APP=Iv1.probe|" "$DATEN/konfiguration/archiv.conf"
+    if ausgabe=$(sudo scripts/dienst.sh einrichten 2>&1); then schlecht "ein fehlendes Geheimnis fällt beim Einrichten auf"; fi
+    grep -q "Verbindung für Claude startet nicht" <<< "$ausgabe" || schlecht "Meldung zum fehlenden Geheimnis ($ausgabe)"
+    if ! aktiv || ! laeuft; then schlecht "das Archiv läuft auch ohne die Verbindung für Claude"; fi
+    gut "startet die Verbindung für Claude nicht, meldet das Einrichten es, und das Archiv läuft weiter"
+
+    (umask 077; echo github-geheimnis > "$g/github")
+    sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten mit der Verbindung für Claude"
+    verbunden || schlecht "die Anmeldung antwortet und verlangt einen Nachweis"
+    gut "die Verbindung für Claude startet mit dem Dienst"
+}
+verbunden() { [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Host: archiv.example' http://127.0.0.1:8001/mein-archiv/lesen/mcp)" = 401 ]; }
+
+trenne_claude() {
+    sed -i "s|^ARCHIV_CLAUDE_URL=.*|ARCHIV_CLAUDE_URL=|" "$DATEN/konfiguration/archiv.conf"
+    sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten ohne die Verbindung für Claude"
+    laeuft || schlecht "das Archiv läuft nach dem Abschalten weiter"
+    [ "$(docker ps -a --filter label=com.docker.compose.project=steuerarchiv --format '{{.Label "com.docker.compose.service"}}' | sort | xargs)" = "broker db webserver" ] ||
+        schlecht "nach dem Abschalten gibt es nur noch die Container des Archivs"
+    gut "ohne Adresse verschwindet die Verbindung für Claude, das Archiv läuft weiter"
+}
+
 # Ein Webserver auf allen Adressen des Rechners und ein nachgestelltes anderes Gerät, das zählt, was ankommt.
 # Eine Verbindung dorthin wäre das falsche Maß: Docker verwirft schon die Antworten, hinaus käme trotzdem alles.
 pruefe_netz() {
@@ -194,8 +223,9 @@ pruefe_netz() {
     sudo ip -n geraet link set eth0 up
     sudo ip -n geraet route add default via 10.99.0.1
     python3 -m http.server 8797 --bind 0.0.0.0 --directory "$ARBEIT/seite" >/dev/null 2>&1 &
-    sudo ip netns exec geraet nft -f - <<< 'table ip post { chain an { type filter hook input priority 0; udp dport 8798 counter; }; }'
+    sudo ip netns exec geraet nft -f - <<< 'table ip post { chain an { type filter hook input priority 0; meta l4proto { tcp, udp } th dport { 53, 443, 8798 } counter; }; }'
     warte 20 curl -fsS -o /dev/null http://10.99.0.1:8797 2>/dev/null || schlecht "Webserver des Rechners läuft"
+    verbinde_claude
 
     dienst() { docker ps -q --filter label=com.docker.compose.project=steuerarchiv --filter "label=com.docker.compose.service=$1"; }
     netz() { docker network inspect "steuerarchiv_$1" | jq -r '.[0].IPAM.Config[0].Subnet' | sed 's|\.[0-9]*/.*||'; }
@@ -208,6 +238,35 @@ pruefe_netz() {
         sleep 1
         [ "$(angekommen)" -gt "$vorher" ]
     }
+    # Öffnet aus der Anmeldung für Claude eine Leitung: Ziel, Port. Gelingt auch, wenn das Ziel nur ablehnt.
+    leitung() {
+        docker exec "$(dienst anmeldung)" python -c 'import socket, sys
+try: socket.create_connection((sys.argv[1], int(sys.argv[2])), 4)
+except ConnectionRefusedError: pass
+except OSError: sys.exit(1)' "$1" "$2"
+    }
+    # Versucht es beim anderen Gerät auch auf den Ports, die ins Internet offen sind.
+    anmeldung_schickt() {
+        local vorher
+        vorher=$(angekommen)
+        docker exec "$(dienst anmeldung)" python -c 'import socket
+for port in 53, 8798: socket.socket(type=socket.SOCK_DGRAM).sendto(b"hallo", ("10.99.0.2", port))
+for port in 53, 443:
+    try: socket.create_connection(("10.99.0.2", port), 2)
+    except OSError: pass' || schlecht "Nachrichten der Anmeldung gehen ab"
+        sleep 1
+        [ "$(angekommen)" -gt "$vorher" ]
+    }
+    anmeldung_begrenzt() {
+        local ziel
+        for ziel in $(hostname -I | tr ' ' '\n' | grep -v :) "$(netz login).1"; do
+            if leitung "$ziel" 8797; then schlecht "$1: die Anmeldung erreicht $ziel nicht"; fi
+        done
+        if anmeldung_schickt; then schlecht "$1: die Anmeldung schickt nichts an andere Geräte"; fi
+        if leitung github.com 80; then schlecht "$1: die Anmeldung kommt unverschlüsselt nicht ins Internet"; fi
+        leitung api.github.com 443 || schlecht "$1: die Anmeldung erreicht GitHub"
+        verbunden || schlecht "$1: die Anmeldung antwortet auf dem Server"
+    }
     abgeschottet() {
         local ziel
         for ziel in $(hostname -I | tr ' ' '\n' | grep -v :); do
@@ -215,12 +274,16 @@ pruefe_netz() {
         done
         if schickt; then schlecht "$1: Paperless schickt nichts an andere Geräte"; fi
         laeuft || schlecht "$1: das Archiv antwortet auf dem Server"
+        anmeldung_begrenzt "$1"
     }
     abgeschottet "nach dem Start"
     # Gegenprobe: Ohne die Sperre gelingen dieselben Versuche, die Probe misst also etwas.
     sudo nft delete table inet steuerarchiv
     erreicht "$(netz zugang).1" || schlecht "Gegenprobe: ohne Sperre ist der Server erreichbar"
     schickt || schlecht "Gegenprobe: ohne Sperre kommt eine Nachricht beim anderen Gerät an"
+    leitung "$(netz login).1" 8797 || schlecht "Gegenprobe: ohne Sperre erreicht die Anmeldung den Server"
+    anmeldung_schickt || schlecht "Gegenprobe: ohne Sperre erreicht die Anmeldung das andere Gerät"
+    leitung github.com 80 || schlecht "Gegenprobe: ohne Sperre kommt die Anmeldung unverschlüsselt ins Internet"
     # Das interne Netz ist auch ohne die Sperre dicht.
     intern=$(netz intern)
     if erreicht "$intern.1"; then schlecht "über das interne Netz ist der Server nicht erreichbar"; fi
@@ -228,6 +291,7 @@ pruefe_netz() {
     if docker exec "$(dienst db)" timeout 4 bash -c "</dev/tcp/$intern.1/8797" 2>/dev/null; then schlecht "die Datenbank erreicht den Server nicht"; fi
     if docker exec "$(dienst db)" timeout 4 bash -c "</dev/udp/10.99.0.2/8798" 2>/dev/null; then schlecht "die Datenbank hat keinen Weg zu anderen Geräten"; fi
     gut "die Container erreichen weder den Server noch andere Geräte, ohne die Sperre schon"
+    gut "die Anmeldung für Claude kommt nur verschlüsselt ins Internet"
 
     sudo systemctl reload steuerarchiv
     abgeschottet "nach dem Auffrischen"
@@ -235,6 +299,7 @@ pruefe_netz() {
     warte 240 aktiv || schlecht "Archiv kommt nach einem Docker-Neustart wieder"
     abgeschottet "nach einem Docker-Neustart"
     gut "die Sperre kommt mit jedem Start wieder und übersteht einen Docker-Neustart"
+    trenne_claude
 
     # Neu geladen löscht nftables alle Regeln, auch die von Docker, deshalb danach ein Docker-Neustart.
     printf '#!/usr/sbin/nft -f\nflush ruleset\n' > "$ARBEIT/nftables.conf"

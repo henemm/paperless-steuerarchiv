@@ -1,4 +1,5 @@
 """Gegenstelle für tests/test_verbindung.sh: stellt GitHub und die beiden MCP-Server nach und meldet sich an wie Claude.
+GitHub und die Anmeldung benutzt auch tests/zugang_innen.py.
 
 Läuft im Abbild aus claude/ und erreicht die Anmeldung unter dem Namen „anmeldung“.
 """
@@ -177,8 +178,12 @@ def umdatiert(schein, zugang, ablauf):
     return kodiert + "." + base64.urlsafe_b64encode(unterschrift).decode().rstrip("=")
 
 
-def main():
+def starte_github():
     threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", 9000), GitHub).serve_forever, daemon=True).start()
+
+
+def main():
+    starte_github()
     ziel = mcp.http_app(path="/mcp", host_origin_protection=True, allowed_hosts=["mcp-lesen", "mcp-pflegen"])
     ziel = uvicorn.Server(uvicorn.Config(ziel, host="0.0.0.0", port=8000, log_level="error", timeout_graceful_shutdown=1))
     dienst = threading.Thread(target=ziel.run, daemon=True)
@@ -272,4 +277,5 @@ def main():
     Path("/ausgabe/geheim").write_text("\n".join([*scheine.values(), *erneuern.values(), *(a.get("code", "-") for a in github["anfragen"])]))
 
 
-main()
+if __name__ == "__main__":
+    main()

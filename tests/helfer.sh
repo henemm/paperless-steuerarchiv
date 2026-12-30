@@ -8,8 +8,8 @@ DATEN=$ARBEIT/daten
 KONF=$DATEN/konfiguration/archiv.conf
 PROJEKT=archivtest$$
 ADRESSE=http://127.0.0.1:$PORT
-# Der feste Name der Netzbrücke gehört dem echten Archiv, hier vergibt Docker selbst einen.
-export ARCHIV_BRUECKE=
+# Die festen Namen der Netzbrücken gehören dem echten Archiv, hier vergibt Docker selbst welche.
+export ARCHIV_BRUECKE='' ARCHIV_BRUECKE_LOGIN=''
 KENNWORT=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 
 archiv() { docker compose -p "$PROJEKT" --env-file "$KONF" "$@"; }
@@ -20,8 +20,9 @@ aufraeumen() {
     local status=$?
     trap - EXIT
     set +e
-    [ -f "$ARBEIT/konf" ] && docker compose -p "$PROJEKT" --env-file "$ARBEIT/konf" down -v --timeout 20 >/dev/null 2>&1
+    [ -f "$ARBEIT/konf" ] && docker compose -p "$PROJEKT" --env-file "$ARBEIT/konf" --profile '*' down -v --timeout 20 >/dev/null 2>&1
     docker rm -f "$PROJEKT-ziel" >/dev/null 2>&1
+    docker image rm "$PROJEKT-claude" >/dev/null 2>&1
     # Die Datenbank legt Dateien unter fremder Kennung an, deshalb räumt ein Container auf.
     docker run --rm --network none --entrypoint sh -v "$ARBEIT:/weg" "$DB_IMAGE" -c 'rm -rf /weg/*' >/dev/null 2>&1
     rm -rf "$ARBEIT"
