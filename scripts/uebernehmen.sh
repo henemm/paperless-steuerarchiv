@@ -19,6 +19,8 @@ EIGEN="$HOME/Library/Application Support/steuerarchiv"
 KONF=$EIGEN/uebernahme.conf
 # Je Zeile: Prüfsumme (oder „-“ für ein gemeldetes fremdes Format), Tabulator, Größe, Änderungszeit, Pfad.
 MERKZETTEL=$EIGEN/uebernommen
+# Pfade, deren Laden schon einmal hängen blieb; sie kommen zuletzt an die Reihe und halten so nichts auf.
+ZULETZT=$EIGEN/zuletzt
 # Was Paperless ohne Zusatzdienste liest.
 FORMATE=" pdf jpg jpeg png tif tiff gif bmp webp heic txt csv md "
 # So lange darf das Laden einer Datei aus iCloud dauern, in Sekunden.
@@ -38,7 +40,7 @@ lies_einstellungen() {
         case "$zeile" in ''|'#'*) continue ;; esac
         wert=$(sed -e 's/^[^=]*=//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$zeile")
         [ -n "$wert" ] || fehler "Leere Angabe in uebernahme.conf: $zeile"
-        case "$wert" in [\"\']*|*' #'*) fehler "Ohne Anführungszeichen und Kommentar angeben: $zeile" ;; esac
+        case "$wert" in [\"\']*|„*|“*|”*|‚*|‘*|’*|»*|«*|*' #'*) fehler "Ohne Anführungszeichen und Kommentar angeben: $zeile" ;; esac
         case "$zeile" in
             SERVER=*) SERVER=$wert ;;
             ORDNER=*) merke_ordner "$wert" ;;
@@ -63,11 +65,12 @@ merke_ordner() {
     if [ -d "$muster" ]; then echo "$muster"; else find "$(dirname "$muster")" -mindepth 1 -maxdepth 1 \( -type d -o -type l \) || true; fi > "$ARBEIT/kandidaten"
     name=$(basename "$muster" | einheitlich)
     while IFS= read -r ordner; do
-        [ -d "$ordner" ] || continue
         # Rechts ohne Anführungszeichen, damit das Muster gilt.
         # shellcheck disable=SC2053
         [ "$ordner" = "$muster" ] || [[ "$(einheitlich <<< "${ordner##*/}")" == $name ]] || continue
         treffer=ja
+        # Er könnte aus den genannten Ordnern hinausführen, und AUSLASSEN sähe nur den Namen seines Ziels.
+        [ ! -L "$ordner" ] || fehler "$ordner ist ein Verweis, bitte den Ordner selbst nennen"
         (cd "$ordner" && pwd -P) >> "$ARBEIT/ordner" || fehler "$ordner ist nicht lesbar"
     done < "$ARBEIT/kandidaten"
     [ $treffer = ja ] || fehler "Kein Ordner passt zu $1. Entweder gibt es ihn nicht, oder dem Programm fehlt die Erlaubnis für „Dokumente“ (Systemeinstellungen, Datenschutz & Sicherheit, Dateien & Ordner)"
@@ -110,6 +113,10 @@ gehe_durch() {
     if [ -e "$MERKZETTEL" ]; then cp "$MERKZETTEL" "$ARBEIT/merkzettel"; else : > "$ARBEIT/merkzettel"; fi
     awk '!/^-/' "$ARBEIT/merkzettel" | cut -f 2- > "$ARBEIT/bekannt"
     cut -d ' ' -f 3- "$ARBEIT/bekannt" > "$ARBEIT/bekannte-pfade"
+    if [ -s "$ZULETZT" ]; then
+        awk -F '\t' 'NR == FNR { spaet[$0]; next } $3 in spaet { ende = ende $0 "\n"; next } { print } END { printf "%s", ende }' "$ZULETZT" "$ARBEIT/liste" > "$ARBEIT/geordnet"
+        mv "$ARBEIT/geordnet" "$ARBEIT/liste"
+    fi
     while IFS=$'\t' read -r wahl name pfad; do
         if [ "$wahl" = aus ]; then
             aus=$((aus + 1))
@@ -157,7 +164,7 @@ kopiere() {
     else
         rm -rf "$ordner"
         # Dreimal nacheinander Frist abgelaufen (SIGALRM), wohl keine Verbindung zu iCloud: den Rest nicht mehr versuchen.
-        [ $status != 142 ] || haenger=$((haenger + 1))
+        if [ $status = 142 ]; then haenger=$((haenger + 1)); echo "$1" >> "$ZULETZT"; fi
         if nur_in_icloud "$3"; then problem "nicht geladen, neuer Versuch beim nächsten Lauf: $1"; return; fi
         problem "nicht lesbar oder gerade geändert, kommt beim nächsten Lauf: $1"
         return

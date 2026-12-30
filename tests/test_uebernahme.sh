@@ -52,7 +52,7 @@ ORDNER='ORDNER=~/Documents/Unterlagen 20[0-9][0-9]'
 echo "Kontoauszug Muster, Sparzinsen" > "$DOK/Unterlagen 2024/Auszug.txt"
 scheitert liste
 enthaelt "uebernahme.conf"
-for zeile in "AUSLASEN=Firma" "AUSLASSEN=  " "ORDNER=Documents" "ORDNER=~/Documents/Fehlt 20[0-9][0-9]" 'AUSLASSEN="Firma"' "AUSLASSEN=Firma # privat"; do
+for zeile in "AUSLASEN=Firma" "AUSLASSEN=  " "ORDNER=Documents" "ORDNER=~/Documents/Fehlt 20[0-9][0-9]" 'AUSLASSEN="Firma"' "AUSLASSEN=„Firma“" "AUSLASSEN=“Firma”" "AUSLASSEN=Firma # privat"; do
     konf SERVER=archivserver "$ORDNER" "$zeile"
     scheitert liste
     ohne "neu: "
@@ -91,20 +91,21 @@ gut "die Liste zeigt Neues, Ausgelassenes und fremde Formate, ohne zu lesen oder
 # --- Schreibweisen von Ordnern und Begriffen ---
 S=$DOK/Schreibweisen
 mkdir -p "$S/Belege für 2024" "$S/$(printf 'Belege fu\xcc\x88r 2025')" "$S/Steuer [alt]" "$S/Steuer a"
-ln -s "$S/Steuer a" "$S/Belege für 2026"
-for ordner in "$S"/Belege* "$S"/Steuer*; do echo "Inhalt $ordner" > "$ordner/a.txt"; done
+for ordner in "$S"/*; do echo "Inhalt $ordner" > "$ordner/a.txt"; done
 echo "Muster" > "$S/Steuer [alt]/GROSSHANDEL.txt"
 ln -s ../a.txt "$S/Steuer [alt]/Verweis.pdf"
 konf SERVER=archivserver "ORDNER=$S/Belege für 20[0-9][0-9]" "ORDNER=$S/Steuer [alt]" AUSLASSEN=Großhandel
 gelingt liste
 for zeile in "neu: $S/Belege für 2024/a.txt" "neu: $S/$(printf 'Belege fu\xcc\x88r 2025')/a.txt" "neu: $S/Steuer [alt]/a.txt" \
-    "ausgelassen: $S/Steuer [alt]/GROSSHANDEL.txt" "Verweis, wird nicht gelesen: $S/Steuer [alt]/Verweis.pdf" "neu: $S/Steuer a/a.txt" "4 neu, 0 schon übernommen, 1 ausgelassen"; do
+    "ausgelassen: $S/Steuer [alt]/GROSSHANDEL.txt" "Verweis, wird nicht gelesen: $S/Steuer [alt]/Verweis.pdf" "3 neu, 0 schon übernommen, 1 ausgelassen"; do
     enthaelt "$zeile"
 done
-# „Steuer a“ kommt nur über den Verweis „Belege für 2026“ dazu, nicht über das Muster „Steuer [alt]“.
-rm "$S/Belege für 2026"
-gelingt liste
 ohne "Steuer a/"
+for ziel in "$S/Steuer a" "$S/fehlt"; do
+    ln -sfn "$ziel" "$S/Belege für 2026"
+    scheitert liste
+    enthaelt "$S/Belege für 2026 ist ein Verweis"
+done
 rm -r "$S"
 konf SERVER=archivserver "$ORDNER" "AUSLASSEN=müllerbau " AUSLASSEN=Geheim
 gut "Umlaute, eckige Klammern und ß gelten in jeder Schreibweise, Verweise werden genannt"
@@ -178,6 +179,17 @@ enthaelt "0 eingelesen"
 gut "ein neuer Jahresordner kommt von selbst dazu, Doppeltes bleibt aus, auch ohne Merkzettel"
 
 # --- Gescheitertes, leere Datei, Server nicht erreichbar ---
+# Vier hängende Dateien vor einer gesunden: Der erste Lauf gibt auf, der zweite versucht die hängenden zuletzt.
+mkdir "$DOK/Unterlagen 2026/A"
+for n in 1 2 3 4; do echo "hängt $n" > "$DOK/Unterlagen 2026/A/$n.txt"; done
+find "$DOK/Unterlagen 2026/A" -type f > "$NACHGESTELLT/haengt"
+echo "Grundsteuer Muster" > "$DOK/Unterlagen 2026/B.txt"
+{ cat "$NACHGESTELLT/haengt"; echo "$DOK/Unterlagen 2026/B.txt"; } > "$NACHGESTELLT/ausgelagert"
+scheitert lauf
+ohne "eingelesen: $DOK/Unterlagen 2026/B.txt"
+scheitert lauf
+enthaelt "eingelesen: $DOK/Unterlagen 2026/B.txt"
+rm -r "$DOK/Unterlagen 2026/A"
 # Dateien, die sich nie laden lassen, halten die übrigen nicht auf, ob das Laden scheitert oder hängt.
 echo "hängt immer" > "$DOK/Unterlagen 2026/a-haengt.txt"
 echo "$DOK/Unterlagen 2026/a-haengt.txt" > "$NACHGESTELLT/haengt"
