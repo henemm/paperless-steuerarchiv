@@ -40,7 +40,7 @@ lies_einstellungen() {
         case "$zeile" in ''|'#'*) continue ;; esac
         wert=$(sed -e 's/^[^=]*=//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "$zeile")
         [ -n "$wert" ] || fehler "Leere Angabe in uebernahme.conf: $zeile"
-        case "$wert" in [\"\']*|'„'*|'“'*|'”'*|'‚'*|'‘'*|'’'*|'»'*|'«'*|*' #'*) fehler "Ohne Anführungszeichen und Kommentar angeben: $zeile" ;; esac
+        case "$wert" in [\"\']*|"„"*|"“"*|"”"*|"‚"*|"‘"*|"’"*|"»"*|"«"*|*' #'*) fehler "Ohne Anführungszeichen und Kommentar angeben: $zeile" ;; esac
         case "$zeile" in
             SERVER=*) SERVER=$wert ;;
             ORDNER=*) merke_ordner "$wert" ;;
