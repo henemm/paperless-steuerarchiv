@@ -63,6 +63,18 @@ Bricht das Verschlüsseln durch einen Stromausfall ab, hält das Skript das Lauf
 
 Die Verschlüsselung schützt das Laufwerk und Kopien davon, wenn der zweite Rechner nicht erreichbar ist. Sie schützt nicht vor jemandem, der in den laufenden Server eindringt.
 
+## Ordnen
+
+`sudo scripts/ordnung.sh einrichten` legt im laufenden Archiv eine Ordnung für Haus und Steuer an:
+
+- **Tags:** „Haus“ und „Steuer“ für den Bereich, beide zugleich sind möglich, etwa bei einer Handwerkerrechnung. „für Steuerberater“ vergibst du nur von Hand.
+- **Dokumenttypen:** Rechnung, Vertrag, Bescheid, Bescheinigung, Steuererklärung, Wartungsprotokoll, Sonstiges.
+- **Felder:** Steuerjahr, Steuerkategorie, Betrag, Lohnanteil, Zahlungsdatum, Zahlungsart, Frist, geprüft. Jeder neue Beleg bekommt sie leer und mit „geprüft: nein“.
+
+Bereich und Dokumenttyp schlägt Paperless mit der Zeit selbst vor. Es lernt dabei nur aus deinen eingeordneten Belegen, auf dem Server und ohne KI-Dienst. Bis genug davon da sind, ordnest du von Hand ein. Die Steuerkategorien sind Sortierfächer und sagen nichts darüber, wie etwas steuerlich zu behandeln ist.
+
+Alles lässt sich in der Oberfläche anpassen. Ein erneuter Aufruf ändert nichts Vorhandenes, auch keine Auswahllisten. Er ergänzt aber, was dem Namen nach fehlt: Gelöschtes und Umbenanntes legt er wieder an.
+
 ## Sichern
 
 Jede Nacht gegen 01:40 Uhr (Zeitzone des Servers) schreibt Paperless einen vollständigen Export, dazu kommt ein Abzug der Datenbank. Beides geht mit [restic](https://restic.net/) verschlüsselt auf einen zweiten Rechner. War der Server um diese Zeit aus, wird die Sicherung nachgeholt.
@@ -110,7 +122,7 @@ Was die Vorlage sicherstellt:
 
 Dazu kommt im Betrieb die Netzsperre des Startdienstes: Paperless kann keine Verbindung zum Server oder zu anderen Geräten aufbauen, nur antworten. Sie steht als eigene Tabelle `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), unabhängig von ufw. Lässt sie sich nicht setzen, startet nichts. Wird der Dienst `nftables` neu geladen, kommt sie von selbst wieder; wer mit `nft flush ruleset` von Hand alle Regeln löscht, braucht danach `sudo systemctl reload steuerarchiv`. Nur beim Ausprobieren ohne Startdienst fehlt sie: Dann erreicht Paperless Dienste des Servers, die dessen Firewall aus Docker-Netzen zulässt, oft den Webserver auf Port 80 und 443.
 
-Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` und `umzug` spielen Verschlüsselung, Startdienst, Netzsperre und nächtliche Sicherung durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
+Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts), `tests/test_ordnung.sh` (Ordnung einrichten). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` und `umzug` spielen Verschlüsselung, Startdienst, Netzsperre und nächtliche Sicherung durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
 
 ## Mitarbeiten: Schutzprüfungen einrichten
 

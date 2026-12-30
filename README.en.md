@@ -65,6 +65,18 @@ If a power failure interrupts the encryption, the script will consider the drive
 
 Encryption protects the drive and copies of it whenever the second computer cannot be reached. It does not protect against someone who breaks into the running server.
 
+## Organising
+
+`sudo scripts/ordnung.sh einrichten` sets up a scheme for house and tax documents in the running archive. The names are German:
+
+- **Tags:** "Haus" (house) and "Steuer" (tax) for the area; a document can have both, such as a tradesman's invoice. "für Steuerberater" (for the tax adviser) is only ever assigned by hand.
+- **Document types:** Rechnung (invoice), Vertrag (contract), Bescheid (official notice), Bescheinigung (certificate), Steuererklärung (tax return), Wartungsprotokoll (maintenance report), Sonstiges (other).
+- **Fields:** Steuerjahr (tax year), Steuerkategorie (tax category), Betrag (amount), Lohnanteil (labour share), Zahlungsdatum (payment date), Zahlungsart (payment method), Frist (deadline), geprüft (checked). Every new document gets them empty and with "geprüft: no".
+
+Over time Paperless suggests area and document type by itself. It learns only from the documents you have filed, on the server and without any AI service. Until there are enough of them, you file by hand. The tax categories are pigeonholes and say nothing about how something is treated for tax.
+
+Everything can be adjusted in the web interface. Running the command again changes nothing that exists, including the lists of choices. It does add whatever is missing by name: anything deleted or renamed is created again.
+
 ## Backups
 
 Every night at about 01:40 (the server's time zone) Paperless writes a full export, along with a dump of the database. [restic](https://restic.net/) sends both, encrypted, to a second computer. If the server was off at that time, the backup is made up for later.
@@ -112,7 +124,7 @@ What the template ensures:
 
 In regular operation the startup service adds a network block: Paperless cannot open connections to the server or to other devices, it can only answer. The block is a separate table called `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), independent of ufw. If it cannot be set, nothing starts. If the `nftables` service is reloaded, the block comes back by itself; if you delete all rules by hand with `nft flush ruleset`, run `sudo systemctl reload steuerarchiv` afterwards. It is missing only when you try things out without the startup service: Paperless can then reach services on the server that its firewall allows from Docker networks, often the web server on ports 80 and 443.
 
-Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` and `umzug` run through encryption, startup service, network block and nightly backup; this changes the computer and only runs on a throwaway machine.
+Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive), `tests/test_ordnung.sh` (setting up the scheme). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` and `umzug` run through encryption, startup service, network block and nightly backup; this changes the computer and only runs on a throwaway machine.
 
 ## Contributing: set up the safety checks
 
