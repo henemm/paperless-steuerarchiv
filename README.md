@@ -129,7 +129,7 @@ Liegen die Belege auf einem anderen Rechner, auch einem Mac, dort das Projekt kl
    ORDNER=~/Documents/Unterlagen 20[0-9][0-9]
    AUSLASSEN=<Begriff>
    ```
-   `ORDNER` und `AUSLASSEN` darf es mehrfach geben. Mit dem Muster `20[0-9][0-9]` kommt ein neuer Jahresordner von selbst dazu. `AUSLASSEN` hält jede Datei zurück, in deren Pfad der Begriff vorkommt, Groß und Klein egal.
+   `ORDNER` und `AUSLASSEN` darf es mehrfach geben. Ein Muster gilt nur im letzten Teil des Pfads. Mit `20[0-9][0-9]` kommt ein neuer Jahresordner von selbst dazu. `AUSLASSEN` hält jede Datei zurück, in deren Pfad der Begriff vorkommt, Groß und Klein egal.
 3. **Liste ansehen:** `scripts/uebernehmen.sh liste` zeigt jede Datei und was mit ihr geschähe. Dabei wird nichts gelesen, geladen oder übertragen.
 4. **Einschalten:** `scripts/uebernehmen.sh einrichten`, dann den angezeigten Befehl für den ersten Lauf ausführen und die Frage von macOS nach dem Zugriff auf „Dokumente“ erlauben. Die Erlaubnis bekommt nur ein eigenes kleines Programm namens „Steuerarchiv“.
 

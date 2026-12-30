@@ -1,61 +1,23 @@
 #!/usr/bin/env bash
 # Übernimmt erfundene Belege aus nachgestellten iCloud-Ordnern in ein Wegwerf-Archiv: Neues kommt an, nichts doppelt,
 # Originale unverändert, nicht geladene Dateien werden geladen oder gemeldet.
-# Der Mac ist nachgestellt: uname, stat, cat und ssh stehen als kleine Ersatzprogramme vorn im Suchpfad.
+# Der Mac ist nachgestellt, siehe mac.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18779}
 # shellcheck source=tests/helfer.sh
 . tests/helfer.sh
+# shellcheck source=tests/mac.sh
+. tests/mac.sh
+stelle_mac_nach "$ARBEIT/nachgestellt"
 
-MAC=$ARBEIT/mac
 DOK=$MAC/Documents
 EIGEN="$MAC/Library/Application Support/steuerarchiv"
-STEMPEL=$ARBEIT/server/.local/state/steuerarchiv/uebernahme-ok
-export NACHGESTELLT=$ARBEIT/nachgestellt
-mkdir -p "$DOK/Unterlagen 2024" "$DOK/Unterlagen 2025/Bank" "$DOK/Anderes" "$EIGEN" "$ARBEIT/server" "$NACHGESTELLT/bin"
+STEMPEL=$NACHGESTELLT/server/.local/state/steuerarchiv/uebernahme-ok
+mkdir -p "$DOK/Unterlagen 2024" "$DOK/Unterlagen 2025/Bank" "$DOK/Anderes" "$EIGEN"
 
-# --- Ersatzprogramme ---
-# Eine Datei gilt als ausgelagert, solange ihr Pfad in „ausgelagert“ steht. Lesen lädt sie, außer es gibt „offline“ (hängt).
-cat > "$NACHGESTELLT/bin/uname" <<'ENDE'
-#!/bin/sh
-echo Darwin
-ENDE
-cat > "$NACHGESTELLT/bin/stat" <<'ENDE'
-#!/bin/bash
-[ "$1 $2" = "-f %z %m %f" ] || { echo "stat: unbekannter Aufruf $*" >&2; exit 1; }
-kennzeichen=64
-! grep -qxF -- "$3" "$NACHGESTELLT/ausgelagert" || kennzeichen=1073741920
-echo "$(/usr/bin/stat -c '%s %Y' "$3") $kennzeichen"
-ENDE
-cat > "$NACHGESTELLT/bin/cat" <<'ENDE'
-#!/bin/bash
-for datei; do
-    echo "$datei" >> "$NACHGESTELLT/gelesen"
-    if grep -qxF -- "$datei" "$NACHGESTELLT/ausgelagert"; then
-        [ ! -e "$NACHGESTELLT/offline" ] || exec sleep 60
-        grep -vxF -- "$datei" "$NACHGESTELLT/ausgelagert" > "$NACHGESTELLT/rest"
-        mv "$NACHGESTELLT/rest" "$NACHGESTELLT/ausgelagert"
-    fi
-done
-exec /usr/bin/cat "$@"
-ENDE
-cat > "$NACHGESTELLT/bin/ssh" <<'ENDE'
-#!/bin/bash
-while [ "$1" = -o ]; do shift 2; done
-[ "$1" = archivserver ] || { echo "ssh: unbekanntes Ziel $1" >&2; exit 255; }
-[ ! -e "$NACHGESTELLT/getrennt" ] || exit 255
-echo "$2" >> "$NACHGESTELLT/befehle"
-HOME=$NACHGESTELLT/../server exec bash -c "$2"
-ENDE
-chmod +x "$NACHGESTELLT"/bin/*
-: > "$NACHGESTELLT/ausgelagert"; : > "$NACHGESTELLT/gelesen"; : > "$NACHGESTELLT/befehle"
-
-uebernehmen() {
-    HOME=$MAC PATH=$NACHGESTELLT/bin:$PATH UEBERNAHME_WARTEZEIT=3 ARCHIV_CONTAINER=$PROJEKT-webserver-1 \
-        scripts/uebernehmen.sh "$@" 2>&1
-}
+uebernehmen() { ARCHIV_CONTAINER=$PROJEKT-webserver-1 auf_dem_mac scripts/uebernehmen.sh "$@" 2>&1; }
 summen() { (cd "$DOK" && find . -type f -exec sha256sum {} + -exec /usr/bin/stat -c '%Y %a %n' {} + | sort); }
 enthaelt() { [[ "$ausgabe" == *"$1"* ]] || schlecht "Meldung: $1 ($ausgabe)"; }
 ohne() { [[ "$ausgabe" != *"$1"* ]] || schlecht "keine Meldung: $1 ($ausgabe)"; }
@@ -63,6 +25,27 @@ gelingt() { ausgabe=$(uebernehmen "$@") || schlecht "$* gelingt ($ausgabe)"; }
 scheitert() { if ausgabe=$(uebernehmen "$@"); then schlecht "$* scheitert ($ausgabe)"; fi; }
 anzahl() { curl -sS -K "$ARBEIT/anmeldung" "$ADRESSE/api/documents/" | jq .count; }
 konf() { printf '%s\n' "$@" > "$EIGEN/uebernahme.conf"; }
+
+# --- Sperre: ein Probelauf erreicht nie ein echtes Archiv ---
+mkdir "$ARBEIT/klein"
+echo Beleg > "$ARBEIT/klein/beleg.txt"
+gesperrt() { # $1 = Meldung, danach Vorgaben
+    local meldung=$1 ausgabe
+    shift
+    if ausgabe=$(auf_dem_mac env "$@" scripts/importieren.sh --server archivserver "$ARBEIT/klein" 2>&1); then schlecht "Sperre hält ($*)"; fi
+    [[ "$ausgabe" == *"SPERRE: $meldung"* ]] || schlecht "Sperre meldet $meldung ($ausgabe)"
+}
+gesperrt "kein Wegwerf-Container"
+gesperrt "steuerarchiv-webserver-1 gehört zum echten" MAC_CONTAINER=steuerarchiv-webserver-1 MAC_DOCKER=/bin/false
+# Ohne eigene Angabe zielt importieren.sh auf den Namen des echten Archivs.
+gesperrt "nicht erlaubt" MAC_CONTAINER="$PROJEKT-webserver-1" MAC_DOCKER=/bin/false
+mv "$NACHGESTELLT/bin/docker" "$ARBEIT/docker"
+gesperrt "der Ersatz für docker fehlt" MAC_CONTAINER="$PROJEKT-webserver-1" MAC_DOCKER=/bin/false
+mv "$ARBEIT/docker" "$NACHGESTELLT/bin/docker"
+: > "$NACHGESTELLT/befehle"
+gut "ohne ausdrückliche Vorgabe eines Wegwerf-Containers bricht jeder Zugriff ab"
+export MAC_CONTAINER=$PROJEKT-webserver-1 MAC_DOCKER
+MAC_DOCKER=$(command -v docker)
 
 # --- Einstellungen: ein Tippfehler darf nichts durchlassen ---
 ORDNER='ORDNER=~/Documents/Unterlagen 20[0-9][0-9]'
@@ -105,6 +88,34 @@ if grep -q "$DOK" "$NACHGESTELLT/gelesen"; then schlecht "die Liste liest keine 
 [ ! -s "$NACHGESTELLT/befehle" ] && [ "$(ls "$EIGEN")" = uebernahme.conf ] || schlecht "die Liste sendet und merkt sich nichts"
 gut "die Liste zeigt Neues, Ausgelassenes und fremde Formate, ohne zu lesen oder zu senden"
 
+# --- Schreibweisen von Ordnern und Begriffen ---
+S=$DOK/Schreibweisen
+mkdir -p "$S/Belege für 2024" "$S/$(printf 'Belege fu\xcc\x88r 2025')" "$S/Steuer [alt]" "$S/Steuer a"
+for ordner in "$S"/*; do echo "Inhalt $ordner" > "$ordner/a.txt"; done
+echo "Muster" > "$S/Steuer [alt]/GROSSHANDEL.txt"
+ln -s ../a.txt "$S/Steuer [alt]/Verweis.pdf"
+konf SERVER=archivserver "ORDNER=$S/Belege für 20[0-9][0-9]" "ORDNER=$S/Steuer [alt]" AUSLASSEN=Großhandel
+gelingt liste
+for zeile in "neu: $S/Belege für 2024/a.txt" "neu: $S/$(printf 'Belege fu\xcc\x88r 2025')/a.txt" "neu: $S/Steuer [alt]/a.txt" \
+    "ausgelassen: $S/Steuer [alt]/GROSSHANDEL.txt" "Verweis, wird nicht gelesen: $S/Steuer [alt]/Verweis.pdf" "3 neu, 0 schon übernommen, 1 ausgelassen"; do
+    enthaelt "$zeile"
+done
+ohne "Steuer a/"
+rm -r "$S"
+konf SERVER=archivserver "$ORDNER" "AUSLASSEN=müllerbau " AUSLASSEN=Geheim
+gut "Umlaute, eckige Klammern und ß gelten in jeder Schreibweise, Verweise werden genannt"
+
+# --- Täglicher Dienst: der Bau ist nur auf einem Mac möglich, die Befehlszeile lässt sich überall ausführen ---
+for programm in osacompile plutil codesign launchctl; do printf '#!/bin/sh\n[ "$1" != -o ] || mkdir -p "$2"\n' > "$NACHGESTELLT/bin/$programm"; done
+chmod +x "$NACHGESTELLT"/bin/*
+mkdir -p "$MAC/Library/Logs"
+gelingt einrichten
+befehl=$(sed -n 's/^set meldung to do shell script "\(.*\)"$/\1/p' "$EIGEN/programm.applescript")
+[ -n "$befehl" ] || schlecht "Befehlszeile des Dienstes"
+[[ "$(sh -c "${befehl//uebernehmen.sh/fehlt.sh}")" == "ACHTUNG: "*abgebrochen* ]] || schlecht "auch ein Abbruch ohne eigene Meldung wird mitgeteilt"
+gelingt abschalten
+gut "der Dienst teilt auch mit, wenn das Skript gar nicht erst läuft"
+
 # --- Erste Übernahme, eine Datei lässt sich nicht laden ---
 starte
 lege_konto_an
@@ -112,7 +123,7 @@ touch "$NACHGESTELLT/offline"
 scheitert lauf
 enthaelt "eingelesen: $DOK/Unterlagen 2024/Auszug.txt"
 enthaelt "eingelesen: $DOK/Unterlagen 2025/Notiz.md"
-enthaelt "ACHTUNG: nicht geladen, kommt beim nächsten Lauf: $DOK/Unterlagen 2025/Bank/Depot.txt"
+enthaelt "ACHTUNG: nicht geladen, neuer Versuch beim nächsten Lauf: $DOK/Unterlagen 2025/Bank/Depot.txt"
 enthaelt "ACHTUNG: Format nicht unterstützt, bleibt draußen: $DOK/Unterlagen 2025/Rechnung.xlsx"
 [ ! -e "$STEMPEL" ] || schlecht "ohne vollständigen Lauf kein Zeitpunkt auf dem Server"
 finde Sparzinsen || schlecht "Beleg aus dem ersten Jahr ist auffindbar"
@@ -158,6 +169,15 @@ enthaelt "0 eingelesen"
 gut "ein neuer Jahresordner kommt von selbst dazu, Doppeltes bleibt aus, auch ohne Merkzettel"
 
 # --- Gescheitertes, leere Datei, Server nicht erreichbar ---
+# Eine Datei, die sich nie laden lässt, hält die übrigen nicht auf.
+echo "nie ladbar" > "$DOK/Unterlagen 2026/a-defekt.txt"
+echo "Hundesteuer Muster" > "$DOK/Unterlagen 2026/b.txt"
+printf '%s\n' "$DOK/Unterlagen 2026/"{a-defekt,b}.txt > "$NACHGESTELLT/ausgelagert"
+echo "$DOK/Unterlagen 2026/a-defekt.txt" > "$NACHGESTELLT/defekt"
+scheitert lauf
+enthaelt "eingelesen: $DOK/Unterlagen 2026/b.txt"
+enthaelt "ACHTUNG: nicht geladen, neuer Versuch beim nächsten Lauf: $DOK/Unterlagen 2026/a-defekt.txt"
+rm "$DOK/Unterlagen 2026/a-defekt.txt"
 head -c 3000 /dev/urandom > "$DOK/Unterlagen 2026/kaputt.pdf"
 : > "$DOK/Unterlagen 2026/leer.pdf"
 rm "$STEMPEL"

@@ -49,19 +49,25 @@ lies_einstellungen() {
     [ -s "$ARBEIT/ordner" ] || fehler "In uebernahme.conf fehlt ORDNER"
 }
 
-# $1 = Ordner oder Muster; ein neuer Jahresordner passt so von selbst.
+# Der Mac speichert Umlaute oft zerlegt. Verglichen wird deshalb in einheitlicher Schreibweise.
+einheitlich() { perl -CSD -MUnicode::Normalize -ne 'print NFC($_)'; }
+
+# $1 = Ordner oder Muster für seinen Namen; ein neuer Jahresordner passt so von selbst.
 merke_ordner() {
-    local muster=$1 ordner treffer=nein IFS=
+    local muster=$1 ordner name treffer=nein
     # Die Tilde steht hier wörtlich in den Einstellungen.
     # shellcheck disable=SC2088
     case "$muster" in '~/'*) muster=$HOME/${muster#??} ;; esac
     [[ "$muster" = /* ]] || fehler "ORDNER braucht einen vollständigen Pfad: $1"
-    # Ohne Anführungszeichen, damit das Muster gilt; IFS ist leer, Leerzeichen trennen also nicht.
-    for ordner in $muster; do
-        [ -d "$ordner" ] || continue
+    if [ -d "$muster" ]; then echo "$muster"; else find "$(dirname "$muster")" -mindepth 1 -maxdepth 1 -type d || true; fi > "$ARBEIT/kandidaten"
+    name=$(basename "$muster" | einheitlich)
+    while IFS= read -r ordner; do
+        # Rechts ohne Anführungszeichen, damit das Muster gilt.
+        # shellcheck disable=SC2053
+        [ "$ordner" = "$muster" ] || [[ "$(einheitlich <<< "${ordner##*/}")" == $name ]] || continue
         treffer=ja
         (cd "$ordner" && pwd -P) >> "$ARBEIT/ordner" || fehler "$ordner ist nicht lesbar"
-    done
+    done < "$ARBEIT/kandidaten"
     [ $treffer = ja ] || fehler "Kein Ordner passt zu $1. Entweder gibt es ihn nicht, oder dem Programm fehlt die Erlaubnis für „Dokumente“ (Systemeinstellungen, Datenschutz & Sicherheit, Dateien & Ordner)"
 }
 
@@ -72,18 +78,19 @@ suche_dateien() {
     while IFS= read -r ordner; do
         # Verstecktes wie .DS_Store ist kein Beleg. Verweise könnten aus den genannten Ordnern hinausführen.
         find "$ordner" -mindepth 1 -name '.*' ! -name '.*.icloud' -prune -o -type f -print0 || fehler "$ordner ist nicht vollständig lesbar"
+        find "$ordner" -mindepth 1 -name '.*' -prune -o -type l -print | sed 's/^/Verweis, wird nicht gelesen: /' >&2
     done < "$ARBEIT/ordner" > "$ARBEIT/funde"
     [ "$(tr -dc '\n' < "$ARBEIT/funde" | wc -c)" -eq 0 ] || fehler "Ein Dateiname enthält einen Zeilenumbruch, bitte umbenennen"
     tr '\0' '\n' < "$ARBEIT/funde" | sort -u > "$ARBEIT/pfade"
-    # Der Mac speichert Umlaute oft zerlegt. Verglichen wird deshalb in einheitlicher Schreibweise, ohne Groß und Klein.
+    # „fc“ gleicht Groß und Klein an, auch „ß“ und „SS“.
     # shellcheck disable=SC2016
-    perl -CSD -MUnicode::Normalize -e '
+    perl -CSD -Mfeature=fc -MUnicode::Normalize -e '
         open my $datei, "<:encoding(UTF-8)", shift or die;
         chomp(my @begriffe = <$datei>);
-        $_ = lc NFC($_) for @begriffe;
+        $_ = fc NFC($_) for @begriffe;
         while (my $pfad = <STDIN>) {
             chomp $pfad;
-            my $klein = lc NFC($pfad);
+            my $klein = fc NFC($pfad);
             my ($name) = NFC($pfad) =~ m{([^/]*)\z};
             $name =~ tr/\t/ /;
             print((grep { index($klein, $_) >= 0 } @begriffe) ? "aus" : "mit", "\t$name\t$pfad\n");
@@ -134,20 +141,22 @@ gehe_durch() {
 
 # $1 = Pfad, $2 = Name der Kopie, $3 = Größe, Änderungszeit und Kennzeichen
 kopiere() {
-    local ordner=$ARBEIT/kopien/$neu summe nummer nachher
-    if nur_in_icloud "$3" && [ $laden = nein ]; then problem "nicht geladen, kommt beim nächsten Lauf: $1"; return; fi
+    local ordner=$ARBEIT/kopien/$neu summe nummer nachher status=0
+    if nur_in_icloud "$3" && [ $laden = nein ]; then problem "nicht geladen, neuer Versuch beim nächsten Lauf: $1"; return; fi
     mkdir -p "$ordner"
     # Lesen lädt die Datei aus iCloud. „cp“ könnte sie als Verweis auf dieselben, noch fehlenden Daten anlegen.
     # Die Frist gilt auch nach „exec“ weiter und beendet ein hängendes Lesen.
-    if { perl -e 'alarm shift; exec @ARGV or die' "$WARTEZEIT" cat "$1" > "$ordner/$2"; } 2>/dev/null &&
+    { perl -e 'alarm shift; exec @ARGV or die' "$WARTEZEIT" cat "$1" > "$ordner/$2" || status=$?; } 2>/dev/null
+    if [ $status = 0 ] &&
         nachher=$(stat -f '%z %m %f' "$1") && [ "${nachher% *}" = "${3% *}" ] && ! nur_in_icloud "$nachher" &&
         [ "$(wc -c < "$ordner/$2" | tr -d ' ')" = "${3%% *}" ]; then
         summe=$(pruefsumme < "$ordner/$2")
         summe=${summe%% *}
     else
         rm -rf "$ordner"
-        # Ohne Verbindung zu iCloud nicht bei jeder weiteren Datei die ganze Frist warten.
-        if nur_in_icloud "$3"; then laden=nein; problem "nicht geladen, kommt beim nächsten Lauf: $1"; return; fi
+        # Frist abgelaufen (SIGALRM), wohl keine Verbindung zu iCloud: nicht bei jeder weiteren Datei so lange warten.
+        [ $status != 142 ] || laden=nein
+        if nur_in_icloud "$3"; then problem "nicht geladen, neuer Versuch beim nächsten Lauf: $1"; return; fi
         problem "nicht lesbar oder gerade geändert, kommt beim nächsten Lauf: $1"
         return
     fi
@@ -192,7 +201,7 @@ baue_programm() {
     local quelle=$ARBEIT/programm.applescript protokoll=$HOME/Library/Logs/steuerarchiv-uebernahme.log
     [[ "$HIER$HOME" != *[\"\\\']* ]] || fehler "Der Pfad enthält Anführungszeichen"
     cat > "$quelle" <<ENDE
-set meldung to do shell script "'$HIER/uebernehmen.sh' lauf > '$protokoll' 2>&1; grep -m 1 '^ACHTUNG' '$protokoll' || true"
+set meldung to do shell script "'$HIER/uebernehmen.sh' lauf > '$protokoll' 2>&1 || grep -q '^ACHTUNG' '$protokoll' || echo 'ACHTUNG: Die Übernahme ist abgebrochen' >> '$protokoll'; grep -m 1 '^ACHTUNG' '$protokoll' || true"
 if meldung is not "" then display notification meldung with title "Steuerarchiv"
 ENDE
     # Ein neu gebautes Programm verliert seine Erlaubnis, deshalb nur bei einer Änderung.
