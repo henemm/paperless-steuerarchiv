@@ -24,7 +24,7 @@ Run all commands in the project folder: `git clone https://github.com/henemm/pap
 6. **Create the admin account** before other devices can connect: `sudo docker exec -it steuerarchiv-webserver-1 createsuperuser`. As long as there is no account, anyone who reaches the address can create it.
 7. **Share it** as described in the next section. Until then the archive is reachable only on the server itself.
 
-To stop and start it by hand: `sudo systemctl stop steuerarchiv` and `sudo systemctl start steuerarchiv`. Stopping also locks the drive, unless it is still in use, for example by a terminal in that folder. Check with `systemctl status steuerarchiv`.
+To stop and start it by hand: `sudo systemctl stop steuerarchiv` and `sudo systemctl start steuerarchiv`. Stopping also locks the drive, unless it is still in use, for example by a terminal in that folder. Check with `systemctl status steuerarchiv`. A [shared drive](#share-the-drive-with-other-services) always stays unlocked.
 
 ### Share it with your own devices
 
@@ -53,7 +53,7 @@ The startup service gets help from the second computer, unlocks the drive and on
 
 If the second computer does not answer, the archive stays locked and nothing is written. The server itself starts normally. The attempt is repeated every minute. If you want to be notified after 15 minutes, place an executable program at `/etc/steuerarchiv/melden`: it is given the problem once, as a sentence, which it can send by mail, for example. `journalctl -u steuerarchiv` shows the reason too.
 
-If the second computer is lost, use the emergency passphrase: `sudo cryptsetup open "$(. /etc/steuerarchiv/laufwerk.conf; echo "$ARCHIV_LAUFWERK")" archiv`, then `sudo systemctl start steuerarchiv`. This lasts until the next stop or restart. To make unlocking automatic again, enroll a new second computer (`<drive>` is the value from `/etc/steuerarchiv/laufwerk.conf`):
+If the second computer is lost, use the emergency passphrase (for a shared drive, see the next section): `sudo cryptsetup open "$(. /etc/steuerarchiv/laufwerk.conf; echo "$ARCHIV_LAUFWERK")" archiv`, then `sudo systemctl start steuerarchiv`. This lasts until the next stop or restart. To make unlocking automatic again, enroll a new second computer (`<drive>` is the value from `/etc/steuerarchiv/laufwerk.conf`):
 
 1. `sudo clevis luks list -d <drive>` shows the number of the old entry.
 2. `sudo clevis luks bind -d <drive> tang '{"url":"http://<new computer>:<port>","thp":"<fingerprint>"}'` asks for the emergency passphrase.
@@ -64,6 +64,37 @@ If the drive moves to a new server, do not encrypt it again. All you need is the
 If a power failure interrupts the encryption, the script will consider the drive in use the next time. After any other interruption it cleans up by itself.
 
 Encryption protects the drive and copies of it whenever the second computer cannot be reached. It does not protect against someone who breaks into the running server.
+
+### Share the drive with other services
+
+If the encrypted drive holds several services, one of them, or a separate service for all of them, unlocks it. The archive then uses only its own volume, for example an LVM logical volume, and never locks the drive. This replaces steps 1 and 2 under “Setup”:
+
+1. **Create the volume:** `sudo lvcreate -L <size> -n archiv <group>`, then `sudo mkfs.ext4 -m 0 /dev/mapper/<group>-archiv`. LVM doubles hyphens within names; `ls /dev/mapper` shows the exact name. The archive rejects a volume that is not on an encrypted drive.
+2. **Mount it:** `sudo mkdir -p /srv/archiv && sudo chattr +i /srv/archiv`, then `sudo mount -o nodev,nosuid /dev/mapper/<group>-archiv /srv/archiv` and `sudo chown "$(id -un):" /srv/archiv && sudo chmod 700 /srv/archiv`. The locked empty folder prevents anything from being written unencrypted while the volume is missing.
+3. **Enter it** in `/etc/steuerarchiv/laufwerk.conf`; create the folder first with `sudo mkdir -p /etc/steuerarchiv`:
+
+   ```
+   ARCHIV_LAUFWERK=/dev/disk/by-uuid/<ID from sudo cryptsetup luksUUID>
+   ARCHIV_DATEN=/srv/archiv
+   ARCHIV_GERAET=/dev/mapper/<group>-archiv
+   ARCHIV_OEFFNET_SELBST=nein
+   ```
+
+4. **Set the order** in `/etc/systemd/system/steuerarchiv.service.d/laufwerk.conf`, creating this folder first with `sudo mkdir -p` as well, then `sudo systemctl daemon-reload`:
+
+   ```
+   [Unit]
+   Wants=<service that unlocks the drive>.service
+   After=<service that unlocks the drive>.service
+   ```
+
+Continue with step 3 under “Setup”.
+
+- **Stopping** only unmounts the archive's volume. The drive stays unlocked and the other services keep running. Likewise, the archive is not affected when they stop, as long as the drive stays unlocked.
+- **Not unlocked yet:** the archive tries again every minute and notifies you once after 15 minutes, as above. Unlocking is up to the other service, so that one should keep trying too.
+- **Emergency passphrase:** `sudo cryptsetup open <drive> <name>` with the name the other service uses, with LVM then `sudo vgchange -ay <group>`, then `sudo systemctl start steuerarchiv`.
+- **Changing it:** only change the last two lines in `laufwerk.conf` while the archive is stopped.
+- **Restoring:** mount the empty volume first, as in step 2; on a new server, do steps 3 and 4 as well.
 
 ## Organising
 
@@ -151,7 +182,7 @@ Good to know:
 
 You need the backup password and the login for the destination, both from your password manager, and this project in the version that made the backup: Paperless reliably imports only exports from its own version.
 
-1. Encrypt a new drive as described under “Setup”, steps 1 and 2.
+1. Encrypt a new drive as described under “Setup”, steps 1 and 2, or prepare an empty volume as described under “Share the drive with other services”, steps 1 to 4.
 2. Install restic and create `/etc/steuerarchiv/sicherung.conf` as above.
 3. `sudo scripts/sicherung.sh zurueckspielen` fetches the latest backup, imports it and compares it. If it is unusable or something is missing, `sudo scripts/sicherung.sh staende` lists all older ones, and `sudo scripts/sicherung.sh zurueckspielen --stand <ID>` fetches one of them. The command never overwrites an existing archive. If it stops partway, empty the folders `export`, `dokumente`, `daten` and `datenbank` under `/srv/archiv` before you try again.
 4. `sudo scripts/dienst.sh einrichten`, then `sudo scripts/sicherung.sh einrichten`, so that backups run every night again. On a new server, then adjust `ARCHIV_URL` in `archiv.conf`, apply it with `sudo systemctl reload steuerarchiv` and share the archive again.
@@ -178,7 +209,7 @@ What the template ensures:
 
 In regular operation the startup service adds a network block: Paperless cannot open connections to the server or to other devices, it can only answer. The sign-in for Claude may additionally reach the internet over encrypted connections and look up names there, but not your own network. The block is a separate table called `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), independent of ufw. If it cannot be set, nothing starts. If the `nftables` service is reloaded, the block comes back by itself; if you delete all rules by hand with `nft flush ruleset`, run `sudo systemctl reload steuerarchiv` afterwards. It is missing only when you try things out without the startup service: Paperless can then reach services on the server that its firewall allows from Docker networks, often the web server on ports 80 and 443.
 
-Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_start.sh` (a failed start names the reason), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive), `tests/test_ordnung.sh` (setting up the scheme), `tests/test_import.sh` (import, duplicates, damaged files), `tests/test_konten.sh` (what the accounts for Claude may and may not do, a good four minutes), `tests/test_verbindung.sh` (who may sign in, a few seconds), `tests/test_zugang.sh` (what Claude can then do with the documents). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` and `umzug` run through encryption, startup service, network block and nightly backup; this changes the computer and only runs on a throwaway machine.
+Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_start.sh` (a failed start names the reason), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive), `tests/test_ordnung.sh` (setting up the scheme), `tests/test_import.sh` (import, duplicates, damaged files), `tests/test_konten.sh` (what the accounts for Claude may and may not do, a good four minutes), `tests/test_verbindung.sh` (who may sign in, a few seconds), `tests/test_zugang.sh` (what Claude can then do with the documents). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung`, `umzug` and `geteilt` run through encryption, startup service, network block, nightly backup and a shared drive; this changes the computer and only runs on a throwaway machine.
 
 ## Contributing: set up the safety checks
 

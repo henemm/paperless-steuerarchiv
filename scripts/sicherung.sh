@@ -41,8 +41,12 @@ if [ "$MIT_LAUFWERK" = ja ]; then
     [ -r "$KONF" ] || fehler "$KONF fehlt, zuerst scripts/laufwerk-anlegen.sh"
     # shellcheck source=/dev/null
     . "$KONF"
+    GERAET=${ARCHIV_GERAET:-/dev/mapper/archiv}
+    # So nennt findmnt das Gerät.
+    [[ "$GERAET" == /dev/mapper/* ]] || fehler "ARCHIV_GERAET in $KONF muss /dev/mapper/<Name> heißen, bei LVM /dev/mapper/<Gruppe>-<Bereich>, nicht $GERAET"
     # Sonst landeten Abzug und Export unverschlüsselt auf der Systemplatte.
-    [ "$(findmnt -n -v -o SOURCE --mountpoint "$ARCHIV_DATEN")" = /dev/mapper/archiv ] || fehler "Das Laufwerk ist nicht eingehängt"
+    [ "$(findmnt -n -v -o SOURCE --mountpoint "$ARCHIV_DATEN")" = "$GERAET" ] || fehler "Das Laufwerk ist nicht eingehängt: $GERAET unter $ARCHIV_DATEN"
+    [ -z "${ARCHIV_GERAET:-}" ] || lsblk -n -s -o TYPE "$GERAET" | grep -x crypt >/dev/null || fehler "$GERAET ist nicht verschlüsselt"
 fi
 set -a
 # shellcheck source=/dev/null

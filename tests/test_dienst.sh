@@ -6,14 +6,15 @@
 #   test_dienst.sh netz      Container erreichen weder den Server noch andere Geräte, Verbindung für Claude an und aus
 #   test_dienst.sh sicherung nächtliche Sicherung als Dienst, Rückspielprobe mit root-Rechten
 #   test_dienst.sh umzug     Archiv aus der Sicherung auf einem neuen Laufwerk
+#   test_dienst.sh geteilt   ein anderer Dienst öffnet das Laufwerk, das Archiv benutzt nur seinen Bereich darauf
 # Verändert den Rechner (systemd, /etc, /srv/archiv) und läuft deshalb nur auf einem
 # Wegwerf-Rechner. Braucht sudo, Docker, clevis, clevis-luks und tang,
-# für die letzten beiden Teile auch restic.
+# für die letzten drei Teile auch restic, für den letzten lvm2.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ "${ARCHIV_WEGWERFRECHNER:-}" = ja ] || { echo "Nur auf einem Wegwerf-Rechner, dann mit ARCHIV_WEGWERFRECHNER=ja" >&2; exit 1; }
 TEIL=${1:-}
-case "$TEIL" in anlegen|ausfall|docker|netz|sicherung|umzug) ;; *) echo "Aufruf: test_dienst.sh anlegen|ausfall|docker|netz|sicherung|umzug" >&2; exit 1 ;; esac
+case "$TEIL" in anlegen|ausfall|docker|netz|sicherung|umzug|geteilt) ;; *) echo "Aufruf: test_dienst.sh anlegen|ausfall|docker|netz|sicherung|umzug|geteilt" >&2; exit 1 ;; esac
 
 TANG=http://127.0.0.1:8799
 ADRESSE=http://127.0.0.1:8000
@@ -444,8 +445,218 @@ pruefe_umzug() {
     gut "auf einem neuen Laufwerk läuft das Archiv aus der Sicherung weiter"
 }
 
+# --- Geteiltes Laufwerk: Der Dienst „fremd“ öffnet es, darauf liegen die Bereiche „archiv“ und „nachbar“ ---
+# Es heißt wie das eigene Laufwerk des Archivs: So fiele auf, wenn das Archiv es zuschlösse.
+BEREICH=/dev/mapper/probe-archiv NACHBAR=/dev/mapper/probe-nachbar
+offen() { [ -e /dev/mapper/archiv ] && [ -e "$BEREICH" ]; }
+# Seit $1 (Sekunden seit 1970) ist beim Anhalten kein Befehl gescheitert, auch kein vergebliches Zuschließen.
+sauber_angehalten() { sudo journalctl --sync; ! sudo journalctl -u steuerarchiv --since "@$1" | grep "Control process exited"; }
+ausgehaengt() { ! mountpoint -q "$DATEN" && [ -z "$(container)" ] && [ -z "$(sudo ls -A "$DATEN")" ]; }
+# Gerät, öffnet das Archiv selbst (ja oder nein), weitere Zeile
+stelle_ein() {
+    printf '%s\n' "ARCHIV_LAUFWERK=$GERAET" "ARCHIV_DATEN=$DATEN" "ARCHIV_GERAET=$1" "ARCHIV_OEFFNET_SELBST=$2" "${3:-}" > "$ARBEIT/laufwerk.conf"
+    sudo install -D -m 644 "$ARBEIT/laufwerk.conf" /etc/steuerarchiv/laufwerk.conf
+}
+haenge_bereich_ein() { sudo mount -o nodev,nosuid "$BEREICH" "$DATEN"; sudo chown "$(id -un):" "$DATEN"; }
+
+# Der Nachbar hält eine Datei in seinem Bereich offen und schreibt jede Sekunde hinein.
+starte_nachbar() {
+    sudo mkdir -p /srv/nachbar
+    sudo mount "$NACHBAR" /srv/nachbar
+    # shellcheck disable=SC2016
+    sudo systemd-run --quiet --unit nachbar sh -c 'cd /srv/nachbar; while sleep 1; do date +%s%N >&3; done 3>> takt'
+}
+halte_nachbar_an() { sudo systemctl stop nachbar; sudo umount /srv/nachbar; }
+nachbar_arbeitet() {
+    local vorher
+    vorher=$(sudo cat /srv/nachbar/takt | wc -l)
+    sleep 3
+    [ "$(sudo cat /srv/nachbar/takt | wc -l)" -gt "$vorher" ]
+}
+
+# Unverschlüsselt, aber mit der Einstellungsdatei eines Archivs.
+KLAR=/dev/mapper/klar
+lege_unverschluesselt_an() {
+    local datei=$ARBEIT/klar geraet
+    truncate -s 100M "$datei"
+    mkdir -p "$ARBEIT/inhalt/konfiguration"
+    echo ARCHIV_PORT=8000 > "$ARBEIT/inhalt/konfiguration/archiv.conf"
+    mkfs.ext4 -q -F -d "$ARBEIT/inhalt" "$datei"
+    geraet=$(sudo losetup --find --show "$datei")
+    sudo dmsetup create klar --table "0 $(sudo blockdev --getsz "$geraet") linear $geraet 0"
+}
+
+teile_laufwerk() {
+    printf %s "$PASSWORT" | sudo cryptsetup luksFormat --batch-mode --type luks2 --key-file - "$GERAET"
+    printf '%s\n' "$PASSWORT" | sudo clevis luks bind -d "$GERAET" -k - tang "{\"url\":\"$TANG\",\"thp\":\"$ABDRUCK\"}"
+    printf %s "$PASSWORT" | sudo cryptsetup open --key-file - "$GERAET" archiv
+    sudo vgcreate -q probe /dev/mapper/archiv
+    sudo lvcreate -q -y -L 2500M -n archiv probe
+    sudo lvcreate -q -y -L 200M -n nachbar probe
+    sudo mkfs.ext4 -q -m 0 "$BEREICH"
+    sudo mkfs.ext4 -q "$NACHBAR"
+    printf '%s\n' '[Unit]' StartLimitIntervalSec=0 '[Service]' Type=oneshot RemainAfterExit=yes Restart=on-failure RestartSec=10 \
+        "ExecStart=/bin/sh -c '[ -e /dev/mapper/archiv ] || timeout 20 clevis luks unlock -d $GERAET -n archiv; vgchange -q -ay probe'" \
+        "ExecStop=/bin/sh -c 'vgchange -q -an probe && cryptsetup close archiv'" > "$ARBEIT/fremd.service"
+    sudo install -m 644 "$ARBEIT/fremd.service" /etc/systemd/system/fremd.service
+    # So wie in der README.
+    printf '[Unit]\nWants=fremd.service\nAfter=fremd.service\n' > "$ARBEIT/reihenfolge"
+    sudo install -D -m 644 "$ARBEIT/reihenfolge" /etc/systemd/system/steuerarchiv.service.d/laufwerk.conf
+    sudo systemctl daemon-reload
+    sudo systemctl start fremd
+    sudo mkdir -p "$DATEN"
+    sudo chattr +i "$DATEN"
+    haenge_bereich_ein
+    stelle_ein "$BEREICH" nein
+}
+
+pruefe_geteilt() {
+    local ausgabe vorher beginn summe
+    lege_unverschluesselt_an
+    [ "$(findmnt -n -v -o SOURCE --mountpoint "$DATEN")" = "$BEREICH" ] || schlecht "das Archiv liegt in seinem Bereich"
+    starte_nachbar
+    # Für jeden neuen Start müsste sonst der zweite Rechner helfen.
+    sudo systemctl stop tangd.socket
+    beginn=$(date +%s)
+    sudo systemctl stop steuerarchiv || schlecht "Anhalten neben einem benutzten Nachbarbereich"
+    sauber_angehalten "$beginn" || schlecht "beim Anhalten versucht das Archiv nicht, das Laufwerk zuzuschließen"
+    if ! ausgehaengt || ! offen; then schlecht "Anhalten hängt nur den eigenen Bereich aus"; fi
+    if sudo touch "$DATEN/probe" 2>/dev/null; then schlecht "ohne den Bereich kann auch root nichts schreiben"; fi
+    nachbar_arbeitet || schlecht "der Nachbar arbeitet weiter, während das Archiv steht"
+    sudo systemctl start steuerarchiv || schlecht "Archiv startet auf dem offenen Laufwerk"
+    laeuft || schlecht "Archiv antwortet auf dem offenen Laufwerk"
+    gut "das Archiv hält an und startet, das Laufwerk bleibt offen und der Nachbar arbeitet weiter"
+
+    halte_nachbar_an
+    sudo lvchange -an probe/nachbar
+    if ! aktiv || ! laeuft; then schlecht "hält der Nachbar an, läuft das Archiv weiter"; fi
+    sudo lvchange -ay probe/nachbar
+    starte_nachbar
+    gut "der Nachbar hält an und startet, das Archiv läuft weiter"
+
+    sudo systemctl stop docker.socket docker
+    if mountpoint -q "$DATEN"; then schlecht "hält Docker an, ist der Bereich ausgehängt"; fi
+    if ! offen || ! nachbar_arbeitet; then schlecht "hält Docker an, bleibt das Laufwerk offen"; fi
+    sudo systemctl start docker
+    warte 240 aktiv || schlecht "Archiv startet mit Docker"
+    gut "auch wenn Docker anhält, bleibt das Laufwerk für den Nachbarn offen"
+
+    # Grund, Gerät, öffnet selbst
+    abgelehnt() {
+        vorher=$(container)
+        stelle_ein "$2" "$3"
+        if ausgabe=$(sudo scripts/dienst.sh einrichten 2>&1); then schlecht "wird abgelehnt: $2 $3"; fi
+        if ! grep -q "$1" <<< "$ausgabe" || ! grep -q "nichts geändert" <<< "$ausgabe"; then schlecht "erwartet war: $1, gemeldet wurde: $ausgabe"; fi
+        if [ "$(container)" != "$vorher" ] || ! aktiv || ! laeuft; then schlecht "nach der Ablehnung läuft das Archiv unverändert weiter"; fi
+    }
+    abgelehnt "nicht /dev/probe/archiv" /dev/probe/archiv nein
+    abgelehnt "nur ja und nein" "$BEREICH" Nein
+    abgelehnt "ARCHIV_OEFFNET_SELBST=nein" "$BEREICH" ja
+    abgelehnt "nicht verschlüsselt" "$KLAR" nein
+    # Grund, Gerät, öffnet selbst (sonst nein)
+    startet_nicht() {
+        stelle_ein "$2" "${3:-nein}"
+        beginn=$(date +%s)
+        if sudo systemctl start steuerarchiv 2>/dev/null; then schlecht "startet nicht: $1"; fi
+        sudo systemctl stop steuerarchiv
+        sudo journalctl -u steuerarchiv --since "@$beginn" | grep "$1" >/dev/null || schlecht "das Protokoll nennt: $1"
+        sauber_angehalten "$beginn" || schlecht "nach dem gescheiterten Start räumt das Archiv ohne Fehler auf: $1"
+        if ! ausgehaengt || ! offen; then schlecht "nach dem gescheiterten Start ist nichts eingehängt, nichts geschrieben und das Laufwerk offen: $1"; fi
+        [ -z "$(docker events --since "$beginn" --until "$(date +%s)" --filter event=start --filter label=com.docker.compose.project=steuerarchiv)" ] ||
+            schlecht "auch vorübergehend startet kein Container: $1"
+    }
+    stelle_ein /dev/probe/archiv nein
+    beginn=$(date +%s)
+    sudo systemctl stop steuerarchiv
+    sudo journalctl -u steuerarchiv --since "@$beginn" | grep "bleibt eingehängt" >/dev/null || schlecht "das Protokoll nennt den Bereich, der eingehängt bleibt"
+    [ -z "$(container)" ] || schlecht "Anhalten gelingt auch mit falscher Schreibweise"
+    if mountpoint -q "$DATEN"; then sudo umount "$DATEN"; fi
+    startet_nicht "nicht /dev/probe/archiv" /dev/probe/archiv
+    startet_nicht "/dev/mapper/probe-fehlt gibt es noch nicht" /dev/mapper/probe-fehlt
+    startet_nicht "nur zusammen mit ARCHIV_OEFFNET_SELBST=nein" "$BEREICH" ja
+    startet_nicht "nicht verschlüsselt" "$KLAR"
+    startet_nicht "liegt kein Archiv" "$NACHBAR"
+    nachbar_arbeitet || schlecht "der Nachbar übersteht die Verwechslung"
+    halte_nachbar_an
+    summe=$(sudo sha256sum "$NACHBAR")
+    startet_nicht "liegt kein Archiv" "$NACHBAR"
+    [ "$(sudo sha256sum "$NACHBAR")" = "$summe" ] || schlecht "im fremden Bereich ändert sich kein Byte"
+    sudo mount "$BEREICH" /srv/nachbar
+    startet_nicht "beschädigt oder wird gerade benutzt" "$BEREICH"
+    sudo umount /srv/nachbar
+    # Ohne geöffnete Bereiche hält nichts das Laufwerk fest: Ein Zuschließen gelänge.
+    sudo vgchange -q -an probe
+    stelle_ein /dev/mapper/archiv nein
+    if sudo systemctl start steuerarchiv 2>/dev/null; then schlecht "startet nicht mit dem ganzen Laufwerk als Bereich"; fi
+    sudo systemctl stop steuerarchiv
+    [ -e /dev/mapper/archiv ] || schlecht "auch ein gerade unbenutztes Laufwerk schließt das Archiv nicht zu"
+    sudo vgchange -q -ay probe
+    gut "ein falsches, fremdes oder fehlendes Gerät wird mit Grund abgelehnt, und nichts startet mit leerer Datenbank"
+
+    # shellcheck disable=SC2016
+    printf '#!/bin/sh\necho "$1" >> %s/meldungen\n' "$ARBEIT" > "$ARBEIT/melden"
+    sudo install -m 755 "$ARBEIT/melden" /etc/steuerarchiv/melden
+    printf '[Service]\nRestartSec=10\n' > "$ARBEIT/takt"
+    sudo install -D -m 644 "$ARBEIT/takt" /etc/systemd/system/steuerarchiv.service.d/probe.conf
+    sudo systemctl daemon-reload
+    stelle_ein "$BEREICH" nein ARCHIV_MELDEFRIST=15
+    sudo systemctl stop fremd
+    if [ -e /dev/mapper/archiv ]; then schlecht "der andere Dienst kann das Laufwerk schließen, wenn das Archiv steht"; fi
+    beginn=$(date +%s)
+    sudo systemctl start --no-block steuerarchiv
+    sleep 60
+    if aktiv || ! ausgehaengt; then schlecht "vor dem Öffnen startet nichts, und nichts wird geschrieben"; fi
+    [ "$(sudo journalctl -u steuerarchiv --since "@$beginn" | grep -c 'gibt es noch nicht')" -ge 3 ] || schlecht "es wird mehrmals versucht"
+    [ "$(sudo cat "$ARBEIT/meldungen" | wc -l)" = 1 ] || schlecht "genau eine Meldung trotz mehrerer Versuche"
+    sudo systemctl start tangd.socket
+    warte 240 aktiv || schlecht "Archiv startet von selbst, sobald das Laufwerk offen ist"
+    laeuft || schlecht "Archiv antwortet nach dem Warten"
+    gut "ist das Laufwerk erst später offen, startet das Archiv von selbst und meldet sich vorher genau einmal"
+
+    sudo systemctl stop steuerarchiv fremd tangd.socket
+    # So wie in der README, das Passwort kommt hier über die Eingabe statt von der Tastatur.
+    printf '%s\n' "$PASSWORT" | sudo cryptsetup open "$GERAET" archiv || schlecht "Notfall-Passwort öffnet das Laufwerk"
+    sudo vgchange -q -ay probe
+    sudo systemctl start steuerarchiv || schlecht "Archiv startet nach dem Notfall-Passwort"
+    laeuft || schlecht "Archiv antwortet nach dem Notfall-Passwort"
+    gut "das Notfall-Passwort öffnet auch das geteilte Laufwerk"
+
+    pruefe_geteilte_sicherung
+}
+
+pruefe_geteilte_sicherung() {
+    local vorher ausgabe
+    richte_sicherung_ein
+    vorher=$(sudo cat "$DATEN/geheimnisse/datenbank" | sha256sum)
+    sudo systemctl stop steuerarchiv
+    sudo mkfs.ext4 -q -F -m 0 "$BEREICH"
+    # Grund
+    holt_nicht() {
+        if ausgabe=$(printf '%s\n' "$PASSWORT" "$PASSWORT" | sudo scripts/sicherung.sh zurueckspielen 2>&1); then schlecht "Zurückspielen scheitert: $1"; fi
+        grep -q "$1" <<< "$ausgabe" || schlecht "erwartet war: $1, gemeldet wurde: $ausgabe"
+    }
+    holt_nicht "nicht eingehängt"
+    [ -z "$(sudo ls -A "$DATEN")" ] || schlecht "ohne den Bereich holt das Zurückspielen nichts"
+    sudo mount "$NACHBAR" "$DATEN"
+    holt_nicht "nicht eingehängt"
+    sudo umount "$DATEN"
+    sudo mount "$KLAR" "$DATEN"
+    stelle_ein "$KLAR" nein
+    holt_nicht "nicht verschlüsselt"
+    sudo umount "$DATEN"
+    haenge_bereich_ein
+    stelle_ein /dev/probe/archiv nein
+    holt_nicht "nicht /dev/probe/archiv"
+    stelle_ein "$BEREICH" nein
+    printf '%s\n' "$PASSWORT" "$PASSWORT" | sudo scripts/sicherung.sh zurueckspielen || schlecht "Sicherung kommt in den leeren Bereich"
+    sudo scripts/dienst.sh einrichten || schlecht "Startdienst nimmt das zurückgespielte Archiv"
+    laeuft || schlecht "zurückgespieltes Archiv antwortet"
+    [ "$vorher" = "$(sudo cat "$DATEN/geheimnisse/datenbank" | sha256sum)" ] || schlecht "die Geheimnisse sind zurück"
+    gut "Sichern und Zurückspielen benutzen nur den Bereich des Archivs"
+}
+
 if [ "$TEIL" = anlegen ]; then pruefe_ablehnungen; fi
-anlegen "$ABDRUCK" >/dev/null || schlecht "leeres Laufwerk wird angelegt"
+if [ "$TEIL" = geteilt ]; then teile_laufwerk; else anlegen "$ABDRUCK" >/dev/null || schlecht "leeres Laufwerk wird angelegt"; fi
 scripts/einrichten.sh "$DATEN" >/dev/null || schlecht "Einrichtung erkennt das verschlüsselte Laufwerk"
 sudo scripts/dienst.sh einrichten || schlecht "Startdienst wird eingerichtet"
 laeuft || schlecht "Archiv antwortet"

@@ -9,7 +9,6 @@ KONF=/etc/steuerarchiv/laufwerk.conf
 # Eigenes Programm des Betreibers, bekommt die Störung als Satz. Fehlt es, steht sie nur im Systemprotokoll.
 MELDEN=/etc/steuerarchiv/melden
 STOERUNG=/run/steuerarchiv-stoerung
-OFFEN=/dev/mapper/archiv
 # Gibt es diese Datei, läuft das Archiv, aber die Verbindung für Claude nicht.
 OHNE_CLAUDE=/run/steuerarchiv-ohne-claude
 # Netzbrücken, über die Paperless und die Anmeldung den Server erreichen. Haben Vorrang vor archiv.conf,
@@ -25,6 +24,25 @@ fehler() { echo "ARCHIV: $*" >&2; exit 1; }
 . "$KONF"
 # Hat Vorrang vor dem Wert in archiv.conf: Die Daten landen immer auf diesem Laufwerk.
 export ARCHIV_DATEN
+# Teilt sich das Archiv das Laufwerk mit anderen Diensten, öffnet es einer von ihnen (ARCHIV_OEFFNET_SELBST=nein).
+# Das Archiv benutzt dann nur seinen Bereich (ARCHIV_GERAET) und schließt das Laufwerk nie zu.
+OFFEN=${ARCHIV_GERAET:-/dev/mapper/archiv}
+SELBST=${ARCHIV_OEFFNET_SELBST:-ja}
+
+# Gibt aus, was an diesen beiden Einstellungen falsch ist. Beim Anhalten zählt es nicht, das soll immer gelingen.
+falsch_eingestellt() {
+    case "$SELBST" in
+        ja) [ -z "${ARCHIV_GERAET:-}" ] || echo "ARCHIV_GERAET gilt in $KONF nur zusammen mit ARCHIV_OEFFNET_SELBST=nein" ;;
+        # So nennt findmnt das Gerät, nur damit lässt es sich später vergleichen.
+        nein)
+            if ! [[ "$OFFEN" =~ ^/dev/mapper/[A-Za-z0-9+_.-]+$ ]]; then
+                echo "ARCHIV_GERAET in $KONF muss /dev/mapper/<Name> heißen, bei LVM /dev/mapper/<Gruppe>-<Bereich>, nicht $OFFEN"
+            elif [ -e "$OFFEN" ] && ! lsblk -n -s -o TYPE "$OFFEN" | grep -x crypt >/dev/null; then
+                echo "$OFFEN ist nicht verschlüsselt"
+            fi ;;
+        *) echo "ARCHIV_OEFFNET_SELBST kennt in $KONF nur ja und nein, nicht $SELBST" ;;
+    esac
+}
 
 # systemd versucht es jede Minute neu. Dauert die Störung an, geht genau eine Meldung hinaus.
 scheitert() {
@@ -41,8 +59,13 @@ haenge_ein() {
     chattr +i "$ARCHIV_DATEN" || scheitert "$ARCHIV_DATEN lässt sich nicht gegen Schreiben sperren"
     # Schon offen ist es, wenn jemand das Notfall-Passwort eingegeben hat.
     if [ ! -e "$OFFEN" ]; then
+        [ "$SELBST" = ja ] || scheitert "$OFFEN gibt es noch nicht. Der Dienst, der das Laufwerk öffnet, ist nicht so weit, oder der Name ist falsch"
         timeout 60 clevis luks unlock -d "$ARCHIV_LAUFWERK" -n archiv ||
             scheitert "Das Laufwerk lässt sich nicht aufschließen. Ist der zweite Rechner erreichbar?"
+    fi
+    # Ein verwechselter Bereich gehört womöglich einem anderen Dienst: erst nur lesen, ohne einzuhängen.
+    if [ "$SELBST" != ja ] && ! debugfs -c -R "stat /konfiguration/archiv.conf" "$OFFEN" 2>/dev/null | grep '^Inode' >/dev/null; then
+        scheitert "Auf $OFFEN liegt kein Archiv, oder das Dateisystem ist unlesbar"
     fi
     # 1 heißt: kleine Fehler behoben.
     e2fsck -p "$OFFEN" || [ $? = 1 ] || scheitert "Das Dateisystem ist beschädigt oder wird gerade benutzt"
@@ -75,9 +98,12 @@ EOF
 }
 
 start() {
-    local compose=(docker compose --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf" -f "$ZIEL/compose.yaml") ende
+    local compose=(docker compose --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf" -f "$ZIEL/compose.yaml") ende grund
     [ -s "$STOERUNG" ] || echo "$EPOCHSECONDS" > "$STOERUNG"
+    # Zuerst: Beim Neuladen läuft das Archiv schon, auch mit falscher Einstellung nie ohne Sperre.
     sperre || scheitert "Die Netzsperre lässt sich nicht setzen. Ist nftables installiert?"
+    grund=$(falsch_eingestellt)
+    [ -z "$grund" ] || scheitert "$grund"
     mountpoint -q "$ARCHIV_DATEN" || haenge_ein
     unser_laufwerk || scheitert "Unter $ARCHIV_DATEN ist ein anderes Laufwerk eingehängt"
     [ -z "$(find "$ARCHIV_DATEN" -maxdepth 1 -type l)" ] || scheitert "In $ARCHIV_DATEN führt ein Verweis womöglich vom Laufwerk herunter"
@@ -113,14 +139,21 @@ stop() {
     # Alle Container des Servers stünden still. Der nächste Start kommt mit dem offenen Laufwerk zurecht.
     systemctl is-active --quiet docker.service || { echo "Docker läuft nicht, das Laufwerk bleibt offen"; return 0; }
     docker compose -p steuerarchiv stop || fehler "Paperless lässt sich nicht anhalten, das Laufwerk bleibt offen"
-    if unser_laufwerk; then umount "$ARCHIV_DATEN" || fehler "$ARCHIV_DATEN wird noch benutzt und bleibt offen"; fi
-    if [ -e "$OFFEN" ]; then cryptsetup close archiv; fi
+    if unser_laufwerk; then
+        umount "$ARCHIV_DATEN" || fehler "$ARCHIV_DATEN wird noch benutzt und bleibt offen"
+    elif mountpoint -q "$ARCHIV_DATEN"; then
+        echo "ARCHIV: Unter $ARCHIV_DATEN ist nicht $OFFEN eingehängt, sondern etwas anderes. Es bleibt eingehängt" >&2
+    fi
+    # Mit ARCHIV_GERAET gehört auch ein Laufwerk namens „archiv“ womöglich einem anderen Dienst.
+    if [ "$SELBST" = ja ] && [ -z "${ARCHIV_GERAET:-}" ] && [ -e "$OFFEN" ]; then cryptsetup close archiv; fi
 }
 
 # Der Dienst arbeitet mit Kopien: Änderungen im Projektordner wirken erst nach erneutem Einrichten.
 einrichten() {
-    local gebaut=ja
+    local gebaut=ja grund
     cd "$(dirname "$0")/.."
+    grund=$(falsch_eingestellt)
+    [ -z "$grund" ] || fehler "$grund, nichts geändert"
     [ -s "$ARCHIV_DATEN/konfiguration/archiv.conf" ] || fehler "Zuerst ohne sudo: scripts/einrichten.sh $ARCHIV_DATEN"
     # Sonst hielte das laufende Archiv an und startete nicht wieder.
     grep -qF "paperless-ngx:$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' sperre/apps.py)@" compose.yaml ||
