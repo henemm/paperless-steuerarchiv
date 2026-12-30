@@ -94,6 +94,10 @@ Weiter geht es mit Schritt 3 unter „Einrichten“.
 - **Ändern:** Die beiden letzten Zeilen in `laufwerk.conf` nur bei angehaltenem Archiv ändern.
 - **Zurückspielen:** Den leeren Bereich vorher wie in Schritt 2 einhängen, auf einem neuen Server auch die Schritte 3 und 4 erledigen.
 
+## Am Telefon
+
+Suchen, Ansehen und Hochladen am iPhone, ohne eigene App: [Anleitung](ANLEITUNG-TELEFON.md).
+
 ## Ordnen
 
 `sudo scripts/ordnung.sh einrichten` legt im laufenden Archiv eine Ordnung für Haus und Steuer an:
