@@ -87,6 +87,21 @@ Liegen die Belege auf einem anderen Rechner, auch einem Mac, dort das Projekt kl
 - **Doppelte** erkennt Paperless am Inhalt, nicht am Namen: Dieselbe Datei kommt kein zweites Mal ins Archiv, auch nicht, wenn sie dort im Papierkorb liegt. Ein neuer Scan desselben Papiers ist dagegen eine andere Datei.
 - **Übersprungen** werden versteckte Dateien und Verweise auf andere Orte.
 
+## Zugang für Claude
+
+`sudo scripts/konten.sh einrichten` legt im laufenden Archiv zwei Konten an, die Claude über die Schnittstelle von Paperless benutzen kann:
+
+- **„claude-lesen“** sucht und liest alle Belege samt Text, Vorschau, Notizen und Original. Es ändert nichts.
+- **„claude-pflegen“** kann dazu Tags und Felder eines einzelnen Belegs setzen, auch „geprüft“. Dabei muss es immer alle Felder des Belegs mitsenden, weil Paperless fehlende löscht; sonst wird der Aufruf abgelehnt. Verweise auf andere Belege kann es nicht ändern. Der Änderungsverlauf des Belegs nennt dann dieses Konto.
+
+Alles andere ist für beide gesperrt: hochladen, löschen, Papierkorb, Titel, Text, Datum, Besitzer und Rechte ändern, Seiten drehen oder entfernen, neue Fassungen, erneutes Verarbeiten, Sammelbearbeitung, Einstellungen, Anmeldung in der Oberfläche. Weil Paperless das nicht selbst trennt, läuft darin eine eigene Sperre mit einer festen Liste des Erlaubten ([sperre/apps.py](sperre/apps.py)). Andere Konten betrifft sie nicht.
+
+- **Zugangsschlüssel erzeugen:** `sudo scripts/konten.sh schluessel lesen <neue Datei>`, ebenso mit `pflegen`. Der Schlüssel steht nur in dieser Datei, nie auf dem Bildschirm, und ersetzt den vorigen. Nach dem Übertragen die Datei löschen.
+- **Widerrufen:** `sudo scripts/konten.sh widerrufen lesen` oder `pflegen`. Das gilt sofort.
+- **Neue Belege** gibt ein Arbeitsablauf („Neue Belege: für Claude sichtbar“) beiden Konten frei. Neue Tags, Dokumenttypen, Korrespondenten und Speicherpfade sieht Claude erst, wenn du `einrichten` noch einmal aufrufst. Das ändert an anderen Konten und vorhandenen Freigaben nichts.
+- **Eigene Arbeitsabläufe:** Gibt es einen eingeschalteten, der auf geänderte Belege reagiert oder nach Zeitplan läuft und mehr tut als eine Mail zu senden, ist „pflegen“ so lange gesperrt. Sonst könnte ein gesetzter Tag etwa das Löschen auslösen.
+- **Neue Version von Paperless:** Die Sperre gilt nur für die geprüfte Version, mit einer anderen startet Paperless nicht. Beim Wechsel `VERSION` in `sperre/apps.py` und das Abbild in `compose.yaml` zusammen ändern und erst ausliefern, wenn `tests/test_konten.sh` damit besteht.
+
 ## Sichern
 
 Jede Nacht gegen 01:40 Uhr (Zeitzone des Servers) schreibt Paperless einen vollständigen Export, dazu kommt ein Abzug der Datenbank. Beides geht mit [restic](https://restic.net/) verschlüsselt auf einen zweiten Rechner. War der Server um diese Zeit aus, wird die Sicherung nachgeholt.
@@ -112,7 +127,7 @@ Du brauchst das Sicherungs-Passwort und den Zugang zum Ziel, beides aus dem Pass
 3. `sudo scripts/sicherung.sh zurueckspielen` holt die letzte Sicherung, liest sie ein und vergleicht sie. Ist sie unbrauchbar oder fehlt darin etwas, nennt `sudo scripts/sicherung.sh staende` alle älteren, und `sudo scripts/sicherung.sh zurueckspielen --stand <Kennung>` holt eine davon. Ein vorhandenes Archiv überschreibt der Befehl nie. Bricht er ab, vor dem nächsten Versuch die Ordner `export`, `dokumente`, `daten` und `datenbank` unter `/srv/archiv` leeren.
 4. `sudo scripts/dienst.sh einrichten`, dann `sudo scripts/sicherung.sh einrichten`, damit wieder jede Nacht gesichert wird. Auf einem neuen Server danach `ARCHIV_URL` in `archiv.conf` anpassen, mit `sudo systemctl reload steuerarchiv` übernehmen und das Archiv wieder freigeben.
 
-Konten und Kennwörter sind danach wie vorher. Zugangsschlüssel für Programme (API-Token) enthält der Export nicht, sie sind neu anzulegen.
+Konten und Kennwörter sind danach wie vorher. Zugangsschlüssel für Programme (API-Token) enthält der Export nicht, sie sind neu anzulegen, die für Claude mit `sudo scripts/konten.sh schluessel`.
 
 ## Nur ausprobieren
 
@@ -134,7 +149,7 @@ Was die Vorlage sicherstellt:
 
 Dazu kommt im Betrieb die Netzsperre des Startdienstes: Paperless kann keine Verbindung zum Server oder zu anderen Geräten aufbauen, nur antworten. Sie steht als eigene Tabelle `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), unabhängig von ufw. Lässt sie sich nicht setzen, startet nichts. Wird der Dienst `nftables` neu geladen, kommt sie von selbst wieder; wer mit `nft flush ruleset` von Hand alle Regeln löscht, braucht danach `sudo systemctl reload steuerarchiv`. Nur beim Ausprobieren ohne Startdienst fehlt sie: Dann erreicht Paperless Dienste des Servers, die dessen Firewall aus Docker-Netzen zulässt, oft den Webserver auf Port 80 und 443.
 
-Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_start.sh` (ein gescheiterter Start nennt den Grund), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts), `tests/test_ordnung.sh` (Ordnung einrichten), `tests/test_import.sh` (Import, Doppeltes, Defektes). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` und `umzug` spielen Verschlüsselung, Startdienst, Netzsperre und nächtliche Sicherung durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
+Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_start.sh` (ein gescheiterter Start nennt den Grund), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts), `tests/test_ordnung.sh` (Ordnung einrichten), `tests/test_import.sh` (Import, Doppeltes, Defektes), `tests/test_konten.sh` (was die Konten für Claude dürfen und was nicht, gut vier Minuten). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` und `umzug` spielen Verschlüsselung, Startdienst, Netzsperre und nächtliche Sicherung durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
 
 ## Mitarbeiten: Schutzprüfungen einrichten
 

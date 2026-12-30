@@ -79,6 +79,25 @@ pruefe_ablehnungen() {
     gut "bricht das Anlegen ab, ist das Laufwerk wieder leer"
 }
 
+pruefe_sperre() {
+    local vorher ausgabe
+    fassung() { sudo cat /usr/local/lib/steuerarchiv/{compose.yaml,dienst.sh,sperre/apps.py} | sha256sum; container; }
+    vorher=$(fassung)
+    sed -i.gut 's/^VERSION = .*/VERSION = "0.0.0"/' sperre/apps.py
+    if ausgabe=$(sudo scripts/dienst.sh einrichten 2>&1); then schlecht "eine Sperre für eine andere Version wird abgelehnt"; fi
+    mv sperre/apps.py.gut sperre/apps.py
+    grep -q "nichts geändert" <<< "$ausgabe" || schlecht "Meldung zur falschen Sperre ($ausgabe)"
+    if [ "$(fassung)" != "$vorher" ] || ! laeuft; then schlecht "nach der Ablehnung läuft das Archiv unverändert weiter"; fi
+
+    echo "# geändert" >> sperre/apps.py
+    sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten mit geänderter Sperre"
+    docker exec "$(docker ps -q --filter label=com.docker.compose.project=steuerarchiv --filter label=com.docker.compose.service=webserver)" \
+        tail -n 1 /usr/src/paperless/src/steuerarchiv_sperre/apps.py | grep -q "# geändert" || schlecht "eine geänderte Sperre gilt nach dem Einrichten"
+    [ "$(container | sort)" != "$(tail -n +2 <<< "$vorher" | sort)" ] || schlecht "mit geänderter Sperre startet Paperless neu"
+    sed -i '$d' sperre/apps.py
+    gut "eine unpassende Sperre wird abgelehnt, ohne das laufende Archiv anzuhalten, eine geänderte gilt sofort"
+}
+
 pruefe_anlegen() {
     sudo systemctl stop steuerarchiv
     zu || schlecht "nach dem Anhalten ist das Laufwerk zu"
@@ -336,5 +355,6 @@ sudo scripts/dienst.sh einrichten || schlecht "Startdienst wird eingerichtet"
 laeuft || schlecht "Archiv antwortet"
 sudo scripts/dienst.sh einrichten >/dev/null || schlecht "zweites Einrichten im laufenden Betrieb"
 gut "Laufwerk ist angelegt, das Archiv startet als Dienst"
+if [ "$TEIL" = anlegen ]; then pruefe_sperre; fi
 "pruefe_$TEIL"
 echo "Alle Prüfungen bestanden."

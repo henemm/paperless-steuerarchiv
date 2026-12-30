@@ -79,8 +79,13 @@ services:
       PAPERLESS_CONSUMER_DELETE_DUPLICATES: "true"
       PAPERLESS_AI_ENABLED: "false"
       PAPERLESS_EMAIL_TASK_CRON: disable
+      # Begrenzt die Konten von Claude. Fehlt die Sperre oder passt sie nicht zur Version, startet Paperless nicht.
+      PAPERLESS_APPS: steuerarchiv_sperre
       USERMAP_UID: ${ARCHIV_UID:-1000}
       USERMAP_GID: ${ARCHIV_GID:-1000}
+    # Ändert sich die Sperre, legt Docker den Container neu an; sonst liefe die alte weiter.
+    labels:
+      steuerarchiv.sperre: ${ARCHIV_SPERRE:-}
     secrets: [datenbank, sitzungen]
     # Beim Start landen hier die Geheimnisse im Klartext, deshalb nur im Arbeitsspeicher.
     tmpfs: ["/run:exec,mode=755"]
@@ -105,6 +110,11 @@ services:
       - type: bind
         source: ${ARCHIV_DATEN:?}/arbeit
         target: /tmp
+        bind: *nie_anlegen
+      - type: bind
+        source: ./sperre
+        target: /usr/src/paperless/src/steuerarchiv_sperre
+        read_only: true
         bind: *nie_anlegen
 
 secrets:

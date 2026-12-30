@@ -89,6 +89,21 @@ If the documents are on another computer, including a Mac, clone the project the
 - **Duplicates** are recognised by content, not by name: the same file never enters the archive twice, not even if it is in the bin there. A new scan of the same paper, however, is a different file.
 - **Skipped** are hidden files and links to other places.
 
+## Access for Claude
+
+`sudo scripts/konten.sh einrichten` creates two accounts in the running archive that Claude can use through the Paperless API:
+
+- **"claude-lesen"** (read) searches and reads all documents, including text, preview, notes and original. It changes nothing.
+- **"claude-pflegen"** (maintain) can also set the tags and fields of a single document, including "geprüft". It must always send all fields of the document, because Paperless deletes missing ones; otherwise the call is refused. It cannot change links to other documents. The document's history then names this account.
+
+Everything else is blocked for both: uploading, deleting, the bin, changing title, text, date, owner and permissions, rotating or removing pages, new versions, reprocessing, bulk editing, settings, signing in to the web interface. Paperless does not separate these by itself, so a small guard with a fixed list of what is allowed runs inside it ([sperre/apps.py](sperre/apps.py)). It does not affect other accounts.
+
+- **Create an access key:** `sudo scripts/konten.sh schluessel lesen <new file>`, likewise with `pflegen`. The key is only in that file, never on the screen, and replaces the previous one. Delete the file once you have transferred the key.
+- **Revoke:** `sudo scripts/konten.sh widerrufen lesen` or `pflegen`. This takes effect immediately.
+- **New documents** are shared with both accounts by a workflow ("Neue Belege: für Claude sichtbar"). Claude only sees new tags, document types, correspondents and storage paths once you run `einrichten` again. That changes nothing about other accounts and existing permissions.
+- **Your own workflows:** While there is an enabled one that reacts to changed documents or runs on a schedule and does more than send an email, "pflegen" is blocked. Otherwise setting a tag could trigger a deletion, for example.
+- **New version of Paperless:** The guard is only valid for the version it was tested with; Paperless does not start with any other. When upgrading, change `VERSION` in `sperre/apps.py` and the image in `compose.yaml` together, and only roll it out once `tests/test_konten.sh` passes with it.
+
 ## Backups
 
 Every night at about 01:40 (the server's time zone) Paperless writes a full export, along with a dump of the database. [restic](https://restic.net/) sends both, encrypted, to a second computer. If the server was off at that time, the backup is made up for later.
@@ -114,7 +129,7 @@ You need the backup password and the login for the destination, both from your p
 3. `sudo scripts/sicherung.sh zurueckspielen` fetches the latest backup, imports it and compares it. If it is unusable or something is missing, `sudo scripts/sicherung.sh staende` lists all older ones, and `sudo scripts/sicherung.sh zurueckspielen --stand <ID>` fetches one of them. The command never overwrites an existing archive. If it stops partway, empty the folders `export`, `dokumente`, `daten` and `datenbank` under `/srv/archiv` before you try again.
 4. `sudo scripts/dienst.sh einrichten`, then `sudo scripts/sicherung.sh einrichten`, so that backups run every night again. On a new server, then adjust `ARCHIV_URL` in `archiv.conf`, apply it with `sudo systemctl reload steuerarchiv` and share the archive again.
 
-Accounts and passwords are the same as before. The export does not contain access keys for programs (API tokens), so create those again.
+Accounts and passwords are the same as before. The export does not contain access keys for programs (API tokens), so create those again, the ones for Claude with `sudo scripts/konten.sh schluessel`.
 
 ## Just trying it out
 
@@ -136,7 +151,7 @@ What the template ensures:
 
 In regular operation the startup service adds a network block: Paperless cannot open connections to the server or to other devices, it can only answer. The block is a separate table called `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), independent of ufw. If it cannot be set, nothing starts. If the `nftables` service is reloaded, the block comes back by itself; if you delete all rules by hand with `nft flush ruleset`, run `sudo systemctl reload steuerarchiv` afterwards. It is missing only when you try things out without the startup service: Paperless can then reach services on the server that its firewall allows from Docker networks, often the web server on ports 80 and 443.
 
-Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_start.sh` (a failed start names the reason), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive), `tests/test_ordnung.sh` (setting up the scheme), `tests/test_import.sh` (import, duplicates, damaged files). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` and `umzug` run through encryption, startup service, network block and nightly backup; this changes the computer and only runs on a throwaway machine.
+Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_start.sh` (a failed start names the reason), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive), `tests/test_ordnung.sh` (setting up the scheme), `tests/test_import.sh` (import, duplicates, damaged files), `tests/test_konten.sh` (what the accounts for Claude may and may not do, a good four minutes). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` and `umzug` run through encryption, startup service, network block and nightly backup; this changes the computer and only runs on a throwaway machine.
 
 ## Contributing: set up the safety checks
 

@@ -72,6 +72,8 @@ start() {
     mountpoint -q "$ARCHIV_DATEN" || haenge_ein
     unser_laufwerk || scheitert "Unter $ARCHIV_DATEN ist ein anderes Laufwerk eingehängt"
     [ -z "$(find "$ARCHIV_DATEN" -maxdepth 1 -type l)" ] || scheitert "In $ARCHIV_DATEN führt ein Verweis womöglich vom Laufwerk herunter"
+    ARCHIV_SPERRE=$(sha256sum < "$ZIEL/sperre/apps.py") || scheitert "Die Sperre für die Konten von Claude fehlt"
+    export ARCHIV_SPERRE=${ARCHIV_SPERRE%% *}
     timeout 20m "${compose[@]}" up -d --quiet-pull || scheitert "Docker kann Paperless nicht starten"
     # Docker hält Paperless nach gut zwei Minuten für krank. Eine Umstellung der Datenbank nach einem
     # Update dauert womöglich länger und soll nicht abgebrochen werden.
@@ -97,9 +99,14 @@ stop() {
 einrichten() {
     cd "$(dirname "$0")/.."
     [ -s "$ARCHIV_DATEN/konfiguration/archiv.conf" ] || fehler "Zuerst ohne sudo: scripts/einrichten.sh $ARCHIV_DATEN"
+    # Sonst hielte das laufende Archiv an und startete nicht wieder.
+    grep -qF "paperless-ngx:$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' sperre/apps.py)@" compose.yaml ||
+        fehler "Die Sperre in sperre/apps.py ist nicht für die Paperless-Version aus compose.yaml geprüft, nichts geändert"
     install -D -m 755 scripts/dienst.sh "$ZIEL/dienst.sh"
     install -m 755 scripts/sicherung.sh "$ZIEL/sicherung.sh"
     install -m 644 compose.yaml "$ZIEL/compose.yaml"
+    install -d -m 755 "$ZIEL/sperre"
+    install -m 644 sperre/*.py "$ZIEL/sperre/"
     install -m 644 systemd/* /etc/systemd/system/
     systemctl daemon-reload
     systemctl enable --quiet steuerarchiv.service
