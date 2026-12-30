@@ -22,7 +22,7 @@ Alle Befehle laufen im Projektordner: `git clone https://github.com/henemm/paper
 6. **Verwalterkonto anlegen,** bevor andere Geräte zugreifen können: `sudo docker exec -it steuerarchiv-webserver-1 createsuperuser`. Solange es kein Konto gibt, kann es jeder anlegen, der die Adresse erreicht.
 7. **Freigeben** wie im nächsten Abschnitt. Bis dahin ist das Archiv nur auf dem Server selbst erreichbar.
 
-Von Hand anhalten und starten: `sudo systemctl stop steuerarchiv` und `sudo systemctl start steuerarchiv`. Anhalten schließt auch das Laufwerk zu, außer es wird noch benutzt, etwa von einem Terminal in diesem Ordner: Nachsehen mit `systemctl status steuerarchiv`.
+Von Hand anhalten und starten: `sudo systemctl stop steuerarchiv` und `sudo systemctl start steuerarchiv`. Anhalten schließt auch das Laufwerk zu, außer es wird noch benutzt, etwa von einem Terminal in diesem Ordner: Nachsehen mit `systemctl status steuerarchiv`. Ein [geteiltes Laufwerk](#laufwerk-mit-anderen-diensten-teilen) bleibt immer offen.
 
 ### Für die eigenen Geräte freigeben
 
@@ -51,7 +51,7 @@ Der Startdienst holt sich die Hilfe des zweiten Rechners, schließt das Laufwerk
 
 Antwortet der zweite Rechner nicht, bleibt das Archiv zu und nichts wird geschrieben. Der Server selbst startet normal. Der Versuch wird jede Minute wiederholt. Wer nach 15 Minuten Bescheid bekommen möchte, legt ein ausführbares Programm unter `/etc/steuerarchiv/melden` ab: Es bekommt die Störung einmal als Satz übergeben, etwa für eine Mail. Den Grund zeigt auch `journalctl -u steuerarchiv`.
 
-Ist der zweite Rechner verloren, geht es mit dem Notfall-Passwort: `sudo cryptsetup open "$(. /etc/steuerarchiv/laufwerk.conf; echo "$ARCHIV_LAUFWERK")" archiv`, dann `sudo systemctl start steuerarchiv`. Das gilt bis zum nächsten Anhalten oder Neustart. Damit es wieder von selbst geht, einen neuen zweiten Rechner anlernen (`<Laufwerk>` ist der Wert aus `/etc/steuerarchiv/laufwerk.conf`):
+Ist der zweite Rechner verloren, geht es mit dem Notfall-Passwort (bei einem geteilten Laufwerk wie im nächsten Abschnitt): `sudo cryptsetup open "$(. /etc/steuerarchiv/laufwerk.conf; echo "$ARCHIV_LAUFWERK")" archiv`, dann `sudo systemctl start steuerarchiv`. Das gilt bis zum nächsten Anhalten oder Neustart. Damit es wieder von selbst geht, einen neuen zweiten Rechner anlernen (`<Laufwerk>` ist der Wert aus `/etc/steuerarchiv/laufwerk.conf`):
 
 1. `sudo clevis luks list -d <Laufwerk>` zeigt die Nummer des alten Eintrags.
 2. `sudo clevis luks bind -d <Laufwerk> tang '{"url":"http://<neuer Rechner>:<Port>","thp":"<Fingerabdruck>"}'` fragt nach dem Notfall-Passwort.
@@ -62,6 +62,37 @@ Zieht das Laufwerk auf einen neuen Server um, dort nicht neu verschlüsseln. Es 
 Bricht das Verschlüsseln durch einen Stromausfall ab, hält das Skript das Laufwerk beim nächsten Mal für benutzt. Bei jedem anderen Abbruch räumt es selbst auf.
 
 Die Verschlüsselung schützt das Laufwerk und Kopien davon, wenn der zweite Rechner nicht erreichbar ist. Sie schützt nicht vor jemandem, der in den laufenden Server eindringt.
+
+### Laufwerk mit anderen Diensten teilen
+
+Trägt das verschlüsselte Laufwerk mehrere Dienste, öffnet es einer davon oder ein eigener Dienst für alle. Das Archiv benutzt dann nur seinen Bereich, etwa ein logisches Laufwerk von LVM, und schließt das Laufwerk nie zu. Es ersetzt die Schritte 1 und 2 unter „Einrichten“:
+
+1. **Bereich anlegen:** `sudo lvcreate -L <Größe> -n archiv <Gruppe>`, dann `sudo mkfs.ext4 -m 0 /dev/mapper/<Gruppe>-archiv`. Bindestriche in den Namen verdoppelt LVM, den genauen Namen zeigt `ls /dev/mapper`.
+2. **Einhängen:** `sudo mkdir -p /srv/archiv && sudo chattr +i /srv/archiv`, dann `sudo mount -o nodev,nosuid /dev/mapper/<Gruppe>-archiv /srv/archiv` und `sudo chown "$(id -un):" /srv/archiv && sudo chmod 700 /srv/archiv`. Der gesperrte leere Ordner verhindert, dass ohne den Bereich etwas unverschlüsselt geschrieben wird.
+3. **Eintragen** in `/etc/steuerarchiv/laufwerk.conf`:
+
+   ```
+   ARCHIV_LAUFWERK=/dev/disk/by-uuid/<Kennung aus sudo cryptsetup luksUUID>
+   ARCHIV_DATEN=/srv/archiv
+   ARCHIV_GERAET=/dev/mapper/<Gruppe>-archiv
+   ARCHIV_OEFFNET_SELBST=nein
+   ```
+
+4. **Reihenfolge festlegen** in `/etc/systemd/system/steuerarchiv.service.d/laufwerk.conf`, danach `sudo systemctl daemon-reload`:
+
+   ```
+   [Unit]
+   Wants=<Dienst, der das Laufwerk öffnet>.service
+   After=<Dienst, der das Laufwerk öffnet>.service
+   ```
+
+Weiter geht es mit Schritt 3 unter „Einrichten“.
+
+- **Anhalten** hängt nur den Bereich des Archivs aus. Das Laufwerk bleibt offen, die anderen Dienste laufen weiter. Umgekehrt stört es das Archiv nicht, wenn sie anhalten, solange das Laufwerk offen bleibt.
+- **Noch nicht offen:** Das Archiv versucht es jede Minute neu und meldet sich nach 15 Minuten einmal, wie oben. Öffnen muss das Laufwerk der andere Dienst, auch er sollte es deshalb wiederholt versuchen.
+- **Notfall-Passwort:** `sudo cryptsetup open <Laufwerk> <Name>` mit dem Namen, den der andere Dienst benutzt, bei LVM danach `sudo vgchange -ay <Gruppe>`, dann `sudo systemctl start steuerarchiv`.
+- **Ändern:** Die beiden letzten Zeilen in `laufwerk.conf` nur bei angehaltenem Archiv ändern.
+- **Zurückspielen:** Den leeren Bereich vorher wie in Schritt 2 einhängen.
 
 ## Ordnen
 
@@ -149,7 +180,7 @@ Gut zu wissen:
 
 Du brauchst das Sicherungs-Passwort und den Zugang zum Ziel, beides aus dem Passwortmanager, und dieses Projekt in der Version, mit der gesichert wurde: Paperless liest nur Exporte der eigenen Version zuverlässig ein.
 
-1. Neues Laufwerk verschlüsseln wie unter „Einrichten“, Schritte 1 und 2.
+1. Neues Laufwerk verschlüsseln wie unter „Einrichten“, Schritte 1 und 2, oder einen leeren Bereich einhängen wie unter „Laufwerk mit anderen Diensten teilen“.
 2. restic installieren und `/etc/steuerarchiv/sicherung.conf` anlegen wie oben.
 3. `sudo scripts/sicherung.sh zurueckspielen` holt die letzte Sicherung, liest sie ein und vergleicht sie. Ist sie unbrauchbar oder fehlt darin etwas, nennt `sudo scripts/sicherung.sh staende` alle älteren, und `sudo scripts/sicherung.sh zurueckspielen --stand <Kennung>` holt eine davon. Ein vorhandenes Archiv überschreibt der Befehl nie. Bricht er ab, vor dem nächsten Versuch die Ordner `export`, `dokumente`, `daten` und `datenbank` unter `/srv/archiv` leeren.
 4. `sudo scripts/dienst.sh einrichten`, dann `sudo scripts/sicherung.sh einrichten`, damit wieder jede Nacht gesichert wird. Auf einem neuen Server danach `ARCHIV_URL` in `archiv.conf` anpassen, mit `sudo systemctl reload steuerarchiv` übernehmen und das Archiv wieder freigeben.
@@ -176,7 +207,7 @@ Was die Vorlage sicherstellt:
 
 Dazu kommt im Betrieb die Netzsperre des Startdienstes: Paperless kann keine Verbindung zum Server oder zu anderen Geräten aufbauen, nur antworten. Die Anmeldung für Claude darf zusätzlich verschlüsselt ins Internet und dort Namen nachschlagen, aber nicht ins eigene Netz. Sie steht als eigene Tabelle `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), unabhängig von ufw. Lässt sie sich nicht setzen, startet nichts. Wird der Dienst `nftables` neu geladen, kommt sie von selbst wieder; wer mit `nft flush ruleset` von Hand alle Regeln löscht, braucht danach `sudo systemctl reload steuerarchiv`. Nur beim Ausprobieren ohne Startdienst fehlt sie: Dann erreicht Paperless Dienste des Servers, die dessen Firewall aus Docker-Netzen zulässt, oft den Webserver auf Port 80 und 443.
 
-Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_start.sh` (ein gescheiterter Start nennt den Grund), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts), `tests/test_ordnung.sh` (Ordnung einrichten), `tests/test_import.sh` (Import, Doppeltes, Defektes), `tests/test_konten.sh` (was die Konten für Claude dürfen und was nicht, gut vier Minuten), `tests/test_verbindung.sh` (wer sich anmelden darf, wenige Sekunden), `tests/test_zugang.sh` (was Claude danach mit den Belegen kann). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` und `umzug` spielen Verschlüsselung, Startdienst, Netzsperre und nächtliche Sicherung durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
+Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_start.sh` (ein gescheiterter Start nennt den Grund), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts), `tests/test_ordnung.sh` (Ordnung einrichten), `tests/test_import.sh` (Import, Doppeltes, Defektes), `tests/test_konten.sh` (was die Konten für Claude dürfen und was nicht, gut vier Minuten), `tests/test_verbindung.sh` (wer sich anmelden darf, wenige Sekunden), `tests/test_zugang.sh` (was Claude danach mit den Belegen kann). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung`, `umzug` und `geteilt` spielen Verschlüsselung, Startdienst, Netzsperre, nächtliche Sicherung und ein geteiltes Laufwerk durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
 
 ## Mitarbeiten: Schutzprüfungen einrichten
 
