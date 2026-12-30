@@ -4,7 +4,7 @@ Deutsch · [English](README.en.md)
 
 Privates Dokumentenarchiv für Haus und Steuer auf Basis von [Paperless-ngx](https://docs.paperless-ngx.com/), erreichbar nur über [Tailscale](https://tailscale.com/), mit verschlüsselter Sicherung und einem getrennten Zugang für Claude.
 
-**Stand:** jung, aber benutzbar. Archiv, Sicherung, Ordnung, Import und die Konten für Claude laufen auf einem Server und sind mit erfundenen Belegen erprobt, auch das Zurückspielen und ein Neustart. Der Dienst, über den Claude sich mit dem Archiv verbindet, entsteht gerade. Eine Jahresliste je Steuerjahr gibt es noch nicht.
+**Stand:** jung, aber benutzbar. Archiv, Sicherung, Ordnung, Import und die Konten für Claude laufen auf einem Server und sind mit erfundenen Belegen erprobt, auch das Zurückspielen und ein Neustart. Die Verbindung für Claude ist bisher nur mit einem nachgestellten GitHub geprüft, noch nicht aus dem Internet. Eine Jahresliste je Steuerjahr gibt es noch nicht.
 
 ## Einrichten
 
@@ -96,11 +96,38 @@ Liegen die Belege auf einem anderen Rechner, auch einem Mac, dort das Projekt kl
 
 Alles andere ist für beide gesperrt: hochladen, löschen, Papierkorb, Titel, Text, Datum, Besitzer und Rechte ändern, Seiten drehen oder entfernen, neue Fassungen, erneutes Verarbeiten, Sammelbearbeitung, Einstellungen, Anmeldung in der Oberfläche. Weil Paperless das nicht selbst trennt, läuft darin eine eigene Sperre mit einer festen Liste des Erlaubten ([sperre/apps.py](sperre/apps.py)). Andere Konten betrifft sie nicht.
 
-- **Zugangsschlüssel erzeugen:** `sudo scripts/konten.sh schluessel lesen <neue Datei>`, ebenso mit `pflegen`. Der Schlüssel steht nur in dieser Datei, nie auf dem Bildschirm, und ersetzt den vorigen. Nach dem Übertragen die Datei löschen.
+- **Zugangsschlüssel erzeugen:** `sudo scripts/konten.sh schluessel lesen <neue Datei>`, ebenso mit `pflegen`. Der Schlüssel steht nur in dieser Datei, nie auf dem Bildschirm, und ersetzt den vorigen. Für die Verbindung im nächsten Abschnitt bleibt sie liegen, sonst nach dem Übertragen löschen.
 - **Widerrufen:** `sudo scripts/konten.sh widerrufen lesen` oder `pflegen`. Das gilt sofort.
 - **Neue Belege** gibt ein Arbeitsablauf („Neue Belege: für Claude sichtbar“) beiden Konten frei. Neue Tags, Dokumenttypen, Korrespondenten und Speicherpfade sieht Claude erst, wenn du `einrichten` noch einmal aufrufst. Das ändert an anderen Konten und vorhandenen Freigaben nichts.
 - **Eigene Arbeitsabläufe:** Gibt es einen eingeschalteten, der auf geänderte Belege reagiert oder nach Zeitplan läuft und mehr tut als eine Mail zu senden, ist „pflegen“ so lange gesperrt. Sonst könnte ein gesetzter Tag etwa das Löschen auslösen.
 - **Neue Version von Paperless:** Die Sperre gilt nur für die geprüfte Version, mit einer anderen startet Paperless nicht. Beim Wechsel `VERSION` in `sperre/apps.py` und das Abbild in `compose.yaml` zusammen ändern und erst ausliefern, wenn `tests/test_konten.sh` damit besteht.
+
+## Claude verbinden
+
+Claude kann das Archiv durchsuchen, Belege lesen und auf Wunsch Tags und Felder pflegen, in der App, im Browser und in Claude Code. Dazu laufen neben dem Archiv zwei Zugänge auf Basis von [mcp-server-paperless](https://github.com/gardenbaum/mcp-server-paperless) in fester Version 0.6.3 und davor eine Anmeldung über GitHub, die genau ein Konto zulässt. Ohne die Angaben unten bleibt alles davon aus.
+
+**Vorher wissen:** Was Claude aus dem Archiv liest, geht an Anthropic. Und weil Claude aus dem Internet kommt, muss die Anmeldung dort erreichbar sein. Das Archiv selbst bleibt nur im eigenen Netz.
+
+| | lesen | pflegen |
+|---|---|---|
+| Suchen, Belege und Angaben lesen, herunterladen | ja | ja |
+| Vorhandene Tags und Felder an Belegen ändern | nein | ja |
+| Titel, Datum oder Text ändern, hochladen, Tags anlegen, Felder entfernen, löschen | nein | nein |
+
+1. **Vorbereiten,** ohne sudo: `scripts/einrichten.sh /srv/archiv`, auch wenn das Archiv schon läuft. Das ergänzt nur, was fehlt.
+2. **Schlüssel erzeugen,** nach „Zugang für Claude“: `sudo scripts/konten.sh schluessel lesen /srv/archiv/geheimnisse/archiv-lesen` und `sudo scripts/konten.sh schluessel pflegen /srv/archiv/geheimnisse/archiv-pflegen`. Diese beiden Dateien bleiben liegen.
+3. **GitHub App anlegen** (GitHub, Settings, Developer settings), ohne Berechtigungen und ohne Webhook. Als „Callback URL“ gehören zwei Adressen hinein: `<Adresse>/lesen/auth/callback` und `<Adresse>/pflegen/auth/callback`. Das „Client secret“ kommt in die Datei `/srv/archiv/geheimnisse/github`, nur für dich lesbar (`install -m 600 /dev/null /srv/archiv/geheimnisse/github`, dann mit einem Editor einfügen).
+4. **Eintragen** in `/srv/archiv/konfiguration/archiv.conf`: `ARCHIV_CLAUDE_URL` (die öffentliche Adresse), `ARCHIV_CLAUDE_PORT`, `ARCHIV_CLAUDE_KONTO` (die Nummer deines GitHub-Kontos) und `ARCHIV_CLAUDE_APP` (die „Client ID“). Fehlen die Zeilen, stehen sie samt Erklärung in [archiv.conf.example](archiv.conf.example).
+5. **Einschalten:** `sudo scripts/dienst.sh einrichten`. Startet die Verbindung nicht, sagt der Befehl das, und das Archiv läuft trotzdem. Ob die Angaben zu GitHub stimmen, zeigt erst die erste Anmeldung.
+6. **Nach außen freigeben** mit einem Webserver, der https spricht und an `http://127.0.0.1:<ARCHIV_CLAUDE_PORT>` weiterleitet, den Namen aus der Anfrage (`Host`) unverändert. Nötig sind nur der Pfad aus `ARCHIV_CLAUDE_URL` und, mit demselben Pfad dahinter, `/.well-known/oauth-authorization-server` und `/.well-known/oauth-protected-resource`. Die Zahl der Anfragen je Absender dort begrenzen. Nie den Port des Archivs freigeben.
+7. **In Claude hinzufügen,** als eigenen Connector: `<Adresse>/lesen/mcp`. Den zweiten, `<Adresse>/pflegen/mcp`, erst, wenn du ihn brauchst. Lass Claude vor jeder Änderung fragen und bestätige sie einzeln.
+
+- **Anmelden:** Bestätige eine Anmeldung nur, wenn du sie gerade selbst in Claude gestartet hast. Sie gilt 30 Tage, danach fragt Claude neu.
+- **Die Grenze zieht das Archiv:** Was ein Konto nicht darf, lehnt Paperless ab, auch wenn Claude es versucht. In Belegen kann Text stehen, der Claude zu etwas verleiten soll. Mit „lesen“ kann daraus keine Änderung werden.
+- **Gleichzeitig ändern:** Ändert jemand denselben Beleg in derselben Sekunde im Browser, kann eine der beiden Änderungen verloren gehen.
+- **Sofort sperren:** `sudo scripts/konten.sh widerrufen lesen` oder `pflegen`, oder der App in den Einstellungen deines GitHub-Kontos den Zugriff entziehen.
+- **Schlüssel wechseln:** die alte Datei aus Schritt 2 löschen, neu erzeugen, dann `sudo scripts/dienst.sh einrichten`. Das ist auch nach dem Zurückspielen einer Sicherung nötig.
+- **Abschalten:** `ARCHIV_CLAUDE_URL` leeren und `sudo scripts/dienst.sh einrichten`.
 
 ## Sichern
 
@@ -127,7 +154,7 @@ Du brauchst das Sicherungs-Passwort und den Zugang zum Ziel, beides aus dem Pass
 3. `sudo scripts/sicherung.sh zurueckspielen` holt die letzte Sicherung, liest sie ein und vergleicht sie. Ist sie unbrauchbar oder fehlt darin etwas, nennt `sudo scripts/sicherung.sh staende` alle älteren, und `sudo scripts/sicherung.sh zurueckspielen --stand <Kennung>` holt eine davon. Ein vorhandenes Archiv überschreibt der Befehl nie. Bricht er ab, vor dem nächsten Versuch die Ordner `export`, `dokumente`, `daten` und `datenbank` unter `/srv/archiv` leeren.
 4. `sudo scripts/dienst.sh einrichten`, dann `sudo scripts/sicherung.sh einrichten`, damit wieder jede Nacht gesichert wird. Auf einem neuen Server danach `ARCHIV_URL` in `archiv.conf` anpassen, mit `sudo systemctl reload steuerarchiv` übernehmen und das Archiv wieder freigeben.
 
-Konten und Kennwörter sind danach wie vorher. Zugangsschlüssel für Programme (API-Token) enthält der Export nicht, sie sind neu anzulegen, die für Claude mit `sudo scripts/konten.sh schluessel`.
+Konten und Kennwörter sind danach wie vorher. Zugangsschlüssel für Programme (API-Token) enthält der Export nicht, sie sind neu anzulegen, die für Claude wie unter „Claude verbinden“, Schlüssel wechseln. Bis dahin meldet das Einrichten, dass die Verbindung für Claude nicht startet.
 
 ## Nur ausprobieren
 
@@ -147,9 +174,9 @@ Was die Vorlage sicherstellt:
 - Beim Anhalten wird ein Beleg, der gerade gelesen wird, noch fertig (bis zu fünf Minuten). Nach einem Stromausfall mitten im Einlesen fehlt er womöglich ohne Meldung: dann neu hochladen.
 - Docker schreibt keine Protokolle, weil sie Dateinamen enthalten. Paperless führt eigene unter `daten/log`. Startet etwas nicht, zeigt `docker compose --env-file /srv/archiv/konfiguration/archiv.conf up` (ohne `-d`) bei eingehängtem Laufwerk die Meldungen, etwa während der Startdienst noch auf Paperless wartet (bis zu 20 Minuten). Danach `sudo systemctl restart steuerarchiv`.
 
-Dazu kommt im Betrieb die Netzsperre des Startdienstes: Paperless kann keine Verbindung zum Server oder zu anderen Geräten aufbauen, nur antworten. Sie steht als eigene Tabelle `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), unabhängig von ufw. Lässt sie sich nicht setzen, startet nichts. Wird der Dienst `nftables` neu geladen, kommt sie von selbst wieder; wer mit `nft flush ruleset` von Hand alle Regeln löscht, braucht danach `sudo systemctl reload steuerarchiv`. Nur beim Ausprobieren ohne Startdienst fehlt sie: Dann erreicht Paperless Dienste des Servers, die dessen Firewall aus Docker-Netzen zulässt, oft den Webserver auf Port 80 und 443.
+Dazu kommt im Betrieb die Netzsperre des Startdienstes: Paperless kann keine Verbindung zum Server oder zu anderen Geräten aufbauen, nur antworten. Die Anmeldung für Claude darf zusätzlich verschlüsselt ins Internet und dort Namen nachschlagen, aber nicht ins eigene Netz. Sie steht als eigene Tabelle `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), unabhängig von ufw. Lässt sie sich nicht setzen, startet nichts. Wird der Dienst `nftables` neu geladen, kommt sie von selbst wieder; wer mit `nft flush ruleset` von Hand alle Regeln löscht, braucht danach `sudo systemctl reload steuerarchiv`. Nur beim Ausprobieren ohne Startdienst fehlt sie: Dann erreicht Paperless Dienste des Servers, die dessen Firewall aus Docker-Netzen zulässt, oft den Webserver auf Port 80 und 443.
 
-Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_start.sh` (ein gescheiterter Start nennt den Grund), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts), `tests/test_ordnung.sh` (Ordnung einrichten), `tests/test_import.sh` (Import, Doppeltes, Defektes), `tests/test_konten.sh` (was die Konten für Claude dürfen und was nicht, gut vier Minuten). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` und `umzug` spielen Verschlüsselung, Startdienst, Netzsperre und nächtliche Sicherung durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
+Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_start.sh` (ein gescheiterter Start nennt den Grund), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts), `tests/test_ordnung.sh` (Ordnung einrichten), `tests/test_import.sh` (Import, Doppeltes, Defektes), `tests/test_konten.sh` (was die Konten für Claude dürfen und was nicht, gut vier Minuten), `tests/test_verbindung.sh` (wer sich anmelden darf, wenige Sekunden), `tests/test_zugang.sh` (was Claude danach mit den Belegen kann). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` und `umzug` spielen Verschlüsselung, Startdienst, Netzsperre und nächtliche Sicherung durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
 
 ## Mitarbeiten: Schutzprüfungen einrichten
 

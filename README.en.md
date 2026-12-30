@@ -4,7 +4,7 @@
 
 A private archive for household and tax documents built on [Paperless-ngx](https://docs.paperless-ngx.com/), reachable only through [Tailscale](https://tailscale.com/), with encrypted backups and separate access for Claude.
 
-**Status:** young, but usable. Archive, backup, filing scheme, import and the accounts for Claude run on one server and have been tried with made-up documents, including a restore and a reboot. The service through which Claude connects to the archive is still being built. There is no yearly list per tax year yet.
+**Status:** young, but usable. Archive, backup, filing scheme, import and the accounts for Claude run on one server and have been tried with made-up documents, including a restore and a reboot. The connection for Claude has so far only been tested with a simulated GitHub, not yet from the internet. There is no yearly list per tax year yet.
 
 The scripts print their messages in German. Text recognition is set to German and English. If this guide and the German one differ, the German one applies.
 
@@ -98,11 +98,38 @@ If the documents are on another computer, including a Mac, clone the project the
 
 Everything else is blocked for both: uploading, deleting, the bin, changing title, text, date, owner and permissions, rotating or removing pages, new versions, reprocessing, bulk editing, settings, signing in to the web interface. Paperless does not separate these by itself, so a small guard with a fixed list of what is allowed runs inside it ([sperre/apps.py](sperre/apps.py)). It does not affect other accounts.
 
-- **Create an access key:** `sudo scripts/konten.sh schluessel lesen <new file>`, likewise with `pflegen`. The key is only in that file, never on the screen, and replaces the previous one. Delete the file once you have transferred the key.
+- **Create an access key:** `sudo scripts/konten.sh schluessel lesen <new file>`, likewise with `pflegen`. The key is only in that file, never on the screen, and replaces the previous one. For the connection in the next section it stays in place, otherwise delete it once you have transferred the key.
 - **Revoke:** `sudo scripts/konten.sh widerrufen lesen` or `pflegen`. This takes effect immediately.
 - **New documents** are shared with both accounts by a workflow ("Neue Belege: für Claude sichtbar"). Claude only sees new tags, document types, correspondents and storage paths once you run `einrichten` again. That changes nothing about other accounts and existing permissions.
 - **Your own workflows:** While there is an enabled one that reacts to changed documents or runs on a schedule and does more than send an email, "pflegen" is blocked. Otherwise setting a tag could trigger a deletion, for example.
 - **New version of Paperless:** The guard is only valid for the version it was tested with; Paperless does not start with any other. When upgrading, change `VERSION` in `sperre/apps.py` and the image in `compose.yaml` together, and only roll it out once `tests/test_konten.sh` passes with it.
+
+## Connect Claude
+
+Claude can search the archive, read documents and, if you want, maintain tags and fields, in the app, in the browser and in Claude Code. For this, two access points based on [mcp-server-paperless](https://github.com/gardenbaum/mcp-server-paperless), pinned to version 0.6.3, run next to the archive, behind a sign-in through GitHub that admits exactly one account. Without the settings below, all of this stays off.
+
+**Know this first:** Whatever Claude reads from the archive is sent to Anthropic. And because Claude comes from the internet, the sign-in has to be reachable there. The archive itself stays in your own network only.
+
+| | lesen (read) | pflegen (maintain) |
+|---|---|---|
+| Search, read documents and details, download | yes | yes |
+| Change existing tags and fields on documents | no | yes |
+| Change title, date or text, upload, create tags, remove fields, delete | no | no |
+
+1. **Prepare,** without sudo: `scripts/einrichten.sh /srv/archiv`, even if the archive is already running. It only adds what is missing.
+2. **Create the keys,** after "Access for Claude": `sudo scripts/konten.sh schluessel lesen /srv/archiv/geheimnisse/archiv-lesen` and `sudo scripts/konten.sh schluessel pflegen /srv/archiv/geheimnisse/archiv-pflegen`. These two files stay where they are.
+3. **Create a GitHub App** (GitHub, Settings, Developer settings) without permissions and without a webhook. It needs two addresses as "Callback URL": `<address>/lesen/auth/callback` and `<address>/pflegen/auth/callback`. The "Client secret" goes into the file `/srv/archiv/geheimnisse/github`, readable only by you (`install -m 600 /dev/null /srv/archiv/geheimnisse/github`, then paste it with an editor).
+4. **Fill in** `/srv/archiv/konfiguration/archiv.conf`: `ARCHIV_CLAUDE_URL` (the public address), `ARCHIV_CLAUDE_PORT`, `ARCHIV_CLAUDE_KONTO` (the number of your GitHub account) and `ARCHIV_CLAUDE_APP` (the "Client ID"). If the lines are missing, copy them from [archiv.conf.example](archiv.conf.example).
+5. **Switch on:** `sudo scripts/dienst.sh einrichten`. If the connection does not start, the command says so, and the archive runs anyway. Whether the GitHub settings are right only shows at the first sign-in.
+6. **Make it reachable** with a web server that speaks https and forwards to `http://127.0.0.1:<ARCHIV_CLAUDE_PORT>`, leaving the name in the request (`Host`) unchanged. Only the path from `ARCHIV_CLAUDE_URL` is needed and, followed by that same path, `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource`. Limit the number of requests per sender there. Never expose the port of the archive.
+7. **Add it in Claude** as a custom connector: `<address>/lesen/mcp`. Add the second one, `<address>/pflegen/mcp`, only once you need it. Have Claude ask before every change and confirm each one.
+
+- **Signing in:** Only confirm a sign-in that you have just started in Claude yourself. It lasts 30 days, then Claude asks again.
+- **The archive draws the line:** Paperless refuses whatever an account may not do, even if Claude tries. Documents can contain text meant to talk Claude into something. With "lesen" that can never become a change.
+- **Changing at the same time:** if someone changes the same document in the browser within the same second, one of the two changes can be lost.
+- **Block immediately:** `sudo scripts/konten.sh widerrufen lesen` or `pflegen`, or revoke the app's access in the settings of your GitHub account.
+- **Change a key:** delete the old file from step 2, create a new one, then run `sudo scripts/dienst.sh einrichten`. This is also needed after restoring a backup.
+- **Switch off:** empty `ARCHIV_CLAUDE_URL` and run `sudo scripts/dienst.sh einrichten`.
 
 ## Backups
 
@@ -129,7 +156,7 @@ You need the backup password and the login for the destination, both from your p
 3. `sudo scripts/sicherung.sh zurueckspielen` fetches the latest backup, imports it and compares it. If it is unusable or something is missing, `sudo scripts/sicherung.sh staende` lists all older ones, and `sudo scripts/sicherung.sh zurueckspielen --stand <ID>` fetches one of them. The command never overwrites an existing archive. If it stops partway, empty the folders `export`, `dokumente`, `daten` and `datenbank` under `/srv/archiv` before you try again.
 4. `sudo scripts/dienst.sh einrichten`, then `sudo scripts/sicherung.sh einrichten`, so that backups run every night again. On a new server, then adjust `ARCHIV_URL` in `archiv.conf`, apply it with `sudo systemctl reload steuerarchiv` and share the archive again.
 
-Accounts and passwords are the same as before. The export does not contain access keys for programs (API tokens), so create those again, the ones for Claude with `sudo scripts/konten.sh schluessel`.
+Accounts and passwords are the same as before. The export does not contain access keys for programs (API tokens), so create those again, the ones for Claude as described under "Connect Claude", change a key. Until then, the setup reports that the connection for Claude does not start.
 
 ## Just trying it out
 
@@ -149,9 +176,9 @@ What the template ensures:
 - When the archive is stopped, a document that is being read is finished first (up to five minutes). After a power failure in the middle of reading, it may be missing without any message: upload it again.
 - Docker keeps no logs, because they contain file names. Paperless keeps its own under `daten/log`. If something does not start, `docker compose --env-file /srv/archiv/konfiguration/archiv.conf up` (without `-d`) shows the messages while the drive is mounted, for example while the startup service is still waiting for Paperless (up to 20 minutes). Afterwards run `sudo systemctl restart steuerarchiv`.
 
-In regular operation the startup service adds a network block: Paperless cannot open connections to the server or to other devices, it can only answer. The block is a separate table called `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), independent of ufw. If it cannot be set, nothing starts. If the `nftables` service is reloaded, the block comes back by itself; if you delete all rules by hand with `nft flush ruleset`, run `sudo systemctl reload steuerarchiv` afterwards. It is missing only when you try things out without the startup service: Paperless can then reach services on the server that its firewall allows from Docker networks, often the web server on ports 80 and 443.
+In regular operation the startup service adds a network block: Paperless cannot open connections to the server or to other devices, it can only answer. The sign-in for Claude may additionally reach the internet over encrypted connections and look up names there, but not your own network. The block is a separate table called `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), independent of ufw. If it cannot be set, nothing starts. If the `nftables` service is reloaded, the block comes back by itself; if you delete all rules by hand with `nft flush ruleset`, run `sudo systemctl reload steuerarchiv` afterwards. It is missing only when you try things out without the startup service: Paperless can then reach services on the server that its firewall allows from Docker networks, often the web server on ports 80 and 443.
 
-Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_start.sh` (a failed start names the reason), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive), `tests/test_ordnung.sh` (setting up the scheme), `tests/test_import.sh` (import, duplicates, damaged files), `tests/test_konten.sh` (what the accounts for Claude may and may not do, a good four minutes). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` and `umzug` run through encryption, startup service, network block and nightly backup; this changes the computer and only runs on a throwaway machine.
+Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_start.sh` (a failed start names the reason), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive), `tests/test_ordnung.sh` (setting up the scheme), `tests/test_import.sh` (import, duplicates, damaged files), `tests/test_konten.sh` (what the accounts for Claude may and may not do, a good four minutes), `tests/test_verbindung.sh` (who may sign in, a few seconds), `tests/test_zugang.sh` (what Claude can then do with the documents). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung` and `umzug` run through encryption, startup service, network block and nightly backup; this changes the computer and only runs on a throwaway machine.
 
 ## Contributing: set up the safety checks
 
