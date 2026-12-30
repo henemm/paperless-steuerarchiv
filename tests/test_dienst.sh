@@ -22,7 +22,12 @@ DATEN=/srv/archiv
 PASSWORT="Nur ein Test 1234"
 ARBEIT=$(mktemp -d)
 gut() { echo "ok   $*"; }
-schlecht() { echo "FEHLT $*" >&2; sudo journalctl -u "steuerarchiv*" --no-pager | tail -40 >&2; exit 1; }
+schlecht() {
+    echo "FEHLT $*" >&2
+    sudo journalctl -u "steuerarchiv*" --no-pager | tail -40 >&2
+    [ "$TEIL" != docker ] || sudo journalctl -u docker --no-pager | tail -40 >&2
+    exit 1
+}
 # Wartet bis zu $1 Sekunden, bis der restliche Befehl gelingt.
 warte() { local ende=$((SECONDS + $1)); shift; until "$@"; do [ $SECONDS -lt $ende ] || return 1; sleep 2; done; }
 laeuft() { curl -fsS -o /dev/null "$ADRESSE/accounts/login/" 2>/dev/null; }
@@ -168,19 +173,39 @@ pruefe_ausfall() {
     gut "sobald der zweite Rechner wieder da ist, startet das Archiv von selbst"
 }
 
+webserver() { docker ps -aq --no-trunc --filter label=com.docker.compose.project=steuerarchiv --filter label=com.docker.compose.service=webserver; }
+liest() { docker top "$(webserver)" | grep tesseract >/dev/null; }
+
 # Etwa bei einem Update von Docker.
 pruefe_docker() {
+    local id seit
     sudo systemctl restart docker
     warte 240 aktiv || schlecht "Archiv kommt nach einem Docker-Neustart wieder"
     laeuft || schlecht "Archiv antwortet nach einem Docker-Neustart"
 
     # Absturz: Docker darf beim Neustart nicht auf das Archiv warten, sonst stehen alle Container des Servers.
+    # Mitten im Einlesen beendet sich Paperless nicht mehr von selbst, weil die Datenbank vor ihm weg ist.
+    docker exec -i "$(webserver)" python3 - < tests/langer_beleg.py > "$ARBEIT/lang.pdf"
+    cp "$ARBEIT/lang.pdf" "$DATEN/eingang/lang.pdf"
+    warte 60 liest || schlecht "Texterkennung läuft beim Absturz"
+    seit=$SECONDS
     sudo systemctl kill -s KILL docker
     sleep 1
     warte 45 systemctl is-active --quiet docker || schlecht "Docker ist nach einem Absturz sofort wieder da"
+    echo "     Docker war nach $((SECONDS - seit)) Sekunden wieder da"
     warte 240 aktiv || schlecht "Archiv kommt nach einem Absturz von Docker wieder"
     warte 60 laeuft || schlecht "Archiv antwortet nach einem Absturz von Docker"
     gut "stürzt Docker ab, hält das Archiv den Neustart nicht auf und kommt selbst wieder"
+
+    # Eingefroren steht Paperless für einen Beleg, der noch 45 Sekunden braucht.
+    id=$(webserver)
+    echo 1 | sudo tee "/sys/fs/cgroup/system.slice/docker-$id.scope/cgroup.freeze" >/dev/null
+    { sleep 45; echo 0 | sudo tee "/sys/fs/cgroup/system.slice/docker-$id.scope/cgroup.freeze" >/dev/null; } &
+    sudo systemctl stop steuerarchiv
+    wait
+    [ "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0 ] || schlecht "geordnetes Anhalten wartet auf einen Beleg, der gerade gelesen wird"
+    sudo systemctl start steuerarchiv
+    gut "geordnetes Anhalten bricht einen Beleg nicht ab, der gerade gelesen wird"
 
     sudo systemctl stop docker.socket docker
     zu || schlecht "hält Docker an, ist das Laufwerk zu"
