@@ -143,7 +143,7 @@ On a Mac, `scripts/uebernehmen.sh` transfers new files from folders you name eve
 - **Other formats,** such as Word and Excel, cannot be read by Paperless without an additional service. They stay out and are reported once.
 - **Changed files** are added as a new document, the earlier version stays in the archive.
 - **Problems** appear as a notification on the Mac, details are in `~/Library/Logs/steuerarchiv-uebernahme.log`.
-- **Noticing when it stops:** after every run without problems the Mac writes the time (seconds since 1970) and the number of unsupported formats to `~/.local/state/steuerarchiv/uebernahme-ok` on the server. Monitoring there can raise an alarm when the time gets too old.
+- **Noticing when it stops:** after every run without problems the Mac writes the time (seconds since 1970) and the number of unsupported formats to `~/.local/state/steuerarchiv/uebernahme-ok-<container>`, so usually `uebernahme-ok-steuerarchiv-webserver-1`, on the server. Monitoring there can raise an alarm when the time gets too old.
 - **Once by hand:** `scripts/uebernehmen.sh lauf`. **Stop it:** `scripts/uebernehmen.sh abschalten`.
 - **Try it first:** `scripts/uebernehmen.sh vorbereiten` instead of `einrichten` creates the same program without the daily run. It only transfers when you run the command it prints. Running `einrichten` later adds the daily run. The Mac keeps a separate record for each archive of what has already been transferred.
 

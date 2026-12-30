@@ -14,7 +14,7 @@ stelle_mac_nach "$ARBEIT/nachgestellt"
 
 DOK=$MAC/Documents
 EIGEN="$MAC/Library/Application Support/steuerarchiv"
-STEMPEL=$NACHGESTELLT/server/.local/state/steuerarchiv/uebernahme-ok
+STEMPEL=$NACHGESTELLT/server/.local/state/steuerarchiv/uebernahme-ok-$PROJEKT-webserver-1
 mkdir -p "$DOK/Unterlagen 2024" "$DOK/Unterlagen 2025/Bank" "$DOK/Anderes" "$EIGEN"
 
 uebernehmen() { auf_dem_mac scripts/uebernehmen.sh "$@" 2>&1; }
@@ -61,6 +61,7 @@ for zeile in "AUSLASEN=Firma" "AUSLASSEN=  " "ORDNER=Documents" "ORDNER=~/Docume
 done
 konf "$ORDNER"; scheitert liste; enthaelt SERVER
 konf SERVER=archivserver; scheitert liste; enthaelt ORDNER
+konf SERVER=archivserver CONTAINER=probe CONTAINER=archiv "$ORDNER"; scheitert liste; enthaelt "CONTAINER steht mehrfach"
 gut "fehlerhafte Einstellungen halten alles an"
 
 # --- Liste: zeigt alles, liest und sendet nichts ---
@@ -154,6 +155,8 @@ gut "ohne Angabe gilt das normale Archiv, die Liste nennt das Ziel"
 # Die Variablen gehören ins Ersatzprogramm.
 # shellcheck disable=SC2016
 for programm in osacompile plutil codesign launchctl; do printf '#!/bin/sh\n[ "$1" != -o ] || mkdir -p "$2"\n' > "$NACHGESTELLT/bin/$programm"; done
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$1" >> "$NACHGESTELLT/launchctl"\n' > "$NACHGESTELLT/bin/launchctl"
 chmod +x "$NACHGESTELLT"/bin/*
 mkdir -p "$MAC/Library/Logs"
 DIENSTDATEI=$MAC/Library/LaunchAgents/de.steuerarchiv.uebernahme.plist
@@ -161,6 +164,7 @@ gelingt vorbereiten
 enthaelt "Vorbereitet, ohne täglichen Lauf"
 grep -q MaterializeDatalessFiles "$DIENSTDATEI" || schlecht "auch ohne Zeitplan lädt der Dienst aus iCloud nach"
 if grep -qE 'StartCalendarInterval|StartInterval|RunAtLoad' "$DIENSTDATEI"; then schlecht "vorbereitet läuft nichts von selbst"; fi
+[ "$(tr '\n' ' ' < "$NACHGESTELLT/launchctl")" = "bootout bootstrap " ] || schlecht "Vorbereiten stößt keinen Lauf an"
 gelingt einrichten
 grep -q StartCalendarInterval "$DIENSTDATEI" || schlecht "eingerichtet läuft es täglich"
 befehl=$(sed -n 's/^set meldung to do shell script "\(.*\)"$/\1/p' "$EIGEN/programm.applescript")
@@ -199,6 +203,7 @@ ohne ACHTUNG
 if grep -q "$DOK.*Auszug" "$NACHGESTELLT/gelesen"; then schlecht "Bekanntes wird nicht noch einmal gelesen"; fi
 finde Dividende || schlecht "nachgeladener Beleg ist auffindbar"
 [[ "$(cat "$STEMPEL")" =~ ^[0-9]{10}\ 1$ ]] || schlecht "Zeitpunkt und Zahl fremder Formate liegen auf dem Server"
+[ "$(ls "$(dirname "$STEMPEL")")" = "$(basename "$STEMPEL")" ] || schlecht "ein Probe-Archiv meldet sich nur unter seinem eigenen Namen"
 summen | cmp -s - "$ARBEIT/vorher" || schlecht "Originale bleiben unverändert"
 gelingt lauf
 enthaelt "0 eingelesen, 0 schon vorhanden"

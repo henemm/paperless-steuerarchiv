@@ -38,7 +38,7 @@ lies_einstellungen() {
     local zeile wert
     [ -r "$KONF" ] || fehler "Einstellungen fehlen: $KONF"
     SERVER=
-    CONTAINER=${ARCHIV_CONTAINER:-steuerarchiv-webserver-1}
+    CONTAINER=
     : > "$ARBEIT/ordner"; : > "$ARBEIT/begriffe"
     while IFS= read -r zeile || [ -n "$zeile" ]; do
         case "$zeile" in ''|'#'*) continue ;; esac
@@ -47,13 +47,14 @@ lies_einstellungen() {
         case "$wert" in [\"\']*|"„"*|"“"*|"”"*|"‚"*|"‘"*|"’"*|"»"*|"«"*|*' #'*) fehler "Ohne Anführungszeichen und Kommentar angeben: $zeile" ;; esac
         case "$zeile" in
             SERVER=*) SERVER=$wert ;;
-            CONTAINER=*) CONTAINER=$wert ;;
+            CONTAINER=*) [ -z "$CONTAINER" ] || fehler "CONTAINER steht mehrfach in uebernahme.conf"; CONTAINER=$wert ;;
             ORDNER=*) merke_ordner "$wert" ;;
             AUSLASSEN=*) printf '%s\n' "$wert" >> "$ARBEIT/begriffe" ;;
             *) fehler "Unbekannte Angabe in uebernahme.conf: $zeile" ;;
         esac
     done < "$KONF"
     [ -n "$SERVER" ] && [[ "$SERVER" != -* ]] || fehler "In uebernahme.conf fehlt ein gültiger SERVER"
+    CONTAINER=${CONTAINER:-${ARCHIV_CONTAINER:-steuerarchiv-webserver-1}}
     [[ "$CONTAINER" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fehler "Ungültiger CONTAINER: $CONTAINER"
     MERKZETTEL=$MERKZETTEL-$CONTAINER
     [ -s "$ARBEIT/ordner" ] || fehler "In uebernahme.conf fehlt ORDNER"
@@ -285,8 +286,8 @@ case "$1" in
         sende
         echo "Ergebnis: $eingelesen eingelesen, $vorhanden schon vorhanden, $alt schon übernommen, $aus ausgelassen, $fremd Format nicht unterstützt, $probleme Probleme"
         [ $probleme = 0 ] || exit 1
-        # Daran erkennt eine Überwachung auf dem Server, dass die Übernahme noch läuft.
-        ssh -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "umask 077; d=~/.local/state/steuerarchiv; mkdir -p \$d && echo \"\$(date +%s) $fremd\" > \$d/uebernahme-ok.neu && mv \$d/uebernahme-ok.neu \$d/uebernahme-ok" ||
+        # Daran erkennt eine Überwachung auf dem Server, dass die Übernahme in dieses Archiv noch läuft.
+        ssh -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "umask 077; d=~/.local/state/steuerarchiv; z=\$d/uebernahme-ok-$CONTAINER; mkdir -p \$d && echo \"\$(date +%s) $fremd\" > \$z.neu && mv \$z.neu \$z" ||
             fehler "Der Zeitpunkt ließ sich nicht auf dem Server ablegen" ;;
     vorbereiten)
         richte_ein ""
