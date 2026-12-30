@@ -63,6 +63,12 @@ weicht_ab() {
     if ausgabe=$(vergleiche); then schlecht "Vergleich bemerkt: $1"; fi
     grep -q "^ABWEICHUNG .*$1" <<< "$ausgabe" || schlecht "Vergleich nennt: $1, gemeldet wurde: $(tail -3 <<< "$ausgabe")"
 }
+# Setzt den Zeitpunkt, zu dem der erste Beleg dazukam, an Paperless vorbei direkt in der Datenbank.
+setze_zeit() {
+    archiv exec -T -w /usr/src/paperless/src webserver /command/with-contenv s6-setuidgid paperless \
+        python3 manage.py shell -c "from documents.models import Document
+Document.objects.filter(pk=$BELEG).update(added='2026-01-15T12:00:$1+00:00')" >/dev/null
+}
 keine_reste() {
     [ ! -e "$DATEN/probe" ] || schlecht "die Kopie ist gelöscht"
     [ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJEKT-probe")" ] || schlecht "kein Container der Kopie bleibt"
@@ -156,7 +162,12 @@ pruefe_probe() {
     printf 'Musterfirma\nRechnungsberichtigung\n' > "$ARBEIT/neu.txt"
     curl -fsS -K "$ARBEIT/anmeldung" -F "document=@$ARBEIT/neu.txt" "$ADRESSE/api/documents/$BELEG/update_version/" >/dev/null
     finde Rechnungsberichtigung || schlecht "berichtigte Fassung wird eingelesen"
+    # In der ersten Tausendstelsekunde: der Export schreibt „.000Z“, nach dem Einlesen nur noch „Z“.
+    setze_zeit 00.000500
+    # Ein Name, der wie ein Zeitpunkt endet: Außerhalb der Zeitfelder gilt jeder Buchstabe.
+    ENDUNG=$(api POST tags '{"name":"a.000Z"}' | jq .id)
     klappt sicherung sichern
+    grep -q '12:00:00\.000Z' "$DATEN/export/manifest.json" || schlecht "der Export nennt den Zeitpunkt mit .000"
     klappt sicherung probe
     grep -q "Vergleich bestanden: 2 Dokumente" "$ARBEIT/ausgabe" || schlecht "die Probe vergleicht beide Belege"
     keine_reste
@@ -165,6 +176,16 @@ pruefe_probe() {
 
     # Der Vergleich bemerkt jede Abweichung.
     vergleiche >/dev/null || schlecht "unverändertes Archiv gleicht seinem Export"
+    setze_zeit 00
+    vergleiche >/dev/null || schlecht "„.000Z“ und „Z“ sind derselbe Zeitpunkt"
+    setze_zeit 00.001
+    weicht_ab "Feld added weicht ab"
+    setze_zeit 00.000500
+    gut "„.000Z“ gleicht „Z“, eine Tausendstelsekunde Abweichung fällt auf"
+    api PATCH "tags/$ENDUNG" '{"name":"aZ"}' >/dev/null
+    weicht_ab "Feld name weicht ab"
+    api PATCH "tags/$ENDUNG" '{"name":"a.000Z"}' >/dev/null
+    gut "in einem Textfeld bleibt „.000“ eine Abweichung"
     api PATCH "documents/$BELEG" '{"title":"Anderer Titel"}' >/dev/null
     weicht_ab "Feld title weicht ab"
     api PATCH "documents/$BELEG" "{\"title\":\"Wartung\",\"custom_fields\":[{\"field\":$FELD,\"value\":\"EUR239.00\"}]}" >/dev/null

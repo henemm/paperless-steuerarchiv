@@ -7,8 +7,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+from django.apps import apps
 from django.contrib.auth.models import User
 from django.core.management import call_command
+from django.db.models import DateTimeField
 from documents.models import Document
 from documents.sanity_checker import check_sanity
 from rest_framework.test import APIClient
@@ -23,6 +25,15 @@ def lies(ordner):
     return {(e["model"], e["pk"]): e["fields"] for e in eintraege}
 
 
+# Liegt ein Zeitpunkt in der ersten Tausendstelsekunde, schreibt der Export „.000“, nach dem Einlesen
+# fehlt der Bruchteil ganz. Gilt nur für Zeitfelder, anderer Text wird wörtlich verglichen.
+def nur_nullbruch(art, feld, alt, neu):
+    if not (isinstance(alt, str) and isinstance(neu, str)):
+        return False
+    alt, neu = (re.sub(r"\.000(?=(Z|[+-]\d\d:\d\d)$)", "", wert) for wert in (alt, neu))
+    return alt == neu and isinstance(apps.get_model(art)._meta.get_field(feld), DateTimeField)
+
+
 def abweichungen(soll, ist):
     for schluessel in sorted(soll.keys() | ist.keys(), key=str):
         if schluessel not in ist:
@@ -32,7 +43,9 @@ def abweichungen(soll, ist):
         else:
             alt, neu = soll[schluessel], ist[schluessel]
             for feld in sorted(alt.keys() | neu.keys()):
-                if alt.get(feld) != neu.get(feld) and (schluessel[0], feld) not in IMMER_ANDERS:
+                if alt.get(feld) == neu.get(feld) or (schluessel[0], feld) in IMMER_ANDERS:
+                    continue
+                if not nur_nullbruch(schluessel[0], feld, alt.get(feld), neu.get(feld)):
                     yield (*schluessel, f"Feld {feld} weicht ab")
 
 
