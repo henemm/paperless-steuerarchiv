@@ -1,5 +1,5 @@
 # Zusatz zu compose.yaml: die Verbindung für Claude, ein Abbild und drei Container.
-# Eigene Datei, damit ein Fehler in ihren Angaben das Archiv nie am Start hindert. scripts/dienst.sh
+# Eigene Datei, damit ein unbrauchbarer Wert oder ein fehlendes Geheimnis das Archiv nicht aufhält. scripts/dienst.sh
 # startet sie nach dem Archiv, sobald ARCHIV_CLAUDE_URL in archiv.conf steht.
 x-claude: &claude
   restart: unless-stopped

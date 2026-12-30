@@ -125,9 +125,12 @@ einrichten() {
     # Sonst hielte das laufende Archiv an und startete nicht wieder.
     grep -qF "paperless-ngx:$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' sperre/apps.py)@" compose.yaml ||
         fehler "Die Sperre in sperre/apps.py ist nicht für die Paperless-Version aus compose.yaml geprüft, nichts geändert"
+    # Ein Schreibfehler in archiv.conf, etwa ein fehlendes Gleichheitszeichen, hielte es ebenso an.
+    docker compose --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf" -f compose.yaml config --quiet ||
+        fehler "In $ARCHIV_DATEN/konfiguration/archiv.conf steckt ein Fehler, Grund siehe oben, nichts geändert"
     if claude_eingerichtet; then
         # Das Archiv wartet nicht darauf: Ist die Paketquelle weg, soll es trotzdem starten.
-        docker compose --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf" -f compose.yaml -f compose.claude.yaml build --quiet anmeldung || gebaut=nein
+        timeout 20m docker compose --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf" -f compose.yaml -f compose.claude.yaml build --quiet anmeldung || gebaut=nein
     fi
     install -D -m 755 scripts/dienst.sh "$ZIEL/dienst.sh"
     install -m 755 scripts/sicherung.sh "$ZIEL/sicherung.sh"

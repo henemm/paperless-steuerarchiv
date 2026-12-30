@@ -133,6 +133,8 @@ networks:
       # Sonst hat der Server in diesem Netz eine Adresse, und seine Dienste wären darüber erreichbar.
       com.docker.network.bridge.gateway_mode_ipv4: isolated
   # Hier spricht Claude mit dem Archiv (compose.claude.yaml), Datenbank und Warteschlange bleiben außen vor.
+  # Ändert sich dieses Netz, vor dem Einrichten einmal: systemctl stop steuerarchiv. Docker kann es
+  # nicht ersetzen, solange die Container für Claude darin laufen, und das Archiv bliebe aus.
   mcp: *abgeschottet
   # Ohne Adressumsetzung kommt Paperless nicht ins Internet, auch wenn jemand
   # in der Oberfläche einen KI-Dienst einträgt.
