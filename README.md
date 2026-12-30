@@ -122,6 +122,28 @@ Liegen die Belege auf einem anderen Rechner, auch einem Mac, dort das Projekt kl
 - **Doppelte** erkennt Paperless am Inhalt, nicht am Namen: Dieselbe Datei kommt kein zweites Mal ins Archiv, auch nicht, wenn sie dort im Papierkorb liegt. Ein neuer Scan desselben Papiers ist dagegen eine andere Datei.
 - **Übersprungen** werden versteckte Dateien und Verweise auf andere Orte.
 
+### Ordner vom Mac regelmäßig übernehmen
+
+`scripts/uebernehmen.sh` überträgt auf einem Mac jeden Tag um 20 Uhr neue Dateien aus Ordnern, die du nennst, auch aus iCloud. Es geht nur in eine Richtung: Die Originale werden nur gelesen, und was du auf dem Mac löschst, bleibt im Archiv.
+
+1. **Vorbereiten:** Auf dem Mac das Projekt klonen, nicht nach „Dokumente“ oder „Schreibtisch“. Die SSH-Verbindung zum Server muss ohne Eingabe klappen, für den Benutzer dort gilt dasselbe wie oben.
+2. **Einstellungen** anlegen in `~/Library/Application Support/steuerarchiv/uebernahme.conf`:
+   ```
+   SERVER=<SSH-Ziel>
+   ORDNER=~/Documents/Unterlagen 20[0-9][0-9]
+   AUSLASSEN=<Begriff>
+   ```
+   `ORDNER` und `AUSLASSEN` darf es mehrfach geben. Beides ohne Anführungszeichen. Ein Muster aus `*` und Bereichen wie `[0-9]` gilt nur im letzten Teil des Pfads. Mit `20[0-9][0-9]` kommt ein neuer Jahresordner von selbst dazu. `AUSLASSEN` hält jede Datei zurück, in deren Pfad der Begriff vorkommt, Groß und Klein egal.
+3. **Liste ansehen:** `scripts/uebernehmen.sh liste` zeigt jede Datei und was mit ihr geschähe. Dabei wird nichts gelesen, geladen oder übertragen.
+4. **Einschalten:** `scripts/uebernehmen.sh einrichten`, dann den angezeigten Befehl für den ersten Lauf ausführen und die Frage von macOS nach dem Zugriff auf „Dokumente“ erlauben. Die Erlaubnis bekommt nur ein eigenes kleines Programm namens „Steuerarchiv“.
+
+- **Nur in iCloud gespeicherte Dateien** lädt der Mac dafür nach. Gelingt das nicht, wird die Datei gemeldet und kommt beim nächsten Lauf.
+- **Andere Formate,** etwa von Word und Excel, liest Paperless ohne Zusatzdienst nicht. Sie bleiben draußen und werden einmal gemeldet.
+- **Geänderte Dateien** kommen als neuer Beleg dazu, die frühere Fassung bleibt im Archiv.
+- **Probleme** zeigt der Mac als Mitteilung, Einzelheiten stehen in `~/Library/Logs/steuerarchiv-uebernahme.log`.
+- **Ausbleiben bemerken:** Nach jedem Lauf ohne Probleme schreibt der Mac Zeitpunkt (Sekunden seit 1970) und Zahl der fremden Formate auf den Server nach `~/.local/state/steuerarchiv/uebernahme-ok`. Eine Überwachung dort kann melden, wenn der Zeitpunkt zu alt wird.
+- **Einmal von Hand:** `scripts/uebernehmen.sh lauf`. **Beenden:** `scripts/uebernehmen.sh abschalten`.
+
 ## Zugang für Claude
 
 `sudo scripts/konten.sh einrichten` legt im laufenden Archiv zwei Konten an, die Claude über die Schnittstelle von Paperless benutzen kann:
@@ -211,7 +233,7 @@ Was die Vorlage sicherstellt:
 
 Dazu kommt im Betrieb die Netzsperre des Startdienstes: Paperless kann keine Verbindung zum Server oder zu anderen Geräten aufbauen, nur antworten. Die Anmeldung für Claude darf zusätzlich verschlüsselt ins Internet und dort Namen nachschlagen, aber nicht ins eigene Netz. Sie steht als eigene Tabelle `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), unabhängig von ufw. Lässt sie sich nicht setzen, startet nichts. Wird der Dienst `nftables` neu geladen, kommt sie von selbst wieder; wer mit `nft flush ruleset` von Hand alle Regeln löscht, braucht danach `sudo systemctl reload steuerarchiv`. Nur beim Ausprobieren ohne Startdienst fehlt sie: Dann erreicht Paperless Dienste des Servers, die dessen Firewall aus Docker-Netzen zulässt, oft den Webserver auf Port 80 und 443.
 
-Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_start.sh` (ein gescheiterter Start nennt den Grund), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts), `tests/test_ordnung.sh` (Ordnung einrichten), `tests/test_import.sh` (Import, Doppeltes, Defektes), `tests/test_konten.sh` (was die Konten für Claude dürfen und was nicht, gut vier Minuten), `tests/test_verbindung.sh` (wer sich anmelden darf, wenige Sekunden), `tests/test_zugang.sh` (was Claude danach mit den Belegen kann). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung`, `umzug` und `geteilt` spielen Verschlüsselung, Startdienst, Netzsperre, nächtliche Sicherung und ein geteiltes Laufwerk durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
+Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_start.sh` (ein gescheiterter Start nennt den Grund), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts), `tests/test_ordnung.sh` (Ordnung einrichten), `tests/test_import.sh` (Import, Doppeltes, Defektes), `tests/test_uebernahme.sh` (Übernahme von einem nachgestellten Mac), `tests/test_konten.sh` (was die Konten für Claude dürfen und was nicht, gut vier Minuten), `tests/test_verbindung.sh` (wer sich anmelden darf, wenige Sekunden), `tests/test_zugang.sh` (was Claude danach mit den Belegen kann). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung`, `umzug` und `geteilt` spielen Verschlüsselung, Startdienst, Netzsperre, nächtliche Sicherung und ein geteiltes Laufwerk durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
 
 ## Mitarbeiten: Schutzprüfungen einrichten
 
