@@ -69,7 +69,7 @@ Encryption protects the drive and copies of it whenever the second computer cann
 
 If the encrypted drive holds several services, one of them, or a separate service for all of them, unlocks it. The archive then uses only its own volume, for example an LVM logical volume, and never locks the drive. This replaces steps 1 and 2 under “Setup”:
 
-1. **Create the volume:** `sudo lvcreate -L <size> -n archiv <group>`, then `sudo mkfs.ext4 -m 0 /dev/mapper/<group>-archiv`. LVM doubles hyphens within names; `ls /dev/mapper` shows the exact name.
+1. **Create the volume:** `sudo lvcreate -L <size> -n archiv <group>`, then `sudo mkfs.ext4 -m 0 /dev/mapper/<group>-archiv`. LVM doubles hyphens within names; `ls /dev/mapper` shows the exact name. The archive rejects a volume that is not on an encrypted drive.
 2. **Mount it:** `sudo mkdir -p /srv/archiv && sudo chattr +i /srv/archiv`, then `sudo mount -o nodev,nosuid /dev/mapper/<group>-archiv /srv/archiv` and `sudo chown "$(id -un):" /srv/archiv && sudo chmod 700 /srv/archiv`. The locked empty folder prevents anything from being written unencrypted while the volume is missing.
 3. **Enter it** in `/etc/steuerarchiv/laufwerk.conf`:
 

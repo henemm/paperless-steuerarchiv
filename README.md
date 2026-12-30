@@ -67,7 +67,7 @@ Die Verschlüsselung schützt das Laufwerk und Kopien davon, wenn der zweite Rec
 
 Trägt das verschlüsselte Laufwerk mehrere Dienste, öffnet es einer davon oder ein eigener Dienst für alle. Das Archiv benutzt dann nur seinen Bereich, etwa ein logisches Laufwerk von LVM, und schließt das Laufwerk nie zu. Es ersetzt die Schritte 1 und 2 unter „Einrichten“:
 
-1. **Bereich anlegen:** `sudo lvcreate -L <Größe> -n archiv <Gruppe>`, dann `sudo mkfs.ext4 -m 0 /dev/mapper/<Gruppe>-archiv`. Bindestriche in den Namen verdoppelt LVM, den genauen Namen zeigt `ls /dev/mapper`.
+1. **Bereich anlegen:** `sudo lvcreate -L <Größe> -n archiv <Gruppe>`, dann `sudo mkfs.ext4 -m 0 /dev/mapper/<Gruppe>-archiv`. Bindestriche in den Namen verdoppelt LVM, den genauen Namen zeigt `ls /dev/mapper`. Einen Bereich, der nicht auf einem verschlüsselten Laufwerk liegt, lehnt das Archiv ab.
 2. **Einhängen:** `sudo mkdir -p /srv/archiv && sudo chattr +i /srv/archiv`, dann `sudo mount -o nodev,nosuid /dev/mapper/<Gruppe>-archiv /srv/archiv` und `sudo chown "$(id -un):" /srv/archiv && sudo chmod 700 /srv/archiv`. Der gesperrte leere Ordner verhindert, dass ohne den Bereich etwas unverschlüsselt geschrieben wird.
 3. **Eintragen** in `/etc/steuerarchiv/laufwerk.conf`:
 
