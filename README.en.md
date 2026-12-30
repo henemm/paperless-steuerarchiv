@@ -96,6 +96,10 @@ Continue with step 3 under “Setup”.
 - **Changing it:** only change the last two lines in `laufwerk.conf` while the archive is stopped.
 - **Restoring:** mount the empty volume first, as in step 2; on a new server, do steps 3 and 4 as well.
 
+## On the phone
+
+Search, view and upload documents on an iPhone with the free, open-source app [Swift Paperless](https://github.com/paulgessinger/swift-paperless), no custom app needed. It is reachable only while Tailscale is on. Choose not to share usage data on first start. Step-by-step guide (German): [ANLEITUNG-TELEFON.md](ANLEITUNG-TELEFON.md).
+
 ## Organising
 
 `sudo scripts/ordnung.sh einrichten` sets up a scheme for house and tax documents in the running archive. The names are German:
