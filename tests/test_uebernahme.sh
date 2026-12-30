@@ -106,6 +106,8 @@ konf SERVER=archivserver "$ORDNER" "AUSLASSEN=müllerbau " AUSLASSEN=Geheim
 gut "Umlaute, eckige Klammern und ß gelten in jeder Schreibweise, Verweise werden genannt"
 
 # --- Täglicher Dienst: der Bau ist nur auf einem Mac möglich, die Befehlszeile lässt sich überall ausführen ---
+# Die Variablen gehören ins Ersatzprogramm.
+# shellcheck disable=SC2016
 for programm in osacompile plutil codesign launchctl; do printf '#!/bin/sh\n[ "$1" != -o ] || mkdir -p "$2"\n' > "$NACHGESTELLT/bin/$programm"; done
 chmod +x "$NACHGESTELLT"/bin/*
 mkdir -p "$MAC/Library/Logs"
