@@ -33,7 +33,7 @@ VORLAGE = """<!doctype html><html lang="de"><meta charset="utf-8">{neu_laden}
 <style>
 body {{ font: 17px/1.5 system-ui, sans-serif; max-width: 32rem; margin: 0 auto; padding: 1.5rem; color: #1c1c1e; background: #fff }}
 h1 {{ font-size: 1.5rem }} h2 {{ font-size: 1.1rem; margin: 0 }} a {{ color: #0a5fd8 }}
-dl {{ display: grid; grid-template-columns: auto 1fr; gap: .4rem 1.2rem; margin: 1.5rem 0 }} dt {{ color: #5c5c61 }} dd {{ margin: 0; text-align: right; white-space: nowrap }}
+dl {{ display: grid; grid-template-columns: auto 1fr; gap: .4rem 1.2rem; margin: 1.5rem 0 }} dt {{ color: #5c5c61; white-space: nowrap }} dd {{ margin: 0; text-align: right }}
 button {{ font: inherit; width: 100%; padding: .9rem; border-radius: .8rem; margin-top: .8rem; border: 1px solid #8a8a8e; background: #fff; color: #1c1c1e }}
 .haupt {{ border-color: #0a5fd8; background: #0a5fd8; color: #fff; font-weight: 600 }} .weg {{ color: #b3261e }}
 .meldung, .hinweis {{ border-radius: .8rem; padding: .9rem }} .meldung {{ background: #fdecea }} .hinweis {{ background: #eef3fb }}
@@ -48,9 +48,12 @@ TRENNEN = f"""<button class="weg" popovertarget="trennen">Verbindung trennen</bu
 <button popovertarget="trennen" popovertargetaction="hide" autofocus>Abbrechen</button>
 <form method="post" action="{html.escape(URL)}/trennen"><button class="weg">Verbindung trennen</button></form></div>"""
 
+GESCHEITERT = f"""<p class="meldung" role="alert">Das hat nicht geklappt. Das Archiv kann den Stand der Bankverbindung gerade nicht lesen oder speichern.
+Bitte versuche es später noch einmal.</p><p><a href="{html.escape(URL)}/">Zur Bankverbindung</a></p>"""
+
 
 class Hintergrund:
-    faden, seit = None, 0
+    faden, seit, probe = None, 0, threading.Lock()
 
     @classmethod
     def starte(cls):
@@ -71,7 +74,8 @@ class Hintergrund:
         if cls.faden and cls.faden.is_alive():
             return True
         try:
-            with allein(warten=False):
+            # Die Probe nimmt die Sperre kurz selbst. Zwei zugleich hielten einander sonst für einen Abruf.
+            with cls.probe, allein(warten=False):
                 return False
         except BlockingIOError:
             return True
@@ -82,7 +86,7 @@ def knopf(text, art=""):
 
 
 def melde(kennung, weiter):
-    return f'<p class="meldung" role="alert">{SAETZE.get(kennung, "Es gab eine Störung.")} {weiter} <small>({html.escape(kennung)})</small></p>'
+    return f'<p class="meldung" role="alert">{SAETZE.get(kennung, "Es gab eine Störung.")} {weiter}</p>'
 
 
 def zeige_stand():
@@ -91,6 +95,8 @@ def zeige_stand():
         sitzung, stoerung, fehler, erfolg, offen = (lies(db, n) for n in ("sitzung", "stoerung", "anmeldefehler", "erfolg", "schliessen"))
         konten = db.execute("SELECT count(*) FROM konten WHERE uid IS NOT NULL").fetchone()[0]
         anzahl, aeltester = db.execute("SELECT count(*), min(tag) FROM umsaetze").fetchone()
+    # Auch nach dem Trennen läuft kurz etwas, geholt wird dann aber nichts mehr.
+    laeuft = laeuft and bool(sitzung)
     if not anbieter.APP or not BANK:
         return "<p>Die Einrichtung ist noch nicht fertig. Hier ist im Moment nichts zu tun.</p>", False
     beendet = bool(sitzung) and (sitzung["bis"] < time.time() or stoerung in BEENDET)
@@ -113,7 +119,7 @@ def zeige_stand():
     if anzahl:
         angaben += [("Umsätze", f"{anzahl:,}".replace(",", ".")), ("Ältester Umsatz", f"{date.fromisoformat(aeltester):%d.%m.%Y}")]
     if erfolg:
-        angaben.append(("Zuletzt abgerufen", f"{datetime.fromtimestamp(erfolg):%d.%m.%Y, %H:%M} Uhr"))
+        angaben.append(("Zuletzt abgerufen", f"{datetime.fromtimestamp(erfolg):%d.%m.%Y, %H:%M}&nbsp;Uhr"))
     teile.append("<dl>" + "".join(f"<dt>{name}</dt><dd>{wert}</dd>" for name, wert in angaben) + "</dl>" if angaben else "")
     if sitzung:
         teile += [knopf("Zustimmung erneuern", "haupt" if beendet or bald else ""), TRENNEN]
@@ -127,6 +133,10 @@ class Seite(BaseHTTPRequestHandler):
 
     def log_message(self, *_):
         """Kein Protokoll, in der Adresse steht bei der Rückkehr der Code der Bank."""
+
+    def send_error(self, code, *_):
+        """Die eingebaute Fehlerseite wiederholt die Anfrage, und darin kann der Code der Bank stehen."""
+        self.antworte(code, "<p>Das geht hier nicht.</p>")
 
     def antworte(self, status, inhalt="", laeuft=False, **kopf):
         # Anfangs öfter. Dauert es länger, bleibt Zeit, eine Rückfrage zu lesen.
@@ -146,14 +156,37 @@ class Seite(BaseHTTPRequestHandler):
         """Der Pfad hinter der eigenen Adresse, None bei fremdem Namen. Der Webserver davor reicht ihn mit oder ohne Vorsatz weiter."""
         if self.headers.get("Host", "").lower() != urlsplit(URL).netloc.lower():
             return None
-        return "/" + urlsplit(self.path).path.removeprefix(urlsplit(URL).path).strip("/")
+        try:
+            return "/" + urlsplit(self.path).path.removeprefix(urlsplit(URL).path).strip("/")
+        except ValueError:
+            return None
 
     def do_GET(self):
+        self.bediene(self.zeige)
+
+    def do_POST(self):
+        self.bediene(self.erfuelle)
+
+    def bediene(self, schritt):
         pfad = self.pfad()
+        try:
+            schritt(pfad)
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
+        except Exception:
+            # Etwa bei voller Platte. Nach der Rückkehr geht es erst weiter, damit der Code nicht in der Adresse bleibt.
+            if pfad == "/rueckkehr":
+                self.antworte(303, Location=URL + "/stoerung")
+            else:
+                self.antworte(500, GESCHEITERT)
+
+    def zeige(self, pfad):
         if pfad == "/":
             return self.antworte(200, *zeige_stand())
         if pfad == "/rueckkehr":
             return self.kehre_zurueck({name: werte[0] for name, werte in parse_qs(urlsplit(self.path).query).items()})
+        if pfad == "/stoerung":
+            return self.antworte(500, GESCHEITERT)
         return self.antworte(404, "<p>Diese Seite gibt es nicht.</p>")
 
     def kehre_zurueck(self, angaben):
@@ -171,8 +204,8 @@ class Seite(BaseHTTPRequestHandler):
         verbinde(angaben["code"], marke)
         Hintergrund.starte()
 
-    def do_POST(self):
-        pfad, laenge = self.pfad(), self.headers.get("Content-Length", "0")
+    def erfuelle(self, pfad):
+        laenge = self.headers.get("Content-Length", "0")
         herkunft = "{0.scheme}://{0.netloc}".format(urlsplit(URL))
         if pfad not in ("/verbinden", "/trennen") or self.headers.get("Origin", "").lower() != herkunft.lower() or not re.fullmatch("[0-9]{1,4}", laenge):
             return self.antworte(403, "<p>Das geht nur von der Seite selbst aus.</p>")
@@ -197,8 +230,13 @@ class Seite(BaseHTTPRequestHandler):
         return self.antworte(303, Location=ziel or URL + "/")
 
 
+class Server(ThreadingHTTPServer):
+    def handle_error(self, *_):
+        """Bricht eine Verbindung ab, ist nichts zu tun, auch hier kein Protokoll."""
+
+
 if __name__ == "__main__":
     if not re.fullmatch(r"https://[\w.-]+(:[0-9]+)?(/[\w./-]*)?", URL, re.ASCII):
         sys.exit("BANK_URL muss mit https:// anfangen.")
     richte_ein()
-    ThreadingHTTPServer(("", 8000), Seite).serve_forever()
+    Server(("", 8000), Seite).serve_forever()
