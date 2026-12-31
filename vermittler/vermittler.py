@@ -106,6 +106,8 @@ def lies(ausgabe, fehler, werkzeug):
         raise Abgelehnt(503, "Das Programm claude ist abgebrochen") from None
     if ergebnis.get("is_error"):
         an_der_anfrage = ergebnis.get("api_error_status") in (400, 413) or ergebnis.get("api_error") == "prompt_too_long"
+        # Claude hat mehrmals angesetzt und die Form nie getroffen. Bei demselben Text ginge es wieder so.
+        an_der_anfrage |= ergebnis.get("subtype") == "error_max_structured_output_retries"
         raise Abgelehnt(422 if an_der_anfrage else 503, f"Claude meldet: {str(ergebnis.get('result'))[:300]}")
     if werkzeug and not isinstance(ergebnis.get("structured_output"), dict):
         raise Abgelehnt(422, "Claude antwortet nicht in der verlangten Form")
