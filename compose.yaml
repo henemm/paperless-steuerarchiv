@@ -86,17 +86,25 @@ services:
       PAPERLESS_MATCH_REGEX_TIMEOUT_SECONDS: "1"
       # Dieselbe Datei ein zweites Mal ergäbe doppelte Beträge in der Jahresliste.
       PAPERLESS_CONSUMER_DELETE_DUPLICATES: "true"
-      PAPERLESS_AI_ENABLED: "false"
+      # scripts/dienst.sh setzt ARCHIV_KI, sobald ARCHIV_KI_MODELL in archiv.conf steht. Dann fragt Paperless den Vermittler
+      # (compose.vermittler.yaml), sonst niemanden. Ein leerer Wert hielte den Start auf.
+      PAPERLESS_AI_ENABLED: ${ARCHIV_KI:-false}
+      PAPERLESS_AI_LLM_BACKEND: openai-like
+      PAPERLESS_AI_LLM_MODEL: ${ARCHIV_KI_MODELL:-}
+      PAPERLESS_AI_LLM_ENDPOINT: http://vermittler:8000/v1
+      # Länger, als der Vermittler selbst auf Claude wartet.
+      PAPERLESS_AI_LLM_REQUEST_TIMEOUT: "300"
       # Tabellen: tika liest den Text, gotenberg erzeugt die Ansicht als PDF. Das Original bleibt unverändert.
       PAPERLESS_TIKA_ENABLED: "true"
       PAPERLESS_TIKA_ENDPOINT: http://tika:9998
       PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg:3000
       PAPERLESS_EMAIL_TASK_CRON: disable
       # Begrenzt die Konten von Claude. Fehlt die Sperre oder passt sie nicht zur Version, startet Paperless nicht.
-      PAPERLESS_APPS: steuerarchiv_sperre
+      # Die zweite Erweiterung lässt Claude neue Belege einordnen und wirkt nur mit eingeschalteter KI.
+      PAPERLESS_APPS: steuerarchiv_sperre,steuerarchiv_einordnen
       USERMAP_UID: ${ARCHIV_UID:-1000}
       USERMAP_GID: ${ARCHIV_GID:-1000}
-    # Ändert sich die Sperre, legt Docker den Container neu an; sonst liefe die alte weiter.
+    # Ändert sich eine der beiden, legt Docker den Container neu an; sonst liefe die alte weiter.
     labels:
       steuerarchiv.sperre: ${ARCHIV_SPERRE:-}
     secrets: [datenbank, sitzungen]
@@ -127,6 +135,11 @@ services:
       - type: bind
         source: ./sperre
         target: /usr/src/paperless/src/steuerarchiv_sperre
+        read_only: true
+        bind: *nie_anlegen
+      - type: bind
+        source: ./einordnen
+        target: /usr/src/paperless/src/steuerarchiv_einordnen
         read_only: true
         bind: *nie_anlegen
 
