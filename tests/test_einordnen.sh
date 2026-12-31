@@ -23,10 +23,7 @@ verwalte() {
     # shellcheck disable=SC2016
     archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py "$@"' - "$@"
 }
-lege_ab() {
-    # shellcheck disable=SC2016
-    archiv exec -T webserver bash -c 'cat > "/tmp/$1.txt" && chown paperless: "/tmp/$1.txt" && mv "/tmp/$1.txt" /usr/src/paperless/consume/' - "$1"
-}
+lege_ab() { lege_ein "$1.txt"; }
 # Absender|Art|Schlagwörter|Titel|Datum des Belegs, in dem das Wort steht
 liste() { api "$1/?page_size=100" | jq '[.results[] | {(.id | tostring): .name}] | add // {}'; }
 beleg() {
@@ -38,9 +35,8 @@ notiz() { api 'documents/?page_size=100' | jq -r --arg wort "$1" '.results[] | s
 nummer() { api 'documents/?page_size=100' | jq --arg wort "$1" '.results[] | select(.content | contains($wort)) | .id'; }
 # Wartet bis zu zwei Minuten auf diesen Stand.
 erwarte() {
-    local stand='' runde
-    for runde in $(seq 60); do
-        anstossen "$runde"
+    local stand=''
+    for _ in $(seq 60); do
         stand=$(beleg "$1")
         [ "$stand" = "$2" ] && return
         sleep 2
@@ -137,7 +133,7 @@ if [ "$TEIL" = pruefen ]; then
     gut "neu entsteht nur ein Absender; „für Steuerberater“ vergibt Claude nie"
 
     # Verlässlich ist die Notiz: Eine gescheiterte Aufgabe gibt es nur, wenn das Nachholen nicht schneller war.
-    for runde in $(seq 30); do [ -z "$(notiz KENNWORTKAPUTT)" ] || break; anstossen "$runde"; sleep 2; done
+    for _ in $(seq 30); do [ -z "$(notiz KENNWORTKAPUTT)" ] || break; sleep 2; done
     [ "$(beleg KENNWORTKAPUTT)" = "Musterfirma Dachbau|Rechnung|Eingang|kaputt|$HEUTE" ] || schlecht "nach einer unbrauchbaren Antwort bleibt der Beleg, wie er war ($(beleg KENNWORTKAPUTT))"
     [ "$(notiz KENNWORTKAPUTT)" = "Claude: Nicht gelesen, die Antwort war nicht zu verwenden. Löschst du diese Notiz, versucht Claude es noch einmal." ] ||
         schlecht "eine unbrauchbare Antwort steht am Beleg ($(notiz KENNWORTKAPUTT))"

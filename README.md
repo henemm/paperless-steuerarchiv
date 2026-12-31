@@ -133,6 +133,8 @@ Liegen die Belege auf einem anderen Rechner, auch einem Mac, dort das Projekt kl
 - **Ergebnis je Datei:** „eingelesen“, „schon vorhanden“ oder „gescheitert“ mit Grund. Gescheitert sind etwa defekte Dateien und Formate, die Paperless nicht kennt. Den Import kannst du beliebig oft wiederholen.
 - **Gescannte Seiten** werden auch dann erkannt, wenn dasselbe PDF echten Text enthält, etwa eine Anlage hinter einem digitalen Anschreiben, ein ausgefülltes Formular oder ein signierter oder gegen Änderungen geschützter Beleg. Dafür bekommt jeder Beleg eine zweite, durchsuchbare Fassung, was zusätzlich Platz kostet. Das Original bleibt unverändert, eine Signatur ist nur dort gültig. Steht auf einer gescannten Seite schon etwas echter Text, etwa eine aufgedruckte Seitenzahl, wird ihr Bild nicht gelesen.
 - **Doppelte** erkennt Paperless am Inhalt, nicht am Namen: Dieselbe Datei kommt kein zweites Mal ins Archiv, auch nicht, wenn sie dort im Papierkorb liegt. Ein neuer Scan desselben Papiers ist dagegen eine andere Datei.
+- **Papierkorb** hält Gelöschtes 365 Tage. So lange gilt dieselbe Datei als vorhanden; brauchst du sie wieder, stelle sie dort wieder her.
+- **Anmeldung im Browser** gilt 14 Tage, die App am Telefon betrifft das nicht. Einen Eingangsordner gibt es nicht: Belege, die man in den Ordner `eingang` im Datenordner legt, werden nicht gelesen.
 - **Übersprungen** werden versteckte Dateien und Verweise auf andere Orte.
 
 ### Ordner vom Mac regelmäßig übernehmen

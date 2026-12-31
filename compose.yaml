@@ -108,6 +108,16 @@ services:
       PAPERLESS_TIKA_ENDPOINT: http://tika:9998
       PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg:3000
       PAPERLESS_EMAIL_TASK_CRON: disable
+      # Kein Eingangsordner: Import und Übernahme geben die Belege direkt an Paperless.
+      PAPERLESS_CONSUMER_DISABLE: "true"
+      # Ein versehentlich gelöschter Beleg fällt oft erst bei der Steuererklärung auf (Tage).
+      PAPERLESS_EMPTY_TRASH_DELAY: "365"
+      # Anmeldung im Browser gilt 14 Tage (Sekunden). Die App am Telefon betrifft das nicht.
+      PAPERLESS_SESSION_COOKIE_AGE: "1209600"
+      # Ungenutzte Wege zu Diensten im eigenen Netz. Der zum Vermittler (KI) bleibt offen.
+      PAPERLESS_WEBHOOKS_ALLOW_INTERNAL_REQUESTS: "false"
+      PAPERLESS_EMAIL_ALLOW_INTERNAL_HOSTS: "false"
+      PAPERLESS_REMOTE_OCR_ALLOW_INTERNAL_ENDPOINTS: "false"
       # Begrenzt die Konten von Claude. Fehlt die Sperre oder passt sie nicht zur Version, startet Paperless nicht.
       # Die zweite Erweiterung lässt Claude neue Belege einordnen, die dritte danach die Steuerfelder vorschlagen.
       # Beide wirken nur mit eingeschalteter KI, und die Reihenfolge zählt.

@@ -16,10 +16,7 @@ stand() {
     done
 }
 einrichten() { ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/ordnung.sh einrichten; }
-lege_ab() {
-    # shellcheck disable=SC2016
-    archiv exec -T webserver bash -c 'cat > "/tmp/$1.txt" && chown paperless: "/tmp/$1.txt" && mv "/tmp/$1.txt" /usr/src/paperless/consume/' - "$1"
-}
+lege_ab() { lege_ein "$1.txt"; }
 namen() { api "$1/?page_size=100" | jq -r '[.results[].name] | sort | join(",")'; }
 
 # Zuerst wie vor den Erweiterungen, mit denen Claude neue Belege einordnet und ihre Steuerfelder liest.

@@ -9,10 +9,7 @@ ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18777}
 
 export COMPOSE_FILE=compose.yaml:compose.vermittler.yaml:$ARBEIT/zusatz.yaml ARCHIV_KI=true
 api() { local pfad=$1; shift; curl -sS --fail-with-body -K "$ARBEIT/anmeldung" "$@" "$ADRESSE/api/$pfad"; }
-lege_ab() {
-    # shellcheck disable=SC2016
-    archiv exec -T webserver bash -c 'cat > "/tmp/$1.txt" && chown paperless: "/tmp/$1.txt" && mv "/tmp/$1.txt" /usr/src/paperless/consume/' - "$1"
-}
+lege_ab() { lege_ein "$1.txt"; }
 beleg() { api 'documents/?page_size=100' | jq --arg wort "$1" '.results[] | select(.content | contains($wort))'; }
 notiz() { beleg "$1" | jq -r '[.notes[].note | select(startswith("Claude, Steuerfelder: "))] | join(" / ")'; }
 # Betrag|Lohnanteil|Zahlungsdatum|Zahlungsart|Frist|Steuerjahr|Steuerkategorie|geprüft, „-“ für leer
@@ -25,9 +22,8 @@ felder() {
 }
 # Wartet bis zu zwei Minuten auf diese Felder.
 erwarte() {
-    local stand='' runde
-    for runde in $(seq 60); do
-        anstossen "$runde"
+    local stand=''
+    for _ in $(seq 60); do
         stand=$(felder "$1")
         [ "$stand" = "$2" ] && return
         sleep 2
@@ -36,9 +32,7 @@ erwarte() {
     schlecht "$3"
 }
 erwarte_notiz() {
-    local runde
-    for runde in $(seq 60); do
-        anstossen "$runde"
+    for _ in $(seq 60); do
         [ "$(notiz "$1")" = "$2" ] && return
         sleep 2
     done
@@ -112,7 +106,7 @@ gut "von Hand Eingetragenes bleibt, die andere Lesart steht am Beleg"
 
 # Auf „geprüft“ gesetzt, während Claude gerade liest.
 lege_ab geprueft <<< $'KENNWORTGEPRUEFT Dachrinne erneuert\nRechnungsbetrag 1.143,00 EUR'
-for runde in $(seq 120); do [ -e "$ARBEIT/protokoll/KENNWORTGEPRUEFT" ] && break; anstossen "$runde"; sleep 1; done
+for _ in $(seq 120); do [ -e "$ARBEIT/protokoll/KENNWORTGEPRUEFT" ] && break; sleep 1; done
 [ -e "$ARBEIT/protokoll/KENNWORTGEPRUEFT" ] || schlecht "Claude wird nach dem Beleg gefragt"
 von_hand KENNWORTGEPRUEFT Betrag '"EUR5.00"'
 von_hand KENNWORTGEPRUEFT geprüft true
