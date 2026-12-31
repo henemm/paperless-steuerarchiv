@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Schlüssel für den Vermittler holen: eine kleine Seite führt durch die Anmeldung bei Claude.
 
-Gedacht für einen Server ohne Bildschirm. Die Seite läuft nur auf der angegebenen Adresse (zum Beispiel der von
-Tailscale), nur unter einem zufälligen Pfad und nur, bis der Schlüssel liegt. Dahinter arbeitet das unveränderte
+Gedacht für einen Server ohne Bildschirm. Die Seite läuft nur auf dem Server selbst, nur unter einem zufälligen Pfad und
+nur, bis der Schlüssel liegt. Zu anderen Geräten bringt sie der Webserver, der auch das Archiv verschlüsselt ausliefert. Dahinter arbeitet das unveränderte
 `claude setup-token` in einem leeren Ordner. Der Schlüssel wird erst erprobt, dann abgelegt und nie ausgegeben."""
 import argparse
 import contextlib
@@ -180,7 +180,8 @@ class Seite(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description="Schlüssel für den Vermittler über eine kleine Seite holen")
-    parser.add_argument("--adresse", default="127.0.0.1", help="Adresse der Seite, nie eine öffentliche (Vorgabe %(default)s)")
+    parser.add_argument("--aussen", metavar="ADRESSE", help="unter dieser Adresse reicht der Webserver die Seite weiter, zum Beispiel "
+                        "https://archiv.example/claude-anmelden/")
     parser.add_argument("--port", type=int, default=8790, help="Vorgabe %(default)s")
     parser.add_argument("--ziel", default="/srv/archiv/geheimnisse/ki", help="Vorgabe %(default)s")
     parser.add_argument("--stunden", type=float, default=1, help="so lange bleibt die Seite offen (Vorgabe %(default)s)")
@@ -192,13 +193,14 @@ def main():
         sys.exit("Claude Code fehlt auf diesem Rechner oder liegt nicht im Suchpfad.")
     for ende in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(ende, lambda *_: sys.exit("Abgebrochen, es wurde kein Schlüssel abgelegt."))
-    with ThreadingHTTPServer((wahl.adresse, wahl.port), Seite) as server:
+    with ThreadingHTTPServer(("127.0.0.1", wahl.port), Seite) as server:
         server.daemon_threads = True
         server.geheim, server.fertig, server.anmeldung = secrets.token_urlsafe(16), False, Anmeldung(wahl.ziel)
         uhr = threading.Timer(wahl.stunden * 3600, server.shutdown)
         uhr.daemon = True
         uhr.start()
-        print(f"Im Browser öffnen: http://{wahl.adresse}:{server.server_port}/{server.geheim}/", flush=True)
+        aussen = (wahl.aussen or f"http://127.0.0.1:{server.server_port}").rstrip("/")
+        print(f"Im Browser öffnen: {aussen}/{server.geheim}/", flush=True)
         try:
             server.serve_forever()
         finally:

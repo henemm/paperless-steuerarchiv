@@ -45,6 +45,17 @@ kill -HUP "$fenster"; wait "$fenster" && schlecht "ein geschlossenes Fenster gil
 ! kill -0 "$kind" 2>/dev/null || schlecht "ein geschlossenes Fenster beendet auch die Anmeldung"
 gut "fehlendes Programm, unbrauchbares Ziel und geschlossenes Fenster"
 
+# Hinter einem Webserver nennt es dessen Adresse und lauscht trotzdem nur auf dem Server selbst.
+PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+PATH=$ARBEIT/bin:$PATH scripts/ki_anmelden.py --port "$PORT" --aussen https://archiv.example/claude-anmelden/ --ziel "$ZIEL" > "$ARBEIT/aussen" 2>&1 & haupt=$!
+for _ in {1..50}; do grep -q http "$ARBEIT/aussen" && break; sleep 0.1; done
+geheim=$(sed -nE 's|^Im Browser öffnen: https://archiv\.example/claude-anmelden/([A-Za-z0-9_-]{20,})/$|\1|p' "$ARBEIT/aussen")
+[ -n "$geheim" ] || schlecht "hinter einem Webserver nennt es dessen Adresse ($(cat "$ARBEIT/aussen"))"
+[ "$(ss -Hltn "sport = :$PORT" | awk '{print $4}')" = "127.0.0.1:$PORT" ] || schlecht "die Seite lauscht nur auf dem Server selbst"
+curl -sS "http://127.0.0.1:$PORT/$geheim/" | grep -q 'Bei Claude anmelden' || schlecht "der Webserver erreicht die Seite"
+kill "$haupt"; wait "$haupt" && schlecht "abgebrochen gilt nicht als Erfolg"
+gut "hinter einem Webserver nennt es dessen Adresse und lauscht nur auf dem Server selbst"
+
 PATH=$ARBEIT/bin:$PATH scripts/ki_anmelden.py --port 0 --ziel "$ZIEL" > "$ARBEIT/aus" 2>&1 & haupt=$!
 for _ in {1..50}; do grep -q http "$ARBEIT/aus" && break; sleep 0.1; done
 SEITE=$(grep -o 'http://[^ ]*' "$ARBEIT/aus") || schlecht "Seite startet: $(cat "$ARBEIT/aus")"
