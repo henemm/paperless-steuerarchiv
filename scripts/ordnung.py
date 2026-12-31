@@ -4,6 +4,7 @@ Ergänzt nur, was fehlt. Was es dem Namen nach schon gibt, bleibt genau so, wie 
 Die Steuerkategorien sind reine Sortierfächer und sagen nichts über die steuerliche Behandlung.
 """
 
+from django.conf import settings
 from django.core.management.base import CommandError
 from django.db import transaction
 from django.utils.crypto import get_random_string
@@ -43,6 +44,8 @@ FELDER = [
     (GEPRUEFT, "boolean", None),
 ]
 ABLAUF = "Neue Belege: Felder anlegen, ungeprüft"
+EINGANG = "Eingang"
+ABLAUF_KI = "Neue Belege: Claude prüft die Einordnung"
 
 
 def zusatz(art, auswahl):
@@ -88,5 +91,26 @@ with transaction.atomic():
         ablauf.triggers.add(ausloeser)
         ablauf.actions.add(aktion)
         print(f"neu: {ABLAUF}")
+
+    # Paperless lernt nur aus Belegen ohne Eingangs-Schlagwort, und nur Claude nimmt es weg (einordnen/apps.py).
+    # Ohne Claude lernte es also nichts mehr.
+    if settings.AI_ENABLED:
+        if not Tag.objects.filter(is_inbox_tag=True).exists():
+            if Tag.objects.filter(name__iexact=EINGANG).exists():
+                raise CommandError(f"Das Schlagwort „{EINGANG}“ gibt es schon, aber ohne die Einstellung „Posteingangs-Tag“. "
+                                   "Bitte einschalten oder das Schlagwort umbenennen. Nichts geändert.")
+            ergaenze(Tag, EINGANG, matching_algorithm=VON_HAND, is_inbox_tag=True)
+        if not Workflow.objects.filter(name__iexact=ABLAUF_KI).exists():
+            # Neu entstehen dürfen dabei nur Absender, dafür sorgt einordnen/apps.py.
+            aktion = WorkflowAction.objects.create(
+                type=WorkflowAction.WorkflowActionType.APPLY_AI_SUGGESTIONS,
+                ai_suggestion_fields=["title", "created", "correspondent", "document_type", "tags"],
+                ai_create_missing=True,
+                ai_overwrite_existing=True,
+            )
+            ablauf = Workflow.objects.create(name=ABLAUF_KI, order=2, enabled=True)
+            ablauf.triggers.add(WorkflowTrigger.objects.create(type=WorkflowTrigger.WorkflowTriggerType.DOCUMENT_ADDED))
+            ablauf.actions.add(aktion)
+            print(f"neu: {ABLAUF_KI}")
 
 print("Die Ordnung ist eingerichtet.")

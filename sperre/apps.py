@@ -11,7 +11,7 @@ from contextlib import suppress
 from django.apps import AppConfig
 from django.core.exceptions import ImproperlyConfigured
 
-# Vor dem Ändern: tests/test_konten.sh mit der neuen Version bestehen.
+# Gilt auch für einordnen/apps.py. Vor dem Ändern: tests/test_konten.sh und tests/test_einordnen.sh mit der neuen Version bestehen.
 VERSION = "3.6.3"
 LESEN, PFLEGEN = "claude-lesen", "claude-pflegen"
 
