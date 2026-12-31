@@ -16,6 +16,8 @@ KONF=/etc/steuerarchiv/laufwerk.conf
 ZUGANG=${ARCHIV_ZUGANG:-/etc/steuerarchiv/sicherung.conf}
 # Zeitpunkt der letzten vollständigen Sicherung in Sekunden seit 1970, für eine Überwachung.
 STEMPEL=${STATE_DIRECTORY:-/var/lib/steuerarchiv}/sicherung-ok
+# Eigenes Programm des Betreibers wie in dienst.sh, bekommt die Störung als Satz.
+MELDEN=${ARCHIV_MELDEN:-/etc/steuerarchiv/melden}
 WURZEL=$(cd "$(dirname "$0")/.." && pwd -P)
 export COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-steuerarchiv}
 
@@ -124,7 +126,42 @@ pruefe_zugehoerigkeit() {
     [ "$quelle" -ef "$ARCHIV_DATEN/export" ] || fehler "Unter dem Namen $COMPOSE_PROJECT_NAME läuft kein Archiv aus $ARCHIV_DATEN"
 }
 
+# Vergleicht jede Datei mit ihrer Prüfsumme. Der Export prüft nur seine Kopie gegen die Datenbank. Solange
+# Dateien beschädigt sind, stehen Anzahl und Nummern für eine Überwachung in der Datei „beschaedigt“ neben dem
+# Stempel. Gemeldet wird einmal, erneut nur, wenn ein Dokument dazukommt. Fassungen zählen beim Dokument, zu dem
+# sie gehören. Nur Nummern, keine Titel. Gibt 1 zurück, wenn nicht geprüft werden konnte.
+pruefe_dateien() {
+    local merker ausgabe satz n neu=nein nummern=()
+    merker=$(dirname "$STEMPEL")/beschaedigt
+    ausgabe=$(timeout -k 60 "${ARCHIV_PRUEFFRIST:-3600}" docker compose exec -T -w /usr/src/paperless/src webserver /command/with-contenv s6-setuidgid paperless \
+        python3 manage.py shell -v 0 2>> "$PROTOKOLL" <<'PY'
+from documents.models import Document
+from documents.sanity_checker import check_sanity
+
+funde = check_sanity().iter_messages()
+kaputt = {n for n, m in funde if n is not None and any(x["level"] >= 40 for x in m)}
+paare = Document.global_objects.filter(pk__in=kaputt).values_list("pk", "root_document_id")
+print("GEPRUEFT", *sorted({wurzel or pk for pk, wurzel in paare}))
+PY
+    ) || return 1
+    grep -q '^GEPRUEFT' <<< "$ausgabe" || return 1
+    read -r -a nummern <<< "$(sed -n 's/^GEPRUEFT//p' <<< "$ausgabe")"
+    if [ ${#nummern[@]} = 0 ]; then rm -f "$merker" "$merker.gemeldet"; return 0; fi
+    mkdir -p "$(dirname "$merker")" || return 1
+    echo "${#nummern[@]} ${nummern[*]}" > "$merker" || return 1
+    chmod 644 "$merker" || return 1
+    satz="Im Dokumentenarchiv sind Dateien beschädigt oder fehlen. Betroffene Dokumente: ${#nummern[@]}, Nummern: ${nummern[*]}. Frühere Sicherungsstände bleiben erhalten."
+    echo "SICHERUNG: $satz" >&2
+    # Scheitert die Meldung, folgt in der nächsten Nacht ein neuer Versuch.
+    for n in "${nummern[@]}"; do grep -qsw -- "$n" "$merker.gemeldet" || neu=ja; done
+    # Ohne Neues bleibt nur gemerkt, was noch beschädigt ist: Ein neuer Schaden daran wird wieder gemeldet.
+    if [ "$neu" = nein ] || { [ -x "$MELDEN" ] && timeout -k 10 60 "$MELDEN" "$satz"; }; then
+        echo "${nummern[*]}" > "$merker.gemeldet" || return 1
+    fi
+}
+
 sichern() {
+    local ungeprueft=''
     pruefe_zugehoerigkeit
     # Umbenannte Belege schreibt der Export neu, bevor er die alten löscht, schlimmstenfalls alle.
     braucht_platz $(( $(groesse "$ARCHIV_DATEN/dokumente") + 500 ))
@@ -136,6 +173,8 @@ sichern() {
     docker compose exec -T db pg_dump -U paperless paperless > "$ABLAGE/datenbank.neu" 2>> "$PROTOKOLL" ||
         scheitert "Die Datenbank lässt sich nicht auslesen"
     mv "$ABLAGE/datenbank.neu" "$ABLAGE/datenbank.sql"
+    # Vor dem Export: Fehlt eine Datei, scheitert er. Eine gescheiterte Prüfung hält die Sicherung nicht auf.
+    pruefe_dateien || ungeprueft=ja
     # Mit Prüfsummen, sonst bliebe eine beschädigte Datei im Export unbemerkt.
     leise docker compose exec -T webserver document_exporter --delete --compare-checksums --no-progress-bar /usr/src/paperless/export ||
         scheitert "Paperless kann die Dokumente nicht exportieren"
@@ -147,6 +186,7 @@ sichern() {
     # Lesbar auch für eine Überwachung ohne root-Rechte.
     chmod 644 "$STEMPEL.neu"
     mv "$STEMPEL.neu" "$STEMPEL"
+    [ -z "$ungeprueft" ] || scheitert "Gesichert, aber die Dateien ließen sich nicht prüfen"
     echo "Gesichert."
 }
 

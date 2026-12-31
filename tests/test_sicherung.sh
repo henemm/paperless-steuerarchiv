@@ -24,6 +24,11 @@ export COMPOSE_PROJECT_NAME=$PROJEKT ARCHIV_ZUGANG=$ARBEIT/zugang
 PASSWORT="Nur ein Test 1234"
 STEMPEL=$DATEN/sicherung/sicherung-ok
 PROTOKOLL=$DATEN/sicherung/protokoll
+# Stellt das Programm des Betreibers nach: Jede Meldung wird eine Zeile.
+export ARCHIV_MELDEN=$ARBEIT/melden
+# shellcheck disable=SC2016 # $1 gehört ins erzeugte Programm
+printf '#!/bin/sh\necho "$1" >> "%s"\n' "$ARBEIT/meldungen" > "$ARCHIV_MELDEN"
+chmod +x "$ARCHIV_MELDEN"
 
 sicherung() { scripts/sicherung.sh "$1" --ohne-laufwerk "${2:-$DATEN}" "${@:3}"; }
 mit_passwort() { printf '%s\n' "$PASSWORT" "$PASSWORT" | sicherung "$@"; }
@@ -91,6 +96,48 @@ TAG=$(api POST tags '{"name":"Steuer 2025"}' | jq .id)
 FELD=$(api POST custom_fields '{"name":"Betrag","data_type":"monetary"}' | jq .id)
 api PATCH "documents/$BELEG" "{\"title\":\"Wartung\",\"tags\":[$TAG],\"custom_fields\":[{\"field\":$FELD,\"value\":\"EUR238.00\"}]}" >/dev/null
 
+# Ein beschädigtes Original wird einmal gemeldet, die gute Kopie in der Sicherung bleibt.
+pruefe_meldung() {
+    local original zweiter merker=$DATEN/sicherung/beschaedigt
+    [ ! -e "$ARBEIT/meldungen" ] && [ ! -e "$merker" ] || schlecht "ein heiler Bestand meldet nichts"
+    original=$(grep -rl Heizungswartung "$DATEN/dokumente/documents/originals")
+    cp -p "$original" "$ARBEIT/original"
+    printf X | dd of="$original" conv=notrunc status=none
+    touch -r "$ARBEIT/original" "$original"
+    klappt sicherung sichern
+    klappt sicherung sichern
+    [ "$(wc -l < "$ARBEIT/meldungen")" = 1 ] || schlecht "genau eine Meldung: $(cat "$ARBEIT/meldungen" 2>&1)"
+    grep -q "Dokumente: 1, Nummern: $BELEG\." "$ARBEIT/meldungen" || schlecht "die Meldung nennt Anzahl und Nummer: $(cat "$ARBEIT/meldungen")"
+    if grep -q "Wartung\|heizung" "$ARBEIT/meldungen" "$merker"; then schlecht "die Meldung nennt keine Titel"; fi
+    [ "$(cat "$merker")" = "1 $BELEG" ] || schlecht "eine Überwachung liest Anzahl und Nummer: $(cat "$merker")"
+    [ "$(stat -c %a "$merker")" = 644 ] || schlecht "die Überwachung darf den Merker lesen"
+    am_ziel restore latest --target "$ARBEIT/gesichert" >/dev/null
+    grep -rq Heizungswartung "$ARBEIT/gesichert/export" || schlecht "die gute Kopie bleibt in der Sicherung"
+    gut "ein beschädigtes Original wird genau einmal gemeldet, die gute Kopie bleibt gesichert"
+
+    cp -p "$ARBEIT/original" "$original"
+    klappt sicherung sichern
+    [ ! -e "$merker" ] && [ "$(wc -l < "$ARBEIT/meldungen")" = 1 ] || schlecht "nach der Reparatur ist Ruhe"
+    printf X | dd of="$original" conv=notrunc status=none
+    klappt sicherung sichern
+    [ "$(wc -l < "$ARBEIT/meldungen")" = 2 ] || schlecht "eine neue Störung wird wieder gemeldet"
+    gut "nach der Reparatur ist Ruhe, eine neue Störung wird wieder gemeldet"
+
+    # Kommt zu einem gemeldeten Schaden ein zweiter, wird erneut gemeldet.
+    printf 'Zweiter Beleg Dachrinne\n' > "$ARBEIT/zweiter.txt"
+    cp "$ARBEIT/zweiter.txt" "$DATEN/eingang/dach.txt"
+    finde Dachrinne || schlecht "dritter Beleg wird eingelesen"
+    zweiter=$(grep -rl Dachrinne "$DATEN/dokumente/documents/originals")
+    cp -p "$zweiter" "$ARBEIT/original2"
+    printf X | dd of="$zweiter" conv=notrunc status=none
+    klappt sicherung sichern
+    klappt sicherung sichern
+    [ "$(wc -l < "$ARBEIT/meldungen")" = 3 ] || schlecht "ein weiterer Schaden wird genau einmal gemeldet: $(cat "$ARBEIT/meldungen")"
+    grep -q "^2 " "$merker" || schlecht "der Merker nennt beide: $(cat "$merker")"
+    cp -p "$ARBEIT/original" "$original"
+    cp -p "$ARBEIT/original2" "$zweiter"
+}
+
 pruefe_sichern() {
     [ $(( $(date +%s) - $(cat "$STEMPEL") )) -lt 60 ] || schlecht "Stempel nennt den Zeitpunkt der Sicherung"
     [ "$(staende)" = 1 ] || schlecht "am Ziel liegt ein Stand"
@@ -104,6 +151,8 @@ pruefe_sichern() {
     [ "$(staende)" = 1 ] || schlecht "der Stand ist nach dem Löschversuch noch da"
     klappt am_ziel check --read-data
     gut "Löschen am Ziel wird abgewiesen, die Sicherung bleibt lesbar"
+
+    pruefe_meldung
 
     hinterlasse_sperre
     mkdir "$DATEN/sicherung/cache/restic-check-cache-1"
