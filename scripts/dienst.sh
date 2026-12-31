@@ -111,7 +111,7 @@ start() {
     mountpoint -q "$ARCHIV_DATEN" || haenge_ein
     unser_laufwerk || scheitert "Unter $ARCHIV_DATEN ist ein anderes Laufwerk eingehängt"
     [ -z "$(find "$ARCHIV_DATEN" -maxdepth 1 -type l)" ] || scheitert "In $ARCHIV_DATEN führt ein Verweis womöglich vom Laufwerk herunter"
-    ARCHIV_SPERRE=$(sha256sum < "$ZIEL/sperre/apps.py") || scheitert "Die Sperre für die Konten von Claude fehlt"
+    ARCHIV_SPERRE=$(cat "$ZIEL/sperre/apps.py" "$ZIEL/einordnen/apps.py" | sha256sum) || scheitert "Eine der Erweiterungen für Paperless fehlt (sperre, einordnen)"
     export ARCHIV_SPERRE=${ARCHIV_SPERRE%% *}
     timeout 20m "${compose[@]}" up -d --timeout "$LESEFRIST" --quiet-pull || scheitert "Docker kann Paperless nicht starten"
     # Docker hält Paperless nach gut zwei Minuten für krank. Eine Umstellung der Datenbank nach einem
@@ -188,8 +188,9 @@ einrichten() {
     install -D -m 755 scripts/dienst.sh "$ZIEL/dienst.sh"
     install -m 755 scripts/sicherung.sh "$ZIEL/sicherung.sh"
     install -m 644 compose.yaml compose.claude.yaml compose.vermittler.yaml "$ZIEL/"
-    install -d -m 755 "$ZIEL/sperre"
+    install -d -m 755 "$ZIEL/sperre" "$ZIEL/einordnen"
     install -m 644 sperre/*.py "$ZIEL/sperre/"
+    install -m 644 einordnen/*.py "$ZIEL/einordnen/"
     install -m 644 systemd/* /etc/systemd/system/
     systemctl daemon-reload
     systemctl enable --quiet steuerarchiv.service

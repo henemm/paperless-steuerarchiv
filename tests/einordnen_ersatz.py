@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Ersatzprogramm für claude in tests/test_einordnen.sh: kein Netz, kein Abo.
+
+Welche Antwort kommt, bestimmt das Kennwort im Beleg: zuerst die für den Durchgang ohne, dann die für den mit Blick auf
+die Regeln. Jede Frage landet unter ihrem Kennwort in /protokoll.
+"""
+
+import json
+import re
+import sys
+from pathlib import Path
+
+RECHNUNG = ("Musterfirma Dachbau", "Rechnung", [])
+ANTWORTEN = {
+    # Wie die Regeln es sehen.
+    "KENNWORTEINIG": [RECHNUNG],
+    # Die Regeln liegen falsch, beide Durchgänge sehen dasselbe.
+    "KENNWORTFALSCH": [("Stadtwerke Probe", "Bescheid", ["Haus", "Steuer"])] * 2,
+    # Jeder Durchgang sieht etwas anderes.
+    "KENNWORTUNSICHER": [("Erfundene Quelle", "Vertrag", []), RECHNUNG],
+    # Nichts davon darf entstehen oder vergeben werden, außer dem Absender.
+    "KENNWORTFREMD": [("Neue Kanzlei", "Quittung", ["für Steuerberater", "Eingang", "Ausgedacht"])] * 2,
+    # In unbrauchbarer Form.
+    "KENNWORTKAPUTT": [None],
+    "KENNWORTSPAET": [RECHNUNG],
+    "KENNWORTHAND": [("Stadtwerke Probe", "Bescheid", ["Steuer"])] * 2,
+}
+
+text = sys.stdin.read()
+kennwort = re.search("KENNWORT[A-Z]+", text)[0]
+mit_regeln = "Already filed by simple rules" in text
+with open(Path("/protokoll", kennwort), "a") as datei:
+    datei.write(json.dumps({"regeln": mit_regeln, "text": text}, ensure_ascii=False) + "\n")
+antwort = ANTWORTEN[kennwort][int(mit_regeln)]
+ergebnis = {"type": "result", "subtype": "success", "is_error": False, "result": ""}
+if antwort:
+    absender, art, tags = antwort
+    # Wie das echte Modell: Bei Vorhandenem steht die Nummer dabei.
+    nummern = {name: int(nummer) for nummer, name in re.findall(r'\{"id": (\d+), "name": "([^"]+)"\}', text)}
+    ergebnis["structured_output"] = {"title": f"Titel {kennwort}", "dates": ["2025-03-14"], "storage_paths": ["Keller"]}
+    for ziel, einzahl, liste in (("correspondents", "correspondent", [absender]), ("document_types", "document_type", [art]), ("tags", "tag", tags)):
+        bekannt = [name for name in liste if name in nummern]
+        ergebnis["structured_output"] |= {ziel: liste, f"matched_{ziel}": bekannt, f"{einzahl}_ids": [nummern[name] for name in bekannt]}
+print(json.dumps(ergebnis))

@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Neue Belege im Wegwerf-Archiv: Die Regeln von Paperless ordnen ein, Claude prüft und ergänzt. Statt claude antwortet ein Ersatzprogramm.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18775}
+# shellcheck source=tests/helfer.sh
+. tests/helfer.sh
+
+export COMPOSE_FILE=compose.yaml:compose.vermittler.yaml:$ARBEIT/zusatz.yaml
+api() { local pfad=$1; shift; curl -sS --fail-with-body -K "$ARBEIT/anmeldung" "$@" "$ADRESSE/api/$pfad"; }
+sende() { api "$2" -X "$1" -H 'Content-Type: application/json' -d "$3" || schlecht "$1 $2"; }
+ordnung() { ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/ordnung.sh einrichten; }
+verwalte() {
+    # shellcheck disable=SC2016
+    archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py "$@"' - "$@"
+}
+lege_ab() {
+    # shellcheck disable=SC2016
+    archiv exec -T webserver bash -c 'cat > "/tmp/$1.txt" && chown paperless: "/tmp/$1.txt" && mv "/tmp/$1.txt" /usr/src/paperless/consume/' - "$1"
+}
+# Absender|Art|Schlagwörter|Titel|Datum des Belegs, in dem das Wort steht
+liste() { api "$1/?page_size=100" | jq '[.results[] | {(.id | tostring): .name}] | add // {}'; }
+beleg() {
+    api 'documents/?page_size=100' | jq -r --arg wort "$1" --argjson a "$(liste correspondents)" --argjson d "$(liste document_types)" --argjson t "$(liste tags)" '
+        .results[] | select(.content | contains($wort)) |
+        [$a[.correspondent | tostring] // "-", $d[.document_type | tostring] // "-", ([.tags[] | $t[tostring]] | sort | join(",")), .title, .created] | join("|")'
+}
+notiz() { api 'documents/?page_size=100' | jq -r --arg wort "$1" '.results[] | select(.content | contains($wort)) | [.notes[].note] | join(" / ")'; }
+nummer() { api 'documents/?page_size=100' | jq --arg wort "$1" '.results[] | select(.content | contains($wort)) | .id'; }
+# Wartet bis zu zwei Minuten auf diesen Stand.
+erwarte() {
+    local stand=''
+    for _ in $(seq 60); do
+        stand=$(beleg "$1")
+        [ "$stand" = "$2" ] && return
+        sleep 2
+    done
+    echo "erwartet: $2" >&2
+    echo "gefunden: $stand, Notiz: $(notiz "$1")" >&2
+    schlecht "$3"
+}
+gefragt() { if [ -e "$ARBEIT/protokoll/$1" ]; then jq -r .regeln "$ARBEIT/protokoll/$1" | paste -sd,; fi; }
+
+mkdir "$ARBEIT/protokoll"
+(umask 077; echo schluessel-der-probe > "$DATEN/geheimnisse/ki")
+sed -i 's|^ARCHIV_KI_MODELL=.*|ARCHIV_KI_MODELL=sonnet|' "$KONF"
+cp "$KONF" "$ARBEIT/konf"
+cat > "$ARBEIT/zusatz.yaml" <<YAML
+services:
+  webserver:
+    environment:
+      EINORDNEN_WARTEN: 10
+  vermittler:
+    environment:
+      VERMITTLER_PROGRAMM: /ersatz/claude
+    volumes: ["$PWD/tests/einordnen_ersatz.py:/ersatz/claude:ro", "$ARBEIT/protokoll:/protokoll"]
+YAML
+archiv build --quiet vermittler >/dev/null || schlecht "Abbild bauen"
+starte
+lege_konto_an
+
+# --- Einrichten ---
+ordnung >/dev/null || schlecht "Ordnung einrichten"
+[ "$(ordnung)" = "Die Ordnung ist eingerichtet." ] || schlecht "zweites Einrichten legt nichts an"
+[ "$(api tags/ | jq -c '[.results[] | select(.is_inbox_tag) | .name]')" = '["Eingang"]' ] || schlecht "Schlagwort für den Eingang"
+gut "mit eingeschalteter KI entstehen Eingang und Ablauf, einmal"
+# Zwei einfache Regeln: Jeder Beleg mit diesen Wörtern gehört zu Musterfirma Dachbau und ist eine Rechnung.
+sende POST correspondents/ '{"name":"Musterfirma Dachbau","matching_algorithm":1,"match":"Dachrinne"}' >/dev/null
+rechnung=$(api 'document_types/?page_size=100' | jq '.results[] | select(.name == "Rechnung") | .id')
+sende PATCH "document_types/$rechnung/" '{"matching_algorithm":1,"match":"Dachrinne"}' >/dev/null
+HEUTE=$(TZ=Europe/Berlin date +%F)
+
+# --- Prüfen und ergänzen ---
+lege_ab einig <<< "KENNWORTEINIG Dachrinne erneuert"
+lege_ab falsch <<< "KENNWORTFALSCH Abschlag für Strom und Wasser, Zähler neben der Dachrinne"
+lege_ab unsicher <<< "KENNWORTUNSICHER Dachrinne gereinigt"
+lege_ab fremd <<< "KENNWORTFREMD Honorar für Beratung"
+lege_ab kaputt <<< "KENNWORTKAPUTT Dachrinne gestrichen"
+erwarte KENNWORTEINIG "Musterfirma Dachbau|Rechnung||Titel KENNWORTEINIG|2025-03-14" "bestätigte Regelwerte bleiben, Titel und Datum kommen dazu"
+[ "$(gefragt KENNWORTEINIG)" = false ] || schlecht "wo Regeln und Claude übereinstimmen, reicht eine Frage ($(gefragt KENNWORTEINIG))"
+[ "$(notiz KENNWORTEINIG)" = "Claude: Zum Lernen freigegeben." ] || schlecht "Freigabe ist vermerkt ($(notiz KENNWORTEINIG))"
+gut "stimmen Regeln und Claude überein, bleibt der Wert, und der Beleg verlässt den Eingang"
+
+erwarte KENNWORTFALSCH "Stadtwerke Probe|Bescheid|Haus,Steuer|Titel KENNWORTFALSCH|2025-03-14" "falsche Regelwerte werden ersetzt"
+[ "$(gefragt KENNWORTFALSCH)" = false,true ] || schlecht "bei Abweichung prüft ein zweiter Durchgang ($(gefragt KENNWORTFALSCH))"
+[ "$(notiz KENNWORTFALSCH)" = 'Claude: Geändert: Absender „Stadtwerke Probe“ statt „Musterfirma Dachbau“; Art „Bescheid“ statt „Rechnung“; Schlagwörter „Haus“, „Steuer“ statt nichts. Zum Lernen freigegeben.' ] ||
+    schlecht "Abweichung ist am Beleg sichtbar ($(notiz KENNWORTFALSCH))"
+jq -r 'select(.regeln) | .text' "$ARBEIT/protokoll/KENNWORTFALSCH" | grep -qF '{"correspondents": "Musterfirma Dachbau", "document_types": "Rechnung", "tags": []}' ||
+    schlecht "der zweite Durchgang sieht die Werte der Regeln"
+gut "liegt eine Regel falsch, ersetzt Claude den Wert und nennt ihn am Beleg"
+
+erwarte KENNWORTUNSICHER "Musterfirma Dachbau|Rechnung|Eingang|Titel KENNWORTUNSICHER|2025-03-14" "sind sich die Durchgänge uneins, bleibt der Beleg im Eingang"
+[[ "$(notiz KENNWORTUNSICHER)" == *"Nicht zum Lernen freigegeben, der erste Durchgang las: Absender „Erfundene Quelle“"* ]] || schlecht "Grund steht am Beleg ($(notiz KENNWORTUNSICHER))"
+gut "ein falscher Vorschlag wird nicht zum Lernen freigegeben"
+
+erwarte KENNWORTFREMD "Neue Kanzlei|-|Eingang|Titel KENNWORTFREMD|2025-03-14" "nur ein Absender darf neu entstehen"
+[ "$(liste correspondents | jq -r '[.[]] | sort | join(",")')" = "Musterfirma Dachbau,Neue Kanzlei,Stadtwerke Probe" ] || schlecht "Absender ($(liste correspondents))"
+[ "$(liste tags | jq -r '[.[]] | sort | join(",")')" = "Eingang,Haus,Steuer,für Steuerberater" ] || schlecht "keine neuen Schlagwörter ($(liste tags))"
+[ "$(liste document_types | jq length)" = 7 ] || schlecht "keine neuen Arten ($(liste document_types))"
+gut "neu entsteht nur ein Absender; „für Steuerberater“ vergibt Claude nie"
+
+for _ in $(seq 30); do
+    gescheitert=$(api 'tasks/?status=failure' | jq '[(.results? // .)[] | select(.task_type == "apply_ai_suggestions")] | length')
+    [ "$gescheitert" = 1 ] && break
+    sleep 2
+done
+[ "$gescheitert" = 1 ] || schlecht "eine unbrauchbare Antwort ist als gescheiterte Aufgabe sichtbar ($gescheitert)"
+[ "$(beleg KENNWORTKAPUTT)" = "Musterfirma Dachbau|Rechnung|Eingang|kaputt|$HEUTE" ] || schlecht "nach einer unbrauchbaren Antwort bleibt der Beleg, wie er war ($(beleg KENNWORTKAPUTT))"
+gut "eine unbrauchbare Antwort kostet keinen Beleg und ist sichtbar"
+
+# --- Ausfall ---
+archiv stop vermittler 2>/dev/null
+lege_ab spaet <<< "KENNWORTSPAET Dachrinne abgedichtet"
+lege_ab hand <<< "KENNWORTHAND Gebühren der Gemeinde"
+finde KENNWORTSPAET && finde KENNWORTHAND || schlecht "ohne Vermittler kommen Belege ins Archiv"
+selbst=$(sende POST correspondents/ '{"name":"Selbst Gewählt"}' | jq .id)
+sende PATCH "documents/$(nummer KENNWORTHAND)/" "{\"correspondent\":$selbst}" >/dev/null
+sleep 12
+archiv stop --timeout 120 webserver broker db 2>/dev/null
+archiv up -d --wait --wait-timeout 150 webserver 2>/dev/null || schlecht "das Archiv startet ohne Vermittler"
+[ "$(beleg KENNWORTSPAET)" = "Musterfirma Dachbau|Rechnung|Eingang|spaet|$HEUTE" ] || schlecht "ohne Vermittler gelten die Regeln ($(beleg KENNWORTSPAET))"
+gut "ohne Vermittler kommen Belege ins Archiv und tragen, was die Regeln wissen"
+archiv up -d --no-build --no-deps --wait --wait-timeout 60 vermittler 2>/dev/null || schlecht "der Vermittler startet"
+erwarte KENNWORTSPAET "Musterfirma Dachbau|Rechnung||Titel KENNWORTSPAET|2025-03-14" "die Auswertung wird nachgeholt, auch nach einem Neustart"
+gut "die Auswertung wird nachgeholt, auch nach einem Neustart"
+erwarte KENNWORTHAND "Selbst Gewählt|Bescheid|Eingang|hand|$HEUTE" "von Hand Eingetragenes bleibt, Leeres wird gefüllt"
+[[ "$(notiz KENNWORTHAND)" == *"Claude liest: Absender „Stadtwerke Probe“ statt „Selbst Gewählt“"*"Von Hand Eingetragenes bleibt."* ]] || schlecht "Claude nennt seine Lesart ($(notiz KENNWORTHAND))"
+gut "was ein Mensch inzwischen geändert hat, bleibt"
+
+# --- Lernen ---
+archiv stop vermittler 2>/dev/null
+verwalte document_create_classifier >/dev/null || schlecht "Lernen"
+lege_ab lernt <<< "KENNWORTLERNT Abschlag für Strom und Wasser, Zähler abgelesen"
+erwarte KENNWORTLERNT "Stadtwerke Probe|Bescheid|Eingang,Haus,Steuer|lernt|$HEUTE" "die Regeln wissen allein, was Claude freigegeben hat"
+gut "aus freigegebenen Belegen lernen die Regeln, auch den neuen Absender"
+
+[ "$(gefragt KENNWORTKAPUTT)" = false ] || schlecht "eine unbrauchbare Antwort wird nicht endlos wiederholt"
+[ "$(api documents/ -G --data-urlencode 'custom_field_query=["geprüft","exact",false]' | jq .count)" = 8 ] || schlecht "„geprüft“ setzt Claude nie"
+gut "„geprüft“ bleibt bei allen Belegen offen"
+echo "Alle Prüfungen bestanden."

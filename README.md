@@ -106,7 +106,7 @@ Suchen, Ansehen und Hochladen am iPhone, ohne eigene App: [Anleitung](ANLEITUNG-
 - **Dokumenttypen:** Rechnung, Vertrag, Bescheid, Bescheinigung, Steuererklärung, Wartungsprotokoll, Sonstiges.
 - **Felder:** Steuerjahr, Steuerkategorie, Betrag, Lohnanteil, Zahlungsdatum, Zahlungsart, Frist, geprüft. Jeder neue Beleg bekommt sie leer und mit „geprüft: nein“.
 
-Bereich und Dokumenttyp schlägt Paperless mit der Zeit selbst vor. Es lernt dabei nur aus deinen eingeordneten Belegen, auf dem Server und ohne KI-Dienst. Bis genug davon da sind, ordnest du von Hand ein. Die Steuerkategorien sind Sortierfächer und sagen nichts darüber, wie etwas steuerlich zu behandeln ist.
+Bereich und Dokumenttyp schlägt Paperless mit der Zeit selbst vor. Es lernt dabei nur aus deinen eingeordneten Belegen, auf dem Server und ohne KI-Dienst. Bis genug davon da sind, ordnest du von Hand ein oder überlässt es [Claude](#vermittler-zu-claude). Die Steuerkategorien sind Sortierfächer und sagen nichts darüber, wie etwas steuerlich zu behandeln ist.
 
 Alles lässt sich in der Oberfläche anpassen. Ein erneuter Aufruf ändert nichts Vorhandenes, auch keine Auswahllisten. Er ergänzt aber, was dem Namen nach fehlt: Gelöschtes und Umbenanntes legt er wieder an.
 
@@ -191,15 +191,22 @@ Claude kann das Archiv durchsuchen, Belege lesen und auf Wunsch Tags und Felder 
 
 ## Vermittler zu Claude
 
-Ein kleiner Zusatz neben dem Archiv nimmt Fragen von Paperless entgegen und lässt sie das Programm Claude Code beantworten, über dein Claude-Abo statt über einen Schlüssel mit Abrechnung je Anfrage. Claude bekommt dabei nur den Text der Frage, keine Werkzeuge und keinen Zugriff auf das Archiv. Paperless selbst bleibt ohne Internet. **Noch fragt Paperless ihn nicht:** Das Einordnen neuer Belege kommt mit dem nächsten Schritt dazu.
+Ein kleiner Zusatz neben dem Archiv nimmt Fragen von Paperless entgegen und lässt sie das Programm Claude Code beantworten, über dein Claude-Abo statt über einen Schlüssel mit Abrechnung je Anfrage. Claude bekommt dabei nur den Text der Frage, keine Werkzeuge und keinen Zugriff auf das Archiv. Paperless selbst bleibt ohne Internet. Damit ordnet Claude neue Belege ein:
 
-**Vorher wissen:** Der Text jeder Frage geht an Anthropic. Der Vermittler läuft nur auf Servern mit x86-64 und braucht bis zu 768 MB Arbeitsspeicher.
+- **Zuerst die Regeln:** Paperless trägt ein, was seine Zuordnungsregeln und das eingebaute Lernen wissen.
+- **Dann Claude:** Es liest den Beleg, ohne diese Werte zu kennen, und ergänzt Titel und Datum. Weicht seine Lesart ab, prüft ein zweiter Durchgang beides am Beleg, und dessen Ergebnis gilt. Was sich dabei ändert, steht als Notiz am Beleg, zum Beispiel „Claude: Geändert: Art „Bescheid“ statt „Rechnung“.“
+- **Eingang:** Jeder neue Beleg trägt das Schlagwort „Eingang“. Es fällt weg, wenn der erste Durchgang das Ergebnis bestätigt; erst dann lernt Paperless aus dem Beleg. Was im Eingang bleibt, ist unsicher, der Grund steht in der Notiz. Ordne es selbst ein und nimm das Schlagwort weg.
+- **Grenzen:** Neu anlegen kann Claude nur Absender. „geprüft“ und „für Steuerberater“ setzt es nie. Was du inzwischen selbst geändert hast, bleibt.
+- **Ausfall:** Ist Claude nicht erreichbar, liegt der Beleg trotzdem im Archiv. Paperless fragt alle 15 Minuten wieder.
+
+**Vorher wissen:** Der Text jedes neuen Belegs geht an Anthropic. Der Vermittler läuft nur auf Servern mit x86-64 und braucht bis zu 768 MB Arbeitsspeicher.
 
 1. **Schlüssel erzeugen:** Auf einem Rechner mit Claude Code `claude setup-token` ausführen und im Browser bestätigen. Der Schlüssel gilt ein Jahr und kommt in die Datei `/srv/archiv/geheimnisse/ki`, nur für dich lesbar (`install -m 600 /dev/null /srv/archiv/geheimnisse/ki`, dann mit einem Editor einfügen).
 2. **Eintragen** in `/srv/archiv/konfiguration/archiv.conf`: `ARCHIV_KI_MODELL`, zum Beispiel `sonnet`. Fehlt die Zeile, steht sie samt Erklärung in [archiv.conf.example](archiv.conf.example).
 3. **Einschalten:** `sudo scripts/dienst.sh einrichten`. Startet der Vermittler nicht, sagt der Befehl das, und das Archiv läuft trotzdem.
+4. **Eingang und Ablauf anlegen:** `sudo scripts/ordnung.sh einrichten`. Belege, die schon im Archiv sind, bleiben, wie sie sind.
 
-**Abschalten:** `ARCHIV_KI_MODELL` leeren und `sudo scripts/dienst.sh einrichten`.
+**Abschalten:** `ARCHIV_KI_MODELL` leeren und `sudo scripts/dienst.sh einrichten`. Danach in Paperless das Schlagwort „Eingang“ löschen, sonst lernt es aus neuen Belegen nichts mehr.
 
 ## Sichern
 
@@ -248,7 +255,7 @@ Was die Vorlage sicherstellt:
 
 Dazu kommt im Betrieb die Netzsperre des Startdienstes: Paperless kann keine Verbindung zum Server oder zu anderen Geräten aufbauen, nur antworten. Die Anmeldung für Claude und der Vermittler dürfen zusätzlich verschlüsselt ins Internet und dort Namen nachschlagen, aber nicht ins eigene Netz. Die Sperre steht als eigene Tabelle `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), unabhängig von ufw. Lässt sie sich nicht setzen, startet nichts. Wird der Dienst `nftables` neu geladen, kommt sie von selbst wieder; wer mit `nft flush ruleset` von Hand alle Regeln löscht, braucht danach `sudo systemctl reload steuerarchiv`. Nur beim Ausprobieren ohne Startdienst fehlt sie: Dann erreicht Paperless Dienste des Servers, die dessen Firewall aus Docker-Netzen zulässt, oft den Webserver auf Port 80 und 443.
 
-Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_start.sh` (ein gescheiterter Start nennt den Grund), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts), `tests/test_ordnung.sh` (Ordnung einrichten), `tests/test_import.sh` (Import, Doppeltes, Defektes), `tests/test_uebernahme.sh` (Übernahme von einem nachgestellten Mac), `tests/test_konten.sh` (was die Konten für Claude dürfen und was nicht, gut vier Minuten), `tests/test_verbindung.sh` (wer sich anmelden darf, wenige Sekunden), `tests/test_zugang.sh` (was Claude danach mit den Belegen kann), `tests/test_vermittler.sh` (der Vermittler zu Claude mit einem Ersatzprogramm, eine halbe Minute). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung`, `umzug` und `geteilt` spielen Verschlüsselung, Startdienst, Netzsperre, nächtliche Sicherung und ein geteiltes Laufwerk durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
+Selbst prüfen, jeweils mit einem Wegwerf-Archiv und erfundenen Belegen, je gut zwei Minuten: `tests/test_archiv.sh` (Suche und Abschottung), `tests/test_start.sh` (ein gescheiterter Start nennt den Grund), `tests/test_anhalten.sh` (kein Beleg geht beim Anhalten verloren), `tests/test_laufwerk.sh` (ohne Laufwerk startet nichts), `tests/test_ordnung.sh` (Ordnung einrichten), `tests/test_import.sh` (Import, Doppeltes, Defektes), `tests/test_uebernahme.sh` (Übernahme von einem nachgestellten Mac), `tests/test_konten.sh` (was die Konten für Claude dürfen und was nicht, gut vier Minuten), `tests/test_verbindung.sh` (wer sich anmelden darf, wenige Sekunden), `tests/test_zugang.sh` (was Claude danach mit den Belegen kann), `tests/test_vermittler.sh` (der Vermittler zu Claude mit einem Ersatzprogramm, eine halbe Minute), `tests/test_einordnen.sh` (neue Belege einordnen, ebenfalls mit Ersatzprogramm, gut vier Minuten). `tests/messen_einordnen.sh sonnet` misst mit dem echten Claude, wie viele Belege richtig eingeordnet werden, und verbraucht dabei etwas vom Abo; mit einem Ordner als zweiter Angabe auch für eigene Belege. `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` und `ernstfall` spielen Sichern und Zurückspielen gegen ein nachgestelltes Ziel durch und brauchen dazu restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung`, `umzug` und `geteilt` spielen Verschlüsselung, Startdienst, Netzsperre, nächtliche Sicherung und ein geteiltes Laufwerk durch; das verändert den Rechner und läuft nur auf einem Wegwerf-Rechner.
 
 ## Mitarbeiten: Schutzprüfungen einrichten
 

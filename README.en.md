@@ -108,7 +108,7 @@ Search, view and upload documents on an iPhone with the free, open-source app [S
 - **Document types:** Rechnung (invoice), Vertrag (contract), Bescheid (official notice), Bescheinigung (certificate), Steuererklärung (tax return), Wartungsprotokoll (maintenance report), Sonstiges (other).
 - **Fields:** Steuerjahr (tax year), Steuerkategorie (tax category), Betrag (amount), Lohnanteil (labour share), Zahlungsdatum (payment date), Zahlungsart (payment method), Frist (deadline), geprüft (checked). Every new document gets them empty and with "geprüft: no".
 
-Over time Paperless suggests area and document type by itself. It learns only from the documents you have filed, on the server and without any AI service. Until there are enough of them, you file by hand. The tax categories are pigeonholes and say nothing about how something is treated for tax.
+Over time Paperless suggests area and document type by itself. It learns only from the documents you have filed, on the server and without any AI service. Until there are enough of them, you file by hand or leave it to [Claude](#relay-to-claude). The tax categories are pigeonholes and say nothing about how something is treated for tax.
 
 Everything can be adjusted in the web interface. Running the command again changes nothing that exists, including the lists of choices. It does add whatever is missing by name: anything deleted or renamed is created again.
 
@@ -193,15 +193,22 @@ Claude can search the archive, read documents and, if you want, maintain tags an
 
 ## Relay to Claude
 
-A small add-on next to the archive takes questions from Paperless and has the Claude Code program answer them, using your Claude subscription instead of a key billed per request. Claude only gets the text of the question, no tools and no access to the archive. Paperless itself stays without internet. **Paperless does not ask it yet:** filing new documents comes with the next step.
+A small add-on next to the archive takes questions from Paperless and has the Claude Code program answer them, using your Claude subscription instead of a key billed per request. Claude only gets the text of the question, no tools and no access to the archive. Paperless itself stays without internet. This is how Claude files new documents:
 
-**Know this first:** The text of every question is sent to Anthropic. The relay only runs on x86-64 servers and needs up to 768 MB of memory.
+- **Rules first:** Paperless fills in what its matching rules and built-in learning know.
+- **Then Claude:** It reads the document without knowing those values and adds title and date. If its reading differs, a second pass checks both against the document, and that result counts. Whatever changes is noted on the document, in German, for example „Claude: Geändert: Art „Bescheid“ statt „Rechnung“.“
+- **Inbox:** Every new document carries the tag "Eingang" (inbox). It is removed when the first pass confirms the result; only then does Paperless learn from the document. Whatever stays in the inbox is uncertain, and the note says why. File it yourself and remove the tag.
+- **Limits:** Claude can only create new correspondents. It never sets "geprüft" (checked) or "für Steuerberater" (for the tax adviser). Whatever you have changed yourself in the meantime stays.
+- **Outage:** If Claude cannot be reached, the document is still in the archive. Paperless asks again every 15 minutes.
+
+**Know this first:** The text of every new document is sent to Anthropic. The relay only runs on x86-64 servers and needs up to 768 MB of memory.
 
 1. **Create the key:** On a computer with Claude Code, run `claude setup-token` and confirm in the browser. The key is valid for one year and goes into the file `/srv/archiv/geheimnisse/ki`, readable only by you (`install -m 600 /dev/null /srv/archiv/geheimnisse/ki`, then paste it with an editor).
 2. **Fill in** `/srv/archiv/konfiguration/archiv.conf`: `ARCHIV_KI_MODELL`, for example `sonnet`. If the line is missing, copy it from [archiv.conf.example](archiv.conf.example).
 3. **Switch on:** `sudo scripts/dienst.sh einrichten`. If the relay does not start, the command says so, and the archive runs anyway.
+4. **Create inbox and workflow:** `sudo scripts/ordnung.sh einrichten`. Documents already in the archive stay as they are.
 
-**Switch off:** empty `ARCHIV_KI_MODELL` and run `sudo scripts/dienst.sh einrichten`.
+**Switch off:** empty `ARCHIV_KI_MODELL` and run `sudo scripts/dienst.sh einrichten`. Then delete the tag "Eingang" in Paperless, otherwise it learns nothing more from new documents.
 
 ## Backups
 
@@ -250,7 +257,7 @@ What the template ensures:
 
 In regular operation the startup service adds a network block: Paperless cannot open connections to the server or to other devices, it can only answer. The sign-in for Claude and the relay may additionally reach the internet over encrypted connections and look up names there, but not your own network. The block is a separate table called `steuerarchiv` in nftables (`sudo nft list table inet steuerarchiv`), independent of ufw. If it cannot be set, nothing starts. If the `nftables` service is reloaded, the block comes back by itself; if you delete all rules by hand with `nft flush ruleset`, run `sudo systemctl reload steuerarchiv` afterwards. It is missing only when you try things out without the startup service: Paperless can then reach services on the server that its firewall allows from Docker networks, often the web server on ports 80 and 443.
 
-Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_start.sh` (a failed start names the reason), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive), `tests/test_ordnung.sh` (setting up the scheme), `tests/test_import.sh` (import, duplicates, damaged files), `tests/test_uebernahme.sh` (copying from a simulated Mac), `tests/test_konten.sh` (what the accounts for Claude may and may not do, a good four minutes), `tests/test_verbindung.sh` (who may sign in, a few seconds), `tests/test_zugang.sh` (what Claude can then do with the documents), `tests/test_vermittler.sh` (the relay to Claude with a stand-in program, half a minute). `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung`, `umzug` and `geteilt` run through encryption, startup service, network block, nightly backup and a shared drive; this changes the computer and only runs on a throwaway machine.
+Check it yourself, each time with a throwaway archive and made-up documents, a good two minutes each: `tests/test_archiv.sh` (search and isolation), `tests/test_start.sh` (a failed start names the reason), `tests/test_anhalten.sh` (no document is lost when stopping), `tests/test_laufwerk.sh` (nothing starts without the drive), `tests/test_ordnung.sh` (setting up the scheme), `tests/test_import.sh` (import, duplicates, damaged files), `tests/test_uebernahme.sh` (copying from a simulated Mac), `tests/test_konten.sh` (what the accounts for Claude may and may not do, a good four minutes), `tests/test_verbindung.sh` (who may sign in, a few seconds), `tests/test_zugang.sh` (what Claude can then do with the documents), `tests/test_vermittler.sh` (the relay to Claude with a stand-in program, half a minute), `tests/test_einordnen.sh` (filing new documents, also with a stand-in program, a good four minutes). `tests/messen_einordnen.sh sonnet` measures with the real Claude how many documents are filed correctly and uses a little of your subscription; give a folder as second argument to measure your own documents. `tests/test_sicherung.sh sichern`, `beschaedigt`, `probe` and `ernstfall` run through backing up and restoring against a simulated destination and need restic. `tests/test_dienst.sh anlegen`, `ausfall`, `docker`, `netz`, `sicherung`, `umzug` and `geteilt` run through encryption, startup service, network block, nightly backup and a shared drive; this changes the computer and only runs on a throwaway machine.
 
 ## Contributing: set up the safety checks
 

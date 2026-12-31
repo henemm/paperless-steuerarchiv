@@ -87,7 +87,7 @@ gut "der Server hat keine IPv4-Adresse im internen Netz"
 for c in $(archiv ps -q); do docker diff "$c"; done > "$ARBEIT/diff"
 fremd=$(grep -v -E -e '\.pyc$|/__pycache__$' \
     -e '^C /usr(/local(/lib(/python3.*)?)?|/src(/paperless(/src(/.*)?)?)?)?$' \
-    -e '^A /usr/src/paperless/src/steuerarchiv_sperre$' -e '^C /usr/src/paperless/\.gnupg$' -e '^C /run(/postgresql)?$' -e '^(C /etc|[AC] /etc/(passwd|group|shadow|gshadow)-?)$' \
+    -e '^A /usr/src/paperless/src/steuerarchiv_(sperre|einordnen)$' -e '^C /usr/src/paperless/\.gnupg$' -e '^C /run(/postgresql)?$' -e '^(C /etc|[AC] /etc/(passwd|group|shadow|gshadow)-?)$' \
     -e '^A /run/(secrets(/(datenbank|sitzungen))?|postgresql/\.s\.PGSQL\.5432(\.lock)?)$' "$ARBEIT/diff" || true)
 [ -z "$fremd" ] || { echo "$fremd" | head -20 >&2; schlecht "nichts Unerwartetes auf der Systemplatte"; }
 gut "nichts Unerwartetes auf der Systemplatte"
