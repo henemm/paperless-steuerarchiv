@@ -373,15 +373,29 @@ def verbinde_neu():
         ablage.merke(db, sitzung={"id": "sitzung-2", "bis": time.time() + 86400}, stoerung=None)
 
 
-beginne(*viele)
-ersatz.waehrend = {3: verbinde_neu}
-bank.abrufen()
-pruefe(frage("SELECT uid, historie_offen FROM konten") == [("konto-neu", 1)] and not zustand("erfolg"), "wird währenddessen neu verbunden, bleibt die neue Historie offen")
-beginne(*viele)
-ersatz.waehrend, ersatz.stoerungen = {1: verbinde_neu}, {1: (401, {"error": "EXPIRED_SESSION"}, {})}
-bank.abrufen()
-pruefe(zustand("stoerung") is None, "und das Ende der alten Zustimmung gilt nicht für die neue")
+def trenne():
+    with ablage.ablage() as db:
+        db.execute("UPDATE konten SET uid = NULL")
+        ablage.merke(db, sitzung=None)
 
+
+def zugaenge():
+    return [a[1].split("/")[2] for a in ersatz.aufrufe]
+
+
+for was, stoerungen in (("neu verbunden", {}), ("die alte Zustimmung beendet", {2: (401, {"error": "EXPIRED_SESSION"}, {})})):
+    beginne(*viele)
+    ersatz.umsaetze["konto-neu"] = viele
+    ersatz.waehrend, ersatz.stoerungen = {2: verbinde_neu}, stoerungen
+    pruefe(bank.abrufen() is None and zugaenge() == ["konto-a"] * 2 + ["konto-neu"] * 3 and len(bestand()) == 250 and frage("SELECT uid, historie_offen FROM konten") == [("konto-neu", 0)]
+           and zustand("stoerung") is None, f"wird währenddessen {was}, beginnt der Abruf mit der neuen von vorn")
+for was, wann, stoerungen in (("mitten im Blättern", 2, {}), ("bei der letzten Seite", 3, {}), ("vor einem neuen Versuch", 1, {1: (500, {"error": "ASPSP_ERROR"}, {})})):
+    beginne(*viele)
+    with ablage.ablage() as db:
+        db.execute("INSERT INTO konten VALUES ('zweites', 'konto-b', 1, NULL, '{}')")
+    ersatz.umsaetze["konto-b"] = viele
+    ersatz.waehrend, ersatz.stoerungen = {wann: trenne}, stoerungen
+    pruefe(bank.abrufen() == "NICHT_VERBUNDEN" and zugaenge() == ["konto-a"] * wann and not bestand() and not zustand("erfolg"), f"wird {was} getrennt, geht nichts mehr hinaus und nichts wird abgelegt")
 
 
 def probiere():

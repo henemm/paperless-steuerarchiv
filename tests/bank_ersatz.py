@@ -25,12 +25,16 @@ class Anbieter:
         self.stoerungen = {}  # Nummer des Aufrufs seit leere() -> (Status, Körper, Kopfzeilen)
         self.waehrend = {}  # Nummer des Aufrufs -> was während der Antwort noch geschieht
         self.aufrufe = []
+        self.banken = [{"name": "Andere Bank", "country": "DE", "maximum_consent_validity": 60}, {"name": "Musterbank", "country": "DE", "maximum_consent_validity": 180 * 86400}]
+        self.wunsch = None  # Inhalt der letzten Anmeldung
+        self.ziel = "https://bank.example/bestaetigen?vorgang=1"
+        self.sitzungen = {}  # Code nach der Rückkehr -> Antwort, jeder gilt einmal
         aussen = self
 
         class Antwort(BaseHTTPRequestHandler):
             def do_GET(self):
-                self.rfile.read(int(self.headers.get("Content-Length") or 0))
-                status, koerper, koepfe = aussen.antworte(self.command, urlsplit(self.path), self.headers)
+                inhalt = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                status, koerper, koepfe = aussen.antworte(self.command, urlsplit(self.path), self.headers, inhalt)
                 daten = koerper if isinstance(koerper, bytes) else json.dumps(koerper).encode()
                 self.send_response(status)
                 for name, wert in {**koepfe, "Content-Length": str(len(daten))}.items():
@@ -65,7 +69,7 @@ class Anbieter:
         return (echt and oben == {"typ": "JWT", "alg": "RS256", "kid": self.app} and inhalt["iss"] == "enablebanking.com"
                 and inhalt["aud"] == "api.enablebanking.com" and inhalt["iat"] <= time.time() < inhalt["exp"] <= inhalt["iat"] + 86400)
 
-    def antworte(self, methode, ziel, koepfe):
+    def antworte(self, methode, ziel, koepfe, inhalt):
         fragen = dict(parse_qsl(ziel.query))
         self.aufrufe.append((methode, ziel.path, fragen))
         if not self.ausweis_gilt(koepfe.get("Authorization", "")):
@@ -74,6 +78,14 @@ class Anbieter:
         if len(self.aufrufe) in self.stoerungen:
             return self.stoerungen[len(self.aufrufe)]
         teile = ziel.path.strip("/").split("/")
+        if (methode, ziel.path) == ("GET", "/aspsps"):
+            return 200, {"aspsps": [b for b in self.banken if not isinstance(b, dict) or b["country"] == fragen["country"]]}, {}
+        if (methode, ziel.path) == ("POST", "/auth"):
+            self.wunsch = inhalt
+            return 200, {"url": self.ziel, "authorization_id": "vorgang-1", "psu_id_hash": "x"}, {}
+        if (methode, ziel.path) == ("POST", "/sessions"):
+            sitzung = self.sitzungen.pop(inhalt["code"], None)
+            return (200, sitzung, {}) if sitzung else (422, {"error": "WRONG_AUTHORIZATION_CODE"}, {})
         if methode == "DELETE" and teile[0] == "sessions":
             return 200, {"message": "OK"}, {}
         if methode == "GET" and teile[0] == "accounts" and teile[2:] == ["transactions"] and teile[1] in self.umsaetze:

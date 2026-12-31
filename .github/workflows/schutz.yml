@@ -34,6 +34,8 @@ jobs:
         run: tests/test_anbieter.sh
       - name: Test der Bankverbindung
         run: tests/test_bank.sh
+      - name: Test der Zustimmung bei der Bank
+        run: tests/test_zustimmung.sh
       - name: Ganze Historie prüfen
         run: |
           touch /tmp/leer.txt

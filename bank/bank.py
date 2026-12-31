@@ -27,10 +27,24 @@ def schliesse():
             merke(db, schliessen=[k for k in lies(db, "schliessen") if k != kennung])
 
 
-def blaettere(konto, fragen):
+class Abgeloest(Exception):
+    pass
+
+
+def gilt_noch(db, sitzung):
+    """Während eines Abrufs kann getrennt oder neu verbunden werden. Mit der alten Zustimmung wird dann nichts mehr geholt oder abgelegt."""
+    if lies(db, "sitzung") != sitzung:
+        raise Abgeloest
+
+
+def blaettere(konto, sitzung, fragen):
+    def vorher():
+        with ablage() as db:
+            gilt_noch(db, sitzung)
+
     gesehen = set()
     while True:
-        antwort = rufe_geduldig("GET", f"/accounts/{konto['uid']}/transactions", fragen)
+        antwort = rufe_geduldig("GET", f"/accounts/{konto['uid']}/transactions", fragen, vorher=vorher)
         liste, weiter = antwort.get("transactions"), antwort.get("continuation_key")
         if not isinstance(liste, list) or not isinstance(weiter, str | None):
             raise Stoerung("ANTWORT_UNBRAUCHBAR")
@@ -43,7 +57,7 @@ def blaettere(konto, fragen):
         fragen = {**fragen, "continuation_key": weiter}
 
 
-def hole(konto):
+def hole(konto, sitzung):
     heute, gebucht, andere, stoerung, vollstaendig = datetime.now(UTC).date(), [], [], None, False
     von, fragen = None, {"strategy": "longest"}
     if not konto["historie_offen"]:
@@ -53,7 +67,7 @@ def hole(konto):
             von = beginn.isoformat()
             fragen = {"strategy": "default", "date_from": von}
     try:
-        for roh in blaettere(konto, fragen):
+        for roh in blaettere(konto, sitzung, fragen):
             # Ein unlesbarer Umsatz hält die übrigen nicht auf, der Abruf gilt aber als gestört.
             try:
                 if not isinstance(roh, dict) or not isinstance(roh.get("status"), str):
@@ -67,10 +81,12 @@ def hole(konto):
         vollstaendig = True
     except Stoerung as grund:
         if grund.kennung == "WRONG_TRANSACTIONS_PERIOD" and von:
-            return hole({**konto, "historie_offen": 1})
+            return hole({**konto, "historie_offen": 1}, sitzung)
         stoerung = grund
     # Auch ein Teil zählt: Der Rest kommt beim nächsten Mal dazu, doppelt wird dabei nichts.
     with ablage() as db:
+        db.execute("BEGIN IMMEDIATE")
+        gilt_noch(db, sitzung)
         if gebucht:
             erster = min(u["gruppe"][0] for u in gebucht)
             uebernimm(db, konto["kennung"], gebucht, min(von or erster, erster), vollstaendig)
@@ -83,39 +99,47 @@ def hole(konto):
         raise stoerung
 
 
-def hole_alle(konten):
+def hole_alle(konten, sitzung):
     """Ein gestörtes Konto hält die anderen nicht auf, eine beendete Zustimmung schon. Gibt die erste Störung zurück."""
     erste = None if konten else "NO_ACCOUNTS_ADDED"
     for konto in konten:
         try:
-            hole(konto)
+            hole(konto, sitzung)
         except Stoerung as grund:
             if grund.kennung in BEENDET:
                 return grund.kennung
             erste = erste or grund.kennung
-        except Exception:
+        except Exception:  # auch Abgeloest, das prüft hole_einmal am Ende selbst
             erste = erste or "INTERN"
     return erste
+
+
+def hole_einmal():
+    schliesse()
+    with ablage() as db:
+        db.execute("BEGIN")  # Verbindung und Konten aus demselben Augenblick
+        sitzung, konten = lies(db, "sitzung"), db.execute("SELECT * FROM konten WHERE uid IS NOT NULL").fetchall()
+        widerruf = "WIDERRUF_OFFEN" if lies(db, "schliessen") else None
+    if not sitzung:
+        return widerruf or "NICHT_VERBUNDEN"
+    stoerung = "EXPIRED_SESSION" if sitzung["bis"] < time.time() else hole_alle(konten, sitzung)
+    with ablage() as db:
+        db.execute("BEGIN IMMEDIATE")
+        gilt_noch(db, sitzung)
+        merke(db, stoerung=stoerung or widerruf, **({} if stoerung else {"erfolg": time.time()}))
+    return stoerung or widerruf
 
 
 def abrufen():
     """Holt alle Konten und gibt die Kennung der ersten Störung zurück, sonst None."""
     with allein():
-        schliesse()
-        with ablage() as db:
-            sitzung, konten = lies(db, "sitzung"), db.execute("SELECT * FROM konten WHERE uid IS NOT NULL").fetchall()
-            widerruf = "WIDERRUF_OFFEN" if lies(db, "schliessen") else None
-        if not sitzung:
+        while True:
+            try:
+                ergebnis = hole_einmal()
+            except Abgeloest:
+                continue  # inzwischen getrennt oder neu verbunden, also mit dem neuen Stand noch einmal
             sichere()
-            return widerruf or "NICHT_VERBUNDEN"
-        stoerung = "EXPIRED_SESSION" if sitzung["bis"] < time.time() else hole_alle(konten)
-        with ablage() as db:
-            db.execute("BEGIN IMMEDIATE")
-            # Während des Abrufs kann neu verbunden worden sein, dann gilt dieses Ergebnis nicht mehr.
-            if lies(db, "sitzung") == sitzung:
-                merke(db, stoerung=stoerung or widerruf, **({} if stoerung else {"erfolg": time.time()}))
-        sichere()
-        return stoerung or widerruf
+            return ergebnis
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["abrufen"]:
