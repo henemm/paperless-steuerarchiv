@@ -217,6 +217,7 @@ Good to know:
 - The export doubles the space your documents take up on the drive. A backup only runs if there is also free space equal to the size of the documents, because renamed documents are in the export twice for a while. The practice restore needs about twice that.
 - All old backups are kept, nothing is cleaned up automatically. Unchanged files take up space at the destination only once.
 - If the nightly backup fails, `/etc/steuerarchiv/melden` is given a sentence about it. `journalctl -u steuerarchiv-sicherung` states the reason, `/srv/archiv/sicherung/protokoll` has the details. They are not in the system log because they can contain file names.
+- Before each export the backup compares every file with its checksum. If one is damaged or missing, `/etc/steuerarchiv/melden` is told once how many documents are affected and their numbers, never their titles. While the problem lasts they are also listed in `/var/lib/steuerarchiv/beschaedigt`. The earlier, intact version is in the older snapshots (`--stand`).
 - If no backup runs at all, nothing will tell you. Have your monitoring check `/var/lib/steuerarchiv/sicherung-ok`: it holds the time of the last complete backup in seconds since 1970.
 
 ### Emergency: server or drive lost
