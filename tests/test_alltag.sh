@@ -127,8 +127,12 @@ printf 'from documents.models import Document\nfrom django.contrib.auth.models i
 [ "$(lies alltag 'documents/?query=Zahnarzt' .count)" = 0 ] || schlecht "Vorbedingung: die Suche kennt den neuen Eigentümer noch nicht"
 meldung=$(konten alltag 2>&1) || schlecht "zweiter Lauf endet ohne Fehler: $meldung"
 [ "$meldung" = "Das Alltagskonto ist eingerichtet." ] || schlecht "zweites Einrichten legt nichts an"
-[ "$(lies alltag 'documents/?query=Zahnarzt' .count)" = 1 ] || { echo "DIAG count=$(jq .count "$ARBEIT/antwort") owner=$(lies test "documents/$K/" .owner) konto=$konto meldung=$meldung"; sleep 20
-    echo "DIAG spaeter=$(lies alltag 'documents/?query=Zahnarzt' .count) verwalter=$(lies test 'documents/?query=Zahnarzt' .count)"; schlecht "noch einmal aufgerufen holt die Suche Liegengebliebenes nach"; }
+# Der Webserver liest einen neuen Stand der Suche, den ein anderer Prozess geschrieben hat, erst kurz danach ein.
+for _ in $(seq 20); do
+    [ "$(lies alltag 'documents/?query=Zahnarzt' .count)" = 1 ] && break
+    sleep 0.5
+done
+[ "$(lies alltag 'documents/?query=Zahnarzt' .count)" = 1 ] || schlecht "noch einmal aufgerufen holt die Suche Liegengebliebenes nach"
 klappt als alltag DELETE "documents/$L/"
 klappt als test GET "documents/$S/"
 klappt json test PATCH "documents/$S/" '{"title":"Strom"}'
