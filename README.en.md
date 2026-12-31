@@ -198,7 +198,7 @@ A small add-on next to the archive takes questions from Paperless and has the Cl
 - **Rules first:** Paperless fills in what its matching rules and built-in learning know.
 - **Then Claude:** It reads the document without knowing those values and adds title and date. If its reading differs, a second pass checks both against the document, and that result counts. Whatever changes is noted on the document, in German, for example „Claude: Geändert: Art „Bescheid“ statt „Rechnung“.“
 - **Inbox:** Every new document carries the tag "Eingang" (inbox). It is removed when the first pass confirms the result; only then does Paperless learn from the document. Whatever stays in the inbox is uncertain, and the note says why. File it yourself and remove the tag.
-- **Limits:** Claude can only create new correspondents. It never sets "geprüft" (checked) or "für Steuerberater" (for the tax adviser). Whatever you have changed yourself in the meantime stays.
+- **Limits:** Claude can only create new correspondents. It never sets "geprüft" (checked) or "für Steuerberater" (for the tax adviser). Whatever you chose when uploading or have changed yourself in the meantime stays.
 - **Outage:** If Claude cannot be reached, the document is still in the archive. Paperless asks again every 15 minutes.
 
 **Know this first:** The text of every new document is sent to Anthropic. The relay only runs on x86-64 servers and needs up to 768 MB of memory.
@@ -208,7 +208,7 @@ A small add-on next to the archive takes questions from Paperless and has the Cl
 3. **Switch on:** `sudo scripts/dienst.sh einrichten`. If the relay does not start, the command says so, and the archive runs anyway.
 4. **Create inbox and workflow:** `sudo scripts/ordnung.sh einrichten`. Documents already in the archive stay as they are.
 
-**Switch off:** empty `ARCHIV_KI_MODELL` and run `sudo scripts/dienst.sh einrichten`. Then delete the tag "Eingang" in Paperless, otherwise it learns nothing more from new documents.
+**Switch off:** empty `ARCHIV_KI_MODELL` and run `sudo scripts/dienst.sh einrichten`. New documents then still carry "Eingang", and Paperless only learns from them once you remove it after filing. If you do not want that, first file everything in the inbox and then delete the tag. If you delete it earlier, Paperless also learns from what was still uncertain.
 
 ## Backups
 

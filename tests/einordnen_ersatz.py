@@ -23,6 +23,10 @@ ANTWORTEN = {
     # In unbrauchbarer Form.
     "KENNWORTKAPUTT": [None],
     "KENNWORTSPAET": [RECHNUNG],
+    # Beim Hochladen war schon anderes gewählt.
+    "KENNWORTWAHL": [("Stadtwerke Probe", "Bescheid", ["Steuer"])] * 2,
+    # Nichts erkannt.
+    "KENNWORTLERNT": [(None, None, [])] * 2,
     "KENNWORTHAND": [("Stadtwerke Probe", "Bescheid", ["Steuer"])] * 2,
 }
 
@@ -38,7 +42,7 @@ if antwort:
     # Wie das echte Modell: Bei Vorhandenem steht die Nummer dabei.
     nummern = {name: int(nummer) for nummer, name in re.findall(r'\{"id": (\d+), "name": "([^"]+)"\}', text)}
     ergebnis["structured_output"] = {"title": f"Titel {kennwort}", "dates": ["2025-03-14"], "storage_paths": ["Keller"]}
-    for ziel, einzahl, liste in (("correspondents", "correspondent", [absender]), ("document_types", "document_type", [art]), ("tags", "tag", tags)):
+    for ziel, einzahl, liste in (("correspondents", "correspondent", [absender] if absender else []), ("document_types", "document_type", [art] if art else []), ("tags", "tag", tags)):
         bekannt = [name for name in liste if name in nummern]
         ergebnis["structured_output"] |= {ziel: liste, f"matched_{ziel}": bekannt, f"{einzahl}_ids": [nummern[name] for name in bekannt]}
 print(json.dumps(ergebnis))

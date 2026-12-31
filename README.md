@@ -196,7 +196,7 @@ Ein kleiner Zusatz neben dem Archiv nimmt Fragen von Paperless entgegen und läs
 - **Zuerst die Regeln:** Paperless trägt ein, was seine Zuordnungsregeln und das eingebaute Lernen wissen.
 - **Dann Claude:** Es liest den Beleg, ohne diese Werte zu kennen, und ergänzt Titel und Datum. Weicht seine Lesart ab, prüft ein zweiter Durchgang beides am Beleg, und dessen Ergebnis gilt. Was sich dabei ändert, steht als Notiz am Beleg, zum Beispiel „Claude: Geändert: Art „Bescheid“ statt „Rechnung“.“
 - **Eingang:** Jeder neue Beleg trägt das Schlagwort „Eingang“. Es fällt weg, wenn der erste Durchgang das Ergebnis bestätigt; erst dann lernt Paperless aus dem Beleg. Was im Eingang bleibt, ist unsicher, der Grund steht in der Notiz. Ordne es selbst ein und nimm das Schlagwort weg.
-- **Grenzen:** Neu anlegen kann Claude nur Absender. „geprüft“ und „für Steuerberater“ setzt es nie. Was du inzwischen selbst geändert hast, bleibt.
+- **Grenzen:** Neu anlegen kann Claude nur Absender. „geprüft“ und „für Steuerberater“ setzt es nie. Was du beim Hochladen gewählt oder inzwischen selbst geändert hast, bleibt.
 - **Ausfall:** Ist Claude nicht erreichbar, liegt der Beleg trotzdem im Archiv. Paperless fragt alle 15 Minuten wieder.
 
 **Vorher wissen:** Der Text jedes neuen Belegs geht an Anthropic. Der Vermittler läuft nur auf Servern mit x86-64 und braucht bis zu 768 MB Arbeitsspeicher.
@@ -206,7 +206,7 @@ Ein kleiner Zusatz neben dem Archiv nimmt Fragen von Paperless entgegen und läs
 3. **Einschalten:** `sudo scripts/dienst.sh einrichten`. Startet der Vermittler nicht, sagt der Befehl das, und das Archiv läuft trotzdem.
 4. **Eingang und Ablauf anlegen:** `sudo scripts/ordnung.sh einrichten`. Belege, die schon im Archiv sind, bleiben, wie sie sind.
 
-**Abschalten:** `ARCHIV_KI_MODELL` leeren und `sudo scripts/dienst.sh einrichten`. Danach in Paperless das Schlagwort „Eingang“ löschen, sonst lernt es aus neuen Belegen nichts mehr.
+**Abschalten:** `ARCHIV_KI_MODELL` leeren und `sudo scripts/dienst.sh einrichten`. Neue Belege tragen dann weiter „Eingang“, und Paperless lernt erst aus ihnen, wenn du es nach dem Einordnen wegnimmst. Willst du das nicht, ordne zuerst alles im Eingang ein und lösche danach das Schlagwort. Löschst du es früher, lernt Paperless auch aus dem, was noch unsicher war.
 
 ## Sichern
 

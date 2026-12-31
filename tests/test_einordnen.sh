@@ -77,6 +77,10 @@ lege_ab falsch <<< "KENNWORTFALSCH Abschlag für Strom und Wasser, Zähler neben
 lege_ab unsicher <<< "KENNWORTUNSICHER Dachrinne gereinigt"
 lege_ab fremd <<< "KENNWORTFREMD Honorar für Beratung"
 lege_ab kaputt <<< "KENNWORTKAPUTT Dachrinne gestrichen"
+gewaehlt=$(sende POST correspondents/ '{"name":"Beim Hochladen Gewählt"}' | jq .id)
+haus=$(api 'tags/?page_size=100' | jq '.results[] | select(.name == "Haus") | .id')
+echo "KENNWORTWAHL Dachrinne vermessen" > "$ARBEIT/wahl.txt"
+api documents/post_document/ -F "document=@$ARBEIT/wahl.txt" -F "title=Mein Titel" -F "correspondent=$gewaehlt" -F "tags=$haus" >/dev/null || schlecht "Hochladen mit Angaben"
 erwarte KENNWORTEINIG "Musterfirma Dachbau|Rechnung||Titel KENNWORTEINIG|2025-03-14" "bestätigte Regelwerte bleiben, Titel und Datum kommen dazu"
 [ "$(gefragt KENNWORTEINIG)" = false ] || schlecht "wo Regeln und Claude übereinstimmen, reicht eine Frage ($(gefragt KENNWORTEINIG))"
 [ "$(notiz KENNWORTEINIG)" = "Claude: Zum Lernen freigegeben." ] || schlecht "Freigabe ist vermerkt ($(notiz KENNWORTEINIG))"
@@ -95,9 +99,12 @@ erwarte KENNWORTUNSICHER "Musterfirma Dachbau|Rechnung|Eingang|Titel KENNWORTUNS
 gut "ein falscher Vorschlag wird nicht zum Lernen freigegeben"
 
 erwarte KENNWORTFREMD "Neue Kanzlei|-|Eingang|Titel KENNWORTFREMD|2025-03-14" "nur ein Absender darf neu entstehen"
-[ "$(liste correspondents | jq -r '[.[]] | sort | join(",")')" = "Musterfirma Dachbau,Neue Kanzlei,Stadtwerke Probe" ] || schlecht "Absender ($(liste correspondents))"
+[ "$(liste correspondents | jq -r '[.[]] | sort | join(",")')" = "Beim Hochladen Gewählt,Musterfirma Dachbau,Neue Kanzlei,Stadtwerke Probe" ] || schlecht "Absender ($(liste correspondents))"
 [ "$(liste tags | jq -r '[.[]] | sort | join(",")')" = "Eingang,Haus,Steuer,für Steuerberater" ] || schlecht "keine neuen Schlagwörter ($(liste tags))"
 [ "$(liste document_types | jq length)" = 7 ] || schlecht "keine neuen Arten ($(liste document_types))"
+erwarte KENNWORTWAHL "Beim Hochladen Gewählt|Bescheid|Eingang,Haus,Steuer|Mein Titel|2025-03-14" "beim Hochladen Gewähltes bleibt, der Rest wird ergänzt"
+[[ "$(notiz KENNWORTWAHL)" == *"Claude liest: Absender „Stadtwerke Probe“ statt „Beim Hochladen Gewählt“"*"Nicht zum Lernen freigegeben"* ]] || schlecht "Claude nennt seine Lesart ($(notiz KENNWORTWAHL))"
+gut "was beim Hochladen gewählt war, bleibt"
 gut "neu entsteht nur ein Absender; „für Steuerberater“ vergibt Claude nie"
 
 for _ in $(seq 30); do
@@ -134,8 +141,11 @@ verwalte document_create_classifier >/dev/null || schlecht "Lernen"
 lege_ab lernt <<< "KENNWORTLERNT Abschlag für Strom und Wasser, Zähler abgelesen"
 erwarte KENNWORTLERNT "Stadtwerke Probe|Bescheid|Eingang,Haus,Steuer|lernt|$HEUTE" "die Regeln wissen allein, was Claude freigegeben hat"
 gut "aus freigegebenen Belegen lernen die Regeln, auch den neuen Absender"
+archiv up -d --no-build --no-deps --wait --wait-timeout 60 vermittler 2>/dev/null || schlecht "der Vermittler startet"
+erwarte KENNWORTLERNT "Stadtwerke Probe|Bescheid|Eingang,Haus,Steuer|Titel KENNWORTLERNT|2025-03-14" "erkennt Claude nichts, bleiben die Regelwerte"
+gut "erkennt Claude nichts, bleiben die Regelwerte, und der Beleg bleibt im Eingang"
 
 [ "$(gefragt KENNWORTKAPUTT)" = false ] || schlecht "eine unbrauchbare Antwort wird nicht endlos wiederholt"
-[ "$(api documents/ -G --data-urlencode 'custom_field_query=["geprüft","exact",false]' | jq .count)" = 8 ] || schlecht "„geprüft“ setzt Claude nie"
+[ "$(api documents/ -G --data-urlencode 'custom_field_query=["geprüft","exact",false]' | jq .count)" = 9 ] || schlecht "„geprüft“ setzt Claude nie"
 gut "„geprüft“ bleibt bei allen Belegen offen"
 echo "Alle Prüfungen bestanden."

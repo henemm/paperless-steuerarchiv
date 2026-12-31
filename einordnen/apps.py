@@ -13,6 +13,7 @@ import json
 import os
 from datetime import date
 from difflib import SequenceMatcher
+from pathlib import Path
 
 from django.apps import AppConfig
 
@@ -129,13 +130,16 @@ def unterschiede(gilt, statt):
 
 
 def geht_spaeter(fehler):
-    """Netz, Anmeldung und Kontingent erholen sich. Alles andere scheitert sichtbar, der Beleg bleibt im Eingang."""
+    """Netz, Anmeldung und Kontingent erholen sich, 400 steht für eine falsche Einstellung, etwa ein vertipptes Modell.
+
+    Alles andere scheitert sichtbar, der Beleg bleibt im Eingang.
+    """
     from httpx import TransportError
     from openai import APIConnectionError
     from paperless_ai.exceptions import LLMTimeoutError
 
     status = getattr(fehler.__cause__, "status_code", None) or 0
-    return isinstance(fehler, LLMTimeoutError | APIConnectionError | TransportError) or status == 429 or status >= 500
+    return isinstance(fehler, LLMTimeoutError | APIConnectionError | TransportError) or status in (400, 429) or status >= 500
 
 
 def von_hand_geaendert(beleg):
@@ -144,15 +148,37 @@ def von_hand_geaendert(beleg):
     return LogEntry.objects.get_for_object(beleg).filter(action=LogEntry.Action.UPDATE, actor__isnull=False).exists()
 
 
+def von_menschen(beleg, listen):
+    """Angaben, die bleiben: nach einer Änderung von Hand alle, sonst was schon beim Hochladen gewählt war.
+
+    Das Hochladen hinterlässt keinen Namen im Verlauf. Gewählt ist deshalb, was die Regeln selbst nicht eintragen würden.
+    """
+    from documents.classifier import load_classifier
+    from documents.matching import match_correspondents, match_document_types, match_tags
+
+    stand = eingetragen(beleg, listen)
+    if von_hand_geaendert(beleg):
+        return {"title", "created", "correspondent", "document_type"}, None
+    lernstand = load_classifier()
+    fest = set()
+    if beleg.title != Path(beleg.original_filename or "").stem[:127]:
+        fest.add("title")
+    if stand["correspondents"] not in [None, *match_correspondents(beleg, lernstand)]:
+        fest.add("correspondent")
+    if stand["document_types"] not in [None, *match_document_types(beleg, lernstand)]:
+        fest.add("document_type")
+    return fest, stand["tags"] - set(match_tags(beleg, lernstand))
+
+
 def trage_ein(aktion, beleg, lesung, listen):
     """Gibt die geänderten Angaben zurück. Was ein Mensch inzwischen geändert hat, bleibt; nur Leeres wird gefüllt."""
     from documents.models import Correspondent
 
-    ueberschreiben = aktion.ai_overwrite_existing and not von_hand_geaendert(beleg)
+    fest, feste_tags = von_menschen(beleg, listen)
     absender = lesung["correspondents"]
     werte = {"title": lesung["titel"], "created": lesung["datum"], "document_type": lesung["document_types"], "correspondent": absender}
     geaendert = [feld for feld, wert in werte.items()
-                 if wert and feld in aktion.ai_suggestion_fields and (ueberschreiben or not getattr(beleg, feld)) and getattr(beleg, feld) != wert]
+                 if wert and feld in aktion.ai_suggestion_fields and (not getattr(beleg, feld) or aktion.ai_overwrite_existing and feld not in fest) and getattr(beleg, feld) != wert]
     if "correspondent" in geaendert and isinstance(absender, str):
         if aktion.ai_create_missing:
             # Ohne diese Einstellung lernte Paperless den neuen Absender nie.
@@ -165,10 +191,14 @@ def trage_ein(aktion, beleg, lesung, listen):
     # Immer mit Zeitpunkt: Daran erkennt Paperless, dass es neu zu lernen hat.
     beleg.save(update_fields=[*geaendert, "modified"])
     bisher = eingetragen(beleg, listen)["tags"]
-    if "tags" in aktion.ai_suggestion_fields and ueberschreiben and bisher != lesung["tags"]:
-        beleg.tags.remove(*(bisher - lesung["tags"]))
-        beleg.add_nested_tags(lesung["tags"] - bisher)
-        geaendert.append("tags")
+    # Wer weder Absender noch Art erkennt, hat nichts gelesen und nimmt auch keine Schlagwörter weg.
+    gelesen = lesung["correspondents"] or lesung["document_types"]
+    if "tags" in aktion.ai_suggestion_fields and aktion.ai_overwrite_existing and feste_tags is not None and gelesen:
+        soll = lesung["tags"] | feste_tags
+        if soll != bisher:
+            beleg.tags.remove(*(bisher - soll))
+            beleg.tags.add(*(soll - bisher))
+            geaendert.append("tags")
     return geaendert
 
 

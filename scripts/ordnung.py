@@ -96,6 +96,9 @@ with transaction.atomic():
     # Ohne Claude lernte es also nichts mehr.
     if settings.AI_ENABLED:
         if not Tag.objects.filter(is_inbox_tag=True).exists():
+            if Tag.objects.filter(name__iexact=EINGANG).exists():
+                raise CommandError(f"Das Schlagwort „{EINGANG}“ gibt es schon, aber ohne die Einstellung „Posteingangs-Tag“. "
+                                   "Bitte einschalten oder das Schlagwort umbenennen. Nichts geändert.")
             ergaenze(Tag, EINGANG, matching_algorithm=VON_HAND, is_inbox_tag=True)
         if not Workflow.objects.filter(name__iexact=ABLAUF_KI).exists():
             # Neu entstehen dürfen dabei nur Absender, dafür sorgt einordnen/apps.py.
