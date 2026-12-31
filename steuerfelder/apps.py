@@ -1,0 +1,218 @@
+"""Lässt Claude die Steuerfelder neuer Belege vorschlagen. Läuft in Paperless selbst, nach dem Einordnen (einordnen/apps.py).
+
+Die Aktion „KI-Vorschläge anwenden“ kennt keine eigenen Felder. Deshalb folgt auf sie eine eigene Aufgabe: Die Regeln lesen
+den Text, Claude prüft ihre Werte und ergänzt. Gefüllt werden nur leere Felder. Unsicheres bleibt leer, das und jede
+Abweichung stehen als Notiz am Beleg. „geprüft“ setzt nur ein Mensch, alle Werte sind bis dahin Vorschläge. An einem
+geprüften Beleg ändert sich nichts mehr, er bekommt nur die Notiz.
+
+Was noch offen ist, steht wie beim Einordnen am Beleg und nicht in der Warteschlange, die ein Absturz leeren kann: Er trägt
+die Notiz vom Einordnen, aber noch keine zu den Steuerfeldern. Solche Belege holt ein regelmäßiger Lauf nach.
+"""
+
+import json
+import logging
+import os
+from string import ascii_uppercase
+
+from celery import shared_task
+from django.apps import AppConfig
+
+from . import pruefen, regeln
+
+# Wie beim Einordnen: Sekunden zwischen zwei Läufen, die Offenes nachholen.
+WARTEN = int(os.environ.get("EINORDNEN_WARTEN", "900"))
+# Belege je Lauf. Mit je einer Frage von höchstens zwei Minuten bleibt er unter den 30 Minuten, nach denen Paperless abbricht.
+HOECHSTENS = 10
+TAGE = 7
+EINGEORDNET, NOTIZ = "Claude: ", "Claude, Steuerfelder: "
+
+
+def felder_im_archiv():
+    """Wie beim Einrichten der Ordnung zählt Groß- und Kleinschreibung nicht."""
+    from documents.models import CustomField
+
+    typen = {name.lower(): (name, typ) for name, typ in pruefen.TYPEN.items()}
+    treffer = [(*typen.get(f.name.lower(), (None, None)), f) for f in CustomField.objects.all()]
+    return {name: f for name, typ, f in treffer if name and f.data_type == typ}
+
+
+def auswahl(feld):
+    """Bezeichnung → Kennung. Es gilt, was im Archiv zur Wahl steht, auch wenn dort jemand Fächer entfernt hat."""
+    return {o["label"]: o["id"] for o in (feld.extra_data or {}).get("select_options", [])} if feld else {}
+
+
+def lesbar(zeile):
+    """Der Wert eines gefüllten Felds in der Form der Regeln."""
+    text = zeile.value_for_search or str(zeile.value)
+    return f"{float(text.lstrip(ascii_uppercase)):.2f}" if zeile.field.data_type == "monetary" else text
+
+
+def frage(text, ausgestellt, gelesen, arten, kategorien):
+    import httpx
+    from paperless.config import AIConfig
+    from paperless_ai.db import db_connection_released
+
+    ki = AIConfig()
+    anfrage = {
+        "model": ki.llm_model,
+        "messages": [
+            {"role": "system", "content": pruefen.auftrag(arten, kategorien)},
+            {"role": "user", "content": pruefen.frage(text, ausgestellt, gelesen)},
+        ],
+        "tools": [{"type": "function", "function": {"name": "steuerfelder", "parameters": pruefen.form(arten, kategorien)}}],
+    }
+    with db_connection_released():
+        antwort = httpx.post(f"{ki.llm_endpoint}/chat/completions", json=anfrage, timeout=ki.llm_request_timeout)
+    antwort.raise_for_status()
+    return pruefen.lies(json.loads(antwort.json()["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"]))
+
+
+def geht_spaeter(fehler):
+    """Wie beim Einordnen: 400 steht für eine falsche Einstellung, etwa ein vertipptes Modell."""
+    from django.db import InterfaceError, OperationalError
+    from httpx import HTTPStatusError, TransportError
+
+    if isinstance(fehler, HTTPStatusError):
+        return fehler.response.status_code in (400, 429) or fehler.response.status_code >= 500
+    return isinstance(fehler, (TransportError, InterfaceError, OperationalError))
+
+
+def vermerke(beleg, text):
+    from documents.models import Note
+
+    Note.objects.create(document=beleg, note=f"{NOTIZ}{text}.")
+
+
+def vergeblich(nummer, fehler):
+    """Antwortet Claude tagelang nur mit Fehlern, liegt es vielleicht am Beleg. Ohne Verbindung kostet das Warten nichts."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+    from documents.models import Note
+    from httpx import HTTPStatusError
+
+    seit = timezone.now() - timedelta(days=TAGE)
+    notizen = Note.objects.filter(document=nummer, note__startswith=EINGEORDNET)
+    return isinstance(fehler, HTTPStatusError) and notizen.exists() and not notizen.filter(created__gt=seit).exists()
+
+
+def offene():
+    from documents.models import Document, Note
+
+    mit = lambda anfang: Note.objects.filter(note__startswith=anfang).values("document")  # noqa: E731
+    return Document.objects.filter(pk__in=mit(EINGEORDNET)).exclude(pk__in=mit(NOTIZ)).exclude(content="")
+
+
+def trage_ein(nummer, gelesen, antwort):
+    from django.db import transaction
+    from documents.models import CustomFieldInstance, Document
+
+    with transaction.atomic():
+        beleg = Document.objects.select_for_update(of=("self",)).filter(pk=nummer).first()
+        # Ein zweiter Lauf zur selben Zeit kann schneller gewesen sein.
+        if beleg is None or beleg.notes.filter(note__startswith=NOTIZ).exists():
+            return
+        # Alles erst jetzt nachsehen und sperren: Während Claude las, kann ein Mensch etwas geändert haben.
+        felder = felder_im_archiv()
+        wahl = {name: auswahl(f) if f.data_type == "select" else None for name, f in felder.items()}
+        zeilen = list(CustomFieldInstance.objects.select_for_update(of=("self",)).select_related("field").filter(document=beleg))
+        gefuellt = {z.field_id: z for z in zeilen if z.value not in (None, "")}
+        vorhanden = {name: lesbar(gefuellt[f.pk]) for name, f in felder.items() if f.pk in gefuellt}
+        geprueft = any(z.value is True and z.field.name.lower() == "geprüft" for z in zeilen)
+        neu, notiz = pruefen.vergleiche(gelesen, antwort, vorhanden, wahl, geprueft)
+        leer = {z.field_id: z for z in zeilen}
+        for name, wert in neu.items():
+            feld = felder[name]
+            wert = f"EUR{wert}" if feld.data_type == "monetary" else wahl[name][wert] if wahl[name] else wert
+            spalte = CustomFieldInstance.get_value_field_name(feld.data_type)
+            if zeile := leer.get(feld.pk):
+                setattr(zeile, spalte, wert)
+                zeile.save(update_fields=[spalte])
+            else:
+                # Legt es im selben Moment ein Mensch an, gilt seine Eingabe.
+                CustomFieldInstance.objects.get_or_create(document=beleg, field=feld, defaults={spalte: wert})
+        # Ohne Notiz gälte der Beleg weiter als offen.
+        vermerke(beleg, "; ".join(notiz) or "gelesen, nichts Auffälliges")
+        if neu:
+            beleg.save(update_fields=["modified"])
+
+
+def mache_sichtbar(nummer):
+    from documents.caching import clear_document_caches
+    from documents.tasks import index_document
+
+    clear_document_caches(nummer)
+    index_document.delay(nummer)
+
+
+@shared_task
+def lies_steuerfelder(nummer):
+    from documents.models import Document
+    from paperless.config import AIConfig
+
+    beleg = Document.objects.filter(pk=nummer).first()
+    if beleg and beleg.notes.filter(note__startswith=NOTIZ).exists():
+        return
+    text = (beleg.get_effective_content() or "").strip() if beleg else ""
+    felder = felder_im_archiv()
+    if not AIConfig().ai_enabled or not text or not felder:
+        return
+    steuer = beleg.tags.filter(name__iexact="Steuer").exists()
+    arten, kategorien = auswahl(felder.get("Zahlungsart")), auswahl(felder.get("Steuerkategorie"))
+
+    def erlaubt(werte):
+        return {f: w for f, w in werte.items() if f in felder and (steuer or f not in pruefen.NUR_STEUER)}
+
+    gelesen = erlaubt(regeln.lies(text, beleg.created, steuer))
+    for feld, liste in (("Zahlungsart", arten), ("Steuerkategorie", kategorien)):
+        if gelesen.get(feld) not in liste:
+            gelesen.pop(feld, None)
+    try:
+        antwort = erlaubt(frage(text, beleg.created, gelesen, arten, kategorien))
+    except Exception as fehler:
+        spaeter = geht_spaeter(fehler)
+        if not spaeter or vergeblich(nummer, fehler):
+            # Paperless zeigt nur eigene Aufgaben an, ein Fehler fiele sonst niemandem auf.
+            vermerke(beleg, f"nicht gelesen, Claude meldet seit {TAGE} Tagen Fehler" if spaeter else "nicht gelesen, Claude gab keine brauchbare Antwort")
+            mache_sichtbar(nummer)
+        raise
+    trage_ein(nummer, gelesen, antwort)
+    mache_sichtbar(nummer)
+
+
+@shared_task(name="steuerarchiv_steuerfelder.nachholen")
+def nachholen():
+    # Zufällig, damit ein Beleg, an dem es immer scheitert, die anderen nicht aufhält.
+    for nummer in offene().order_by("?").values_list("pk", flat=True)[:HOECHSTENS]:
+        try:
+            lies_steuerfelder(nummer)
+        except Exception as fehler:
+            logging.getLogger("paperless.workflows.ai").warning("Steuerfelder von Beleg %s nicht gelesen: %s", nummer, fehler)
+            if geht_spaeter(fehler):
+                # Den anderen ginge es ebenso.
+                return
+
+
+def und_steuerfelder(aktion, beleg, logging_group=None):
+    try:
+        ergebnis = EINORDNEN(aktion, beleg, logging_group)
+    except Exception:
+        # Ohne Notiz kommt das Einordnen später noch einmal dran und danach die Felder. Mit Notiz ist es endgültig gescheitert.
+        if offene().filter(pk=beleg.pk).exists():
+            lies_steuerfelder.delay(beleg.pk)
+        raise
+    lies_steuerfelder.delay(beleg.pk)
+    return ergebnis
+
+
+class Steuerfelder(AppConfig):
+    name = "steuerarchiv_steuerfelder"
+
+    def ready(self):
+        from django.conf import settings
+        from documents.workflows import ai
+
+        global EINORDNEN
+        EINORDNEN, ai.apply_ai_suggestions_to_document = ai.apply_ai_suggestions_to_document, und_steuerfelder
+        settings.CELERY_BEAT_SCHEDULE["Offene Steuerfelder von Claude lesen lassen"] = {
+            "task": nachholen.name, "schedule": WARTEN, "options": {"expires": WARTEN}}

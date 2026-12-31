@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Steuerfelder neuer Belege im Wegwerf-Archiv: Die Regeln lesen, Claude prüft und ergänzt. Statt claude antwortet ein Ersatzprogramm.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18777}
+# shellcheck source=tests/helfer.sh
+. tests/helfer.sh
+
+export COMPOSE_FILE=compose.yaml:compose.vermittler.yaml:$ARBEIT/zusatz.yaml ARCHIV_KI=true
+api() { local pfad=$1; shift; curl -sS --fail-with-body -K "$ARBEIT/anmeldung" "$@" "$ADRESSE/api/$pfad"; }
+lege_ab() {
+    # shellcheck disable=SC2016
+    archiv exec -T webserver bash -c 'cat > "/tmp/$1.txt" && chown paperless: "/tmp/$1.txt" && mv "/tmp/$1.txt" /usr/src/paperless/consume/' - "$1"
+}
+beleg() { api 'documents/?page_size=100' | jq --arg wort "$1" '.results[] | select(.content | contains($wort))'; }
+notiz() { beleg "$1" | jq -r '[.notes[].note | select(startswith("Claude, Steuerfelder: "))] | join(" / ")'; }
+# Betrag|Lohnanteil|Zahlungsdatum|Zahlungsart|Frist|Steuerjahr|Steuerkategorie|geprüft, „-“ für leer
+felder() {
+    beleg "$1" | jq -r --argjson f "$(api 'custom_fields/?page_size=100')" '
+        [.custom_fields[] | . as $e | ($f.results[] | select(.id == $e.field)) as $feld | {
+            ($feld.name): (if $e.value == null then "-" elif $feld.data_type == "select"
+                then ($feld.extra_data.select_options[] | select(.id == $e.value) | .label) else ($e.value | tostring) end)}]
+        | add // {} | [.["Betrag", "Lohnanteil", "Zahlungsdatum", "Zahlungsart", "Frist", "Steuerjahr", "Steuerkategorie", "geprüft"] // "fehlt"] | join("|")'
+}
+# Wartet bis zu zwei Minuten auf diese Felder.
+erwarte() {
+    local stand=''
+    for _ in $(seq 60); do
+        stand=$(felder "$1")
+        [ "$stand" = "$2" ] && return
+        sleep 2
+    done
+    printf 'erwartet: %s\ngefunden: %s\nNotiz: %s\n' "$2" "$stand" "$(notiz "$1")" >&2
+    schlecht "$3"
+}
+erwarte_notiz() {
+    for _ in $(seq 60); do
+        [ "$(notiz "$1")" = "$2" ] && return
+        sleep 2
+    done
+    schlecht "$3 ($(notiz "$1"))"
+}
+
+mkdir "$ARBEIT/protokoll"
+(umask 077; echo schluessel-der-probe > "$DATEN/geheimnisse/ki")
+sed -i 's|^ARCHIV_KI_MODELL=.*|ARCHIV_KI_MODELL=sonnet|' "$KONF"
+cp "$KONF" "$ARBEIT/konf"
+cat > "$ARBEIT/zusatz.yaml" <<YAML
+services:
+  webserver:
+    environment:
+      EINORDNEN_WARTEN: 10
+  vermittler:
+    environment:
+      VERMITTLER_PROGRAMM: /ersatz/claude
+    volumes: ["$PWD/tests/vorschlaege_ersatz.py:/ersatz/claude:ro", "$ARBEIT/protokoll:/protokoll"]
+YAML
+archiv build --quiet vermittler >/dev/null || schlecht "Abbild bauen"
+starte
+lege_konto_an
+ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/ordnung.sh einrichten >/dev/null || schlecht "Ordnung einrichten"
+VOLL="EUR1143.00|EUR803.25|2025-03-20|Überweisung|-|2025|Handwerker und Haushaltshilfe|false"
+
+# --- Vorschlagen ---
+lege_ab alles <<< $'KENNWORTALLES Dachrinne erneuert\nRechnungsbetrag 1.000,00 EUR'
+lege_ab privat <<< $'KENNWORTPRIVAT Dachrinne erneuert\nRechnungsbetrag 1.143,00 EUR'
+lege_ab spaet <<< $'KENNWORTSPAET Dachrinne erneuert\nRechnungsbetrag 1.143,00 EUR'
+lege_ab kaputt <<< $'KENNWORTKAPUTT Dachrinne erneuert\nRechnungsbetrag 1.143,00 EUR'
+erwarte KENNWORTALLES "$VOLL" "sichere Werte stehen in den Feldern"
+erwarte_notiz KENNWORTALLES "Claude, Steuerfelder: Betrag 1.143,00 €, die Regeln lesen 1.000,00 €; Frist offen, unsicher gelesen: 28.03.2025." "Abweichung und Unsicheres stehen am Beleg"
+jq -r .text "$ARBEIT/protokoll/KENNWORTALLES" | grep -qF '"Betrag": "1000.00"' || schlecht "Claude sieht die Werte der Regeln"
+gut "Sicheres wird eingetragen, Unsicheres bleibt leer, Abweichungen von den Regeln stehen am Beleg"
+
+erwarte KENNWORTPRIVAT "EUR1143.00|EUR803.25|2025-03-20|Überweisung|-|-|-|false" "ohne „Steuer“ weder Steuerjahr noch Kategorie"
+gut "ohne das Schlagwort „Steuer“ bleiben Steuerjahr und Steuerkategorie leer"
+
+erwarte_notiz KENNWORTKAPUTT "Claude, Steuerfelder: nicht gelesen, Claude gab keine brauchbare Antwort." "eine unbrauchbare Antwort ist am Beleg sichtbar"
+[ "$(felder KENNWORTKAPUTT)" = "-|-|-|-|-|-|-|false" ] || schlecht "eine unbrauchbare Antwort trägt nichts ein ($(felder KENNWORTKAPUTT))"
+gut "eine unbrauchbare Antwort trägt nichts ein und ist sichtbar"
+
+erwarte KENNWORTSPAET "$VOLL" "nach einer Störung fragt das Archiv noch einmal"
+[ "$(wc -l < "$ARBEIT/protokoll/KENNWORTSPAET")" = 2 ] || schlecht "nach einer Störung genau eine weitere Frage"
+gut "ist Claude gerade nicht erreichbar, wird die Frage nachgeholt"
+
+# Nach einem Absturz ist die Warteschlange leer. Offen ist dann, was keine Notiz trägt.
+nummer=$(beleg KENNWORTSPAET | jq '.notes[] | select(.note | startswith("Claude, Steuerfelder: ")) | .id')
+api "documents/$(beleg KENNWORTSPAET | jq .id)/notes/?id=$nummer" -X DELETE >/dev/null || schlecht "Notiz löschen"
+erwarte_notiz KENNWORTSPAET "Claude, Steuerfelder: Frist offen, unsicher gelesen: 28.03.2025." "ein offener Beleg wird ohne Warteschlange nachgeholt"
+[ "$(wc -l < "$ARBEIT/protokoll/KENNWORTSPAET")" = 3 ] || schlecht "nachgeholt wird genau einmal"
+gut "was offen blieb, holt das Archiv auch ohne Warteschlange nach"
+
+# --- Von Hand Eingetragenes ---
+archiv stop vermittler 2>/dev/null
+lege_ab hand <<< $'KENNWORTHAND Dachrinne erneuert\nRechnungsbetrag 1.143,00 EUR'
+kennung() { api 'custom_fields/?page_size=100' | jq --arg name "$1" '.results[] | select(.name == $name) | .id'; }
+# von_hand <Kennwort> <Feld> <Wert als JSON>
+von_hand() {
+    finde "$1" || schlecht "ohne Vermittler kommen Belege ins Archiv"
+    api "documents/$(beleg "$1" | jq .id)/" -X PATCH -H 'Content-Type: application/json' \
+        -d "$(beleg "$1" | jq --argjson feld "$(kennung "$2")" --argjson wert "$3" \
+            '{custom_fields: [.custom_fields[] | if .field == $feld then .value = $wert else . end]}')" >/dev/null || schlecht "„$2“ von Hand"
+}
+von_hand KENNWORTHAND Betrag '"EUR5.00"'
+archiv up -d --no-build --no-deps --wait --wait-timeout 60 vermittler 2>/dev/null || schlecht "der Vermittler startet"
+erwarte KENNWORTHAND "EUR5.00${VOLL#EUR1143.00}" "von Hand Eingetragenes bleibt, Leeres wird gefüllt"
+erwarte_notiz KENNWORTHAND "Claude, Steuerfelder: Betrag bleibt 5,00 €, Claude liest 1.143,00 €; Frist offen, unsicher gelesen: 28.03.2025." "Claude nennt seine Lesart"
+gut "von Hand Eingetragenes bleibt, die andere Lesart steht am Beleg"
+
+# Auf „geprüft“ gesetzt, während Claude gerade liest.
+lege_ab geprueft <<< $'KENNWORTGEPRUEFT Dachrinne erneuert\nRechnungsbetrag 1.143,00 EUR'
+for _ in $(seq 120); do [ -e "$ARBEIT/protokoll/KENNWORTGEPRUEFT" ] && break; sleep 1; done
+[ -e "$ARBEIT/protokoll/KENNWORTGEPRUEFT" ] || schlecht "Claude wird nach dem Beleg gefragt"
+von_hand KENNWORTGEPRUEFT Betrag '"EUR5.00"'
+von_hand KENNWORTGEPRUEFT geprüft true
+[ -z "$(notiz KENNWORTGEPRUEFT)" ] || schlecht "die Änderung kommt vor der Antwort"
+touch "$ARBEIT/protokoll/weiter"
+erwarte_notiz KENNWORTGEPRUEFT "Claude, Steuerfelder: Betrag bleibt 5,00 €, Claude liest 1.143,00 €; Lohnanteil offen, gelesen: 803,25 €; Zahlungsdatum offen, gelesen: 20.03.2025; Zahlungsart offen, gelesen: Überweisung; Frist offen, unsicher gelesen: 28.03.2025; Steuerjahr offen, gelesen: 2025; Steuerkategorie offen, gelesen: Handwerker und Haushaltshilfe." "Lesart am geprüften Beleg"
+[ "$(felder KENNWORTGEPRUEFT)" = "EUR5.00|-|-|-|-|-|-|true" ] || schlecht "ein geprüfter Beleg bleibt, wie er war ($(felder KENNWORTGEPRUEFT))"
+gut "wird ein Beleg geprüft, während Claude liest, ändert sich nichts, er bekommt nur die Notiz"
+echo "Alle Prüfungen bestanden."
