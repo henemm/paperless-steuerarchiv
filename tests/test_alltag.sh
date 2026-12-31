@@ -265,9 +265,10 @@ klappt json test POST profile/totp/ "{\"secret\":\"$geheim\",\"code\":\"$(code_z
 [ "$(als test GET documents/)" = 401 ] || schlecht "Vorbedingung: der Verwalter braucht den zweiten Faktor"
 
 # --- Verwalterkonto umbenennen ---
-jq -n --arg k "$KENNWORT" --arg c "$(code_zu "$geheim")" '{username: "test", password: $k, code: $c}' |
-    curl -sS -o "$ARBEIT/antwort" -H 'Content-Type: application/json' -d @- "$ADRESSE/api/token/"
-printf 'header = "Authorization: Token %s"\n' "$(jq -r .token "$ARBEIT/antwort")" > "$ARBEIT/wartung"
+# Ein Schlüssel an der Anmeldung vorbei: Ein eben benutzter Code gilt nicht noch einmal, und /api/token/ bremst hier schon.
+printf 'from django.contrib.auth.models import User\nfrom rest_framework.authtoken.models import Token\nprint(Token.objects.get_or_create(user=User.objects.get(username="test"))[0].key)\n' |
+    archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py shell --no-imports' > "$ARBEIT/token"
+printf 'header = "Authorization: Token %s"\n' "$(cat "$ARBEIT/token")" > "$ARBEIT/wartung"
 stand() {
     lies wartung "users/$verwalter/" '"\(.is_superuser) \(.is_staff) \(.is_active) \(.is_mfa_enabled)"'
     lies wartung 'documents/?page_size=100' '[.results[] | "\(.id):\(.owner)"] | sort | join(",")'
