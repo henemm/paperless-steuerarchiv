@@ -1,9 +1,17 @@
 #!/usr/bin/env bash
 # Neue Belege im Wegwerf-Archiv: Die Regeln von Paperless ordnen ein, Claude prüft und ergänzt. Statt claude antwortet ein Ersatzprogramm.
+# Zwei unabhängige Teile:
+#   test_einordnen.sh pruefen   Einordnen, Freigabe, Gewähltes und Grenzen
+#   test_einordnen.sh ausfall   Nachholen nach einem Ausfall, Änderungen von Hand, Lernen
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18775}
+TEIL=${1:-}
+case "$TEIL" in
+    pruefen) ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18775} ;;
+    ausfall) ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18777} ;;
+    *) echo "Aufruf: test_einordnen.sh pruefen|ausfall" >&2; exit 1 ;;
+esac
 # shellcheck source=tests/helfer.sh
 . tests/helfer.sh
 
@@ -62,66 +70,98 @@ lege_konto_an
 
 # --- Einrichten ---
 ordnung >/dev/null || schlecht "Ordnung einrichten"
-[ "$(ordnung)" = "Die Ordnung ist eingerichtet." ] || schlecht "zweites Einrichten legt nichts an"
-[ "$(api tags/ | jq -c '[.results[] | select(.is_inbox_tag) | .name]')" = '["Eingang"]' ] || schlecht "Schlagwort für den Eingang"
-gut "mit eingeschalteter KI entstehen Eingang und Ablauf, einmal"
+if [ "$TEIL" = pruefen ]; then
+    [ "$(ordnung)" = "Die Ordnung ist eingerichtet." ] || schlecht "zweites Einrichten legt nichts an"
+    [ "$(api tags/ | jq -c '[.results[] | select(.is_inbox_tag) | .name]')" = '["Eingang"]' ] || schlecht "Schlagwort für den Eingang"
+    gut "mit eingeschalteter KI entstehen Eingang und Ablauf, einmal"
+fi
 # Zwei einfache Regeln: Jeder Beleg mit diesen Wörtern gehört zu Musterfirma Dachbau und ist eine Rechnung.
 sende POST correspondents/ '{"name":"Musterfirma Dachbau","matching_algorithm":1,"match":"Dachrinne"}' >/dev/null
 rechnung=$(api 'document_types/?page_size=100' | jq '.results[] | select(.name == "Rechnung") | .id')
 sende PATCH "document_types/$rechnung/" '{"matching_algorithm":1,"match":"Dachrinne"}' >/dev/null
 HEUTE=$(TZ=Europe/Berlin date +%F)
 
-# --- Prüfen und ergänzen ---
 lege_ab einig <<< "KENNWORTEINIG Dachrinne erneuert"
 lege_ab falsch <<< "KENNWORTFALSCH Abschlag für Strom und Wasser, Zähler neben der Dachrinne"
-lege_ab unsicher <<< "KENNWORTUNSICHER Dachrinne gereinigt"
-lege_ab fremd <<< "KENNWORTFREMD Honorar für Beratung"
-lege_ab kaputt <<< "KENNWORTKAPUTT Dachrinne gestrichen"
-gewaehlt=$(sende POST correspondents/ '{"name":"Beim Hochladen Gewählt"}' | jq .id)
-haus=$(api 'tags/?page_size=100' | jq '.results[] | select(.name == "Haus") | .id')
-echo "KENNWORTWAHL Dachrinne vermessen" > "$ARBEIT/wahl.txt"
-api documents/post_document/ -F "document=@$ARBEIT/wahl.txt" -F "title=Mein Titel" -F "correspondent=$gewaehlt" -F "tags=$haus" >/dev/null || schlecht "Hochladen mit Angaben"
-erwarte KENNWORTEINIG "Musterfirma Dachbau|Rechnung||Titel KENNWORTEINIG|2025-03-14" "bestätigte Regelwerte bleiben, Titel und Datum kommen dazu"
-[ "$(gefragt KENNWORTEINIG)" = false ] || schlecht "wo Regeln und Claude übereinstimmen, reicht eine Frage ($(gefragt KENNWORTEINIG))"
-[ "$(notiz KENNWORTEINIG)" = "Claude: Zum Lernen freigegeben." ] || schlecht "Freigabe ist vermerkt ($(notiz KENNWORTEINIG))"
-gut "stimmen Regeln und Claude überein, bleibt der Wert, und der Beleg verlässt den Eingang"
+# Prüft, dass Claude „geprüft“ bei keinem der Belege gesetzt hat.
+ungeprueft() {
+    [ "$(api documents/ -G --data-urlencode 'custom_field_query=["geprüft","exact",false]' | jq .count)" = "$1" ] || schlecht "„geprüft“ setzt Claude nie"
+    gut "„geprüft“ bleibt bei allen Belegen offen"
+    echo "Alle Prüfungen bestanden."
+}
 
-erwarte KENNWORTFALSCH "Stadtwerke Probe|Bescheid|Haus,Steuer|Titel KENNWORTFALSCH|2025-03-14" "falsche Regelwerte werden ersetzt"
-[ "$(gefragt KENNWORTFALSCH)" = false,true ] || schlecht "bei Abweichung prüft ein zweiter Durchgang ($(gefragt KENNWORTFALSCH))"
-[ "$(notiz KENNWORTFALSCH)" = 'Claude: Geändert: Absender „Stadtwerke Probe“ statt „Musterfirma Dachbau“; Art „Bescheid“ statt „Rechnung“; Schlagwörter „Haus“, „Steuer“ statt nichts. Zum Lernen freigegeben.' ] ||
-    schlecht "Abweichung ist am Beleg sichtbar ($(notiz KENNWORTFALSCH))"
-jq -r 'select(.regeln) | .text' "$ARBEIT/protokoll/KENNWORTFALSCH" | grep -qF '{"correspondents": "Musterfirma Dachbau", "document_types": "Rechnung", "tags": []}' ||
-    schlecht "der zweite Durchgang sieht die Werte der Regeln"
-gut "liegt eine Regel falsch, ersetzt Claude den Wert und nennt ihn am Beleg"
+# --- Prüfen und ergänzen ---
+if [ "$TEIL" = pruefen ]; then
+    lege_ab unsicher <<< "KENNWORTUNSICHER Dachrinne gereinigt"
+    lege_ab fremd <<< "KENNWORTFREMD Honorar für Beratung"
+    lege_ab kaputt <<< "KENNWORTKAPUTT Dachrinne gestrichen"
+    gewaehlt=$(sende POST correspondents/ '{"name":"Beim Hochladen Gewählt"}' | jq .id)
+    haus=$(api 'tags/?page_size=100' | jq '.results[] | select(.name == "Haus") | .id')
+    echo "KENNWORTWAHL Dachrinne vermessen" > "$ARBEIT/wahl.txt"
+    api documents/post_document/ -F "document=@$ARBEIT/wahl.txt" -F "title=Mein Titel" -F "correspondent=$gewaehlt" -F "tags=$haus" -F "created=2020-01-02" >/dev/null || schlecht "Hochladen mit Angaben"
+    # Gewählt ist hier dasselbe, was auch die Regeln eintragen.
+    dachbau=$(api 'correspondents/?page_size=100' | jq '.results[] | select(.name == "Musterfirma Dachbau") | .id')
+    echo "KENNWORTGLEICH Dachrinne geliefert" > "$ARBEIT/gleich.txt"
+    api documents/post_document/ -F "document=@$ARBEIT/gleich.txt" -F "correspondent=$dachbau" -F "document_type=$rechnung" >/dev/null || schlecht "Hochladen mit Angaben wie die Regeln"
+    erwarte KENNWORTEINIG "Musterfirma Dachbau|Rechnung||Titel KENNWORTEINIG|2025-03-14" "bestätigte Regelwerte bleiben, Titel und Datum kommen dazu"
+    [ "$(gefragt KENNWORTEINIG)" = false ] || schlecht "wo Regeln und Claude übereinstimmen, reicht eine Frage ($(gefragt KENNWORTEINIG))"
+    [ "$(notiz KENNWORTEINIG)" = "Claude: Zum Lernen freigegeben." ] || schlecht "Freigabe ist vermerkt ($(notiz KENNWORTEINIG))"
+    gut "stimmen Regeln und Claude überein, bleibt der Wert, und der Beleg verlässt den Eingang"
 
-erwarte KENNWORTUNSICHER "Musterfirma Dachbau|Rechnung|Eingang|Titel KENNWORTUNSICHER|2025-03-14" "sind sich die Durchgänge uneins, bleibt der Beleg im Eingang"
-[[ "$(notiz KENNWORTUNSICHER)" == *"Nicht zum Lernen freigegeben, der erste Durchgang las: Absender „Erfundene Quelle“"* ]] || schlecht "Grund steht am Beleg ($(notiz KENNWORTUNSICHER))"
-gut "ein falscher Vorschlag wird nicht zum Lernen freigegeben"
+    erwarte KENNWORTFALSCH "Stadtwerke Probe|Bescheid|Haus,Steuer|Titel KENNWORTFALSCH|2025-03-14" "falsche Regelwerte werden ersetzt"
+    [ "$(gefragt KENNWORTFALSCH)" = false,true ] || schlecht "bei Abweichung prüft ein zweiter Durchgang ($(gefragt KENNWORTFALSCH))"
+    [ "$(notiz KENNWORTFALSCH)" = 'Claude: Geändert: Absender „Stadtwerke Probe“ statt „Musterfirma Dachbau“; Art „Bescheid“ statt „Rechnung“; Schlagwörter „Haus“, „Steuer“ statt nichts. Zum Lernen freigegeben.' ] ||
+        schlecht "Abweichung ist am Beleg sichtbar ($(notiz KENNWORTFALSCH))"
+    jq -r 'select(.regeln) | .text' "$ARBEIT/protokoll/KENNWORTFALSCH" | grep -qF '{"correspondents": "Musterfirma Dachbau", "document_types": "Rechnung", "tags": []}' ||
+        schlecht "der zweite Durchgang sieht die Werte der Regeln"
+    gut "liegt eine Regel falsch, ersetzt Claude den Wert und nennt ihn am Beleg"
 
-vertrag=$(api 'document_types/?page_size=100' | jq '.results[] | select(.name == "Vertrag") | .id')
-[ "$(api "documents/$(nummer KENNWORTUNSICHER)/ai_suggestions/" | jq -c .document_types)" = "[$vertrag]" ] || schlecht "Vorschläge beim Öffnen eines Belegs"
-[ "$(grep -o 'KENNWORT[A-Z]*' "$ARBEIT/protokoll/KENNWORTUNSICHER" | sort -u)" = KENNWORTUNSICHER ] || schlecht "Vorschläge beim Öffnen verraten andere Belege"
-gut "beim Öffnen schlägt Claude Vorhandenes vor und sieht nur diesen Beleg"
+    erwarte KENNWORTUNSICHER "Musterfirma Dachbau|Rechnung|Eingang|Titel KENNWORTUNSICHER|2025-03-14" "sind sich die Durchgänge uneins, bleibt der Beleg im Eingang"
+    [[ "$(notiz KENNWORTUNSICHER)" == *"Nicht zum Lernen freigegeben, der erste Durchgang las: Absender „Erfundene Quelle“"* ]] || schlecht "Grund steht am Beleg ($(notiz KENNWORTUNSICHER))"
+    gut "ein falscher Vorschlag wird nicht zum Lernen freigegeben"
 
-erwarte KENNWORTFREMD "Neue Kanzlei|-|Eingang|Titel KENNWORTFREMD|2025-03-14" "nur ein Absender darf neu entstehen"
-[ "$(liste correspondents | jq -r '[.[]] | sort | join(",")')" = "Beim Hochladen Gewählt,Musterfirma Dachbau,Neue Kanzlei,Stadtwerke Probe" ] || schlecht "Absender ($(liste correspondents))"
-[ "$(liste tags | jq -r '[.[]] | sort | join(",")')" = "Eingang,Haus,Steuer,für Steuerberater" ] || schlecht "keine neuen Schlagwörter ($(liste tags))"
-[ "$(liste document_types | jq length)" = 7 ] || schlecht "keine neuen Arten ($(liste document_types))"
-erwarte KENNWORTWAHL "Beim Hochladen Gewählt|Bescheid|Eingang,Haus,Steuer|Mein Titel|2025-03-14" "beim Hochladen Gewähltes bleibt, der Rest wird ergänzt"
-[[ "$(notiz KENNWORTWAHL)" == *"Claude liest: Absender „Stadtwerke Probe“ statt „Beim Hochladen Gewählt“"*"Nicht zum Lernen freigegeben"* ]] || schlecht "Claude nennt seine Lesart ($(notiz KENNWORTWAHL))"
-gut "was beim Hochladen gewählt war, bleibt"
-gut "neu entsteht nur ein Absender; „für Steuerberater“ vergibt Claude nie"
+    vertrag=$(api 'document_types/?page_size=100' | jq '.results[] | select(.name == "Vertrag") | .id')
+    [ "$(api "documents/$(nummer KENNWORTUNSICHER)/ai_suggestions/" | jq -c .document_types)" = "[$vertrag]" ] || schlecht "Vorschläge beim Öffnen eines Belegs"
+    [ "$(grep -o 'KENNWORT[A-Z]*' "$ARBEIT/protokoll/KENNWORTUNSICHER" | sort -u)" = KENNWORTUNSICHER ] || schlecht "Vorschläge beim Öffnen verraten andere Belege"
+    gut "beim Öffnen schlägt Claude Vorhandenes vor und sieht nur diesen Beleg"
 
-for _ in $(seq 30); do
-    gescheitert=$(api 'tasks/?task_type=apply_ai_suggestions&status=failure' | jq .count)
-    [ "$gescheitert" = 1 ] && break
-    sleep 2
-done
-[ "$gescheitert" = 1 ] || schlecht "eine unbrauchbare Antwort ist als gescheiterte Aufgabe sichtbar ($gescheitert)"
-[ "$(beleg KENNWORTKAPUTT)" = "Musterfirma Dachbau|Rechnung|Eingang|kaputt|$HEUTE" ] || schlecht "nach einer unbrauchbaren Antwort bleibt der Beleg, wie er war ($(beleg KENNWORTKAPUTT))"
-gut "eine unbrauchbare Antwort kostet keinen Beleg und ist sichtbar"
+    erwarte KENNWORTFREMD "Neue Kanzlei|-|Eingang|Titel KENNWORTFREMD|2025-03-14" "nur ein Absender darf neu entstehen"
+    [ "$(liste correspondents | jq -r '[.[]] | sort | join(",")')" = "Beim Hochladen Gewählt,Musterfirma Dachbau,Neue Kanzlei,Stadtwerke Probe" ] || schlecht "Absender ($(liste correspondents))"
+    [ "$(liste tags | jq -r '[.[]] | sort | join(",")')" = "Eingang,Haus,Steuer,für Steuerberater" ] || schlecht "keine neuen Schlagwörter ($(liste tags))"
+    [ "$(liste document_types | jq length)" = 7 ] || schlecht "keine neuen Arten ($(liste document_types))"
+    erwarte KENNWORTWAHL "Beim Hochladen Gewählt|Bescheid|Eingang,Haus,Steuer|Mein Titel|2020-01-02" "beim Hochladen Gewähltes bleibt, der Rest wird ergänzt"
+    [[ "$(notiz KENNWORTWAHL)" == *"Claude liest: Absender „Stadtwerke Probe“ statt „Beim Hochladen Gewählt“"*"Nicht zum Lernen freigegeben"* ]] || schlecht "Claude nennt seine Lesart ($(notiz KENNWORTWAHL))"
+    erwarte KENNWORTGLEICH "Musterfirma Dachbau|Rechnung|Eingang,Steuer|Titel KENNWORTGLEICH|2025-03-14" "Gewähltes bleibt auch, wenn die Regeln dasselbe sagen"
+    gut "was beim Hochladen gewählt war, bleibt"
+    gut "neu entsteht nur ein Absender; „für Steuerberater“ vergibt Claude nie"
+
+    for _ in $(seq 30); do
+        gescheitert=$(api 'tasks/?task_type=apply_ai_suggestions&status=failure' | jq .count)
+        [ "$gescheitert" = 1 ] && break
+        sleep 2
+    done
+    [ "$gescheitert" = 1 ] || schlecht "eine unbrauchbare Antwort ist als gescheiterte Aufgabe sichtbar ($gescheitert)"
+    [ "$(beleg KENNWORTKAPUTT)" = "Musterfirma Dachbau|Rechnung|Eingang|kaputt|$HEUTE" ] || schlecht "nach einer unbrauchbaren Antwort bleibt der Beleg, wie er war ($(beleg KENNWORTKAPUTT))"
+    gut "eine unbrauchbare Antwort kostet keinen Beleg und ist sichtbar"
+
+    # Zwei Schreibweisen eines neuen Absenders sind derselbe, zwei ähnliche Namen nicht.
+    [ "$(verwalte shell -c '
+from steuerarchiv_einordnen.apps import einig
+lesung = lambda name: {"correspondents": name, "document_types": None, "tags": set()}
+for a, b in ("Kanzlei Probe", "Kanzlei Probe GmbH"), ("Gemeinde Probe, Steueramt", "Gemeinde Probe"), ("Praxis Dr. Meier", "Praxis Dr. Maier"), ("Probe AG", "Kanzlei Probe"):
+    print("einig" if einig(lesung(a), lesung(b)) else "uneinig")' 2>/dev/null | grep einig | paste -sd,)" = einig,einig,uneinig,uneinig ] || schlecht "Vergleich neuer Absender"
+    gut "ähnliche Namen gelten nicht als derselbe Absender"
+    # Länger als EINORDNEN_WARTEN, damit eine Wiederholung auffiele.
+    sleep 12
+    [ "$(gefragt KENNWORTKAPUTT)" = false ] || schlecht "eine unbrauchbare Antwort wird nicht endlos wiederholt"
+    ungeprueft 7
+    exit
+fi
 
 # --- Ausfall ---
+# Daraus lernen die Regeln später.
+erwarte KENNWORTEINIG "Musterfirma Dachbau|Rechnung||Titel KENNWORTEINIG|2025-03-14" "ein Beleg nach den Regeln ist freigegeben"
+erwarte KENNWORTFALSCH "Stadtwerke Probe|Bescheid|Haus,Steuer|Titel KENNWORTFALSCH|2025-03-14" "ein berichtigter Beleg ist freigegeben"
 archiv stop vermittler 2>/dev/null
 lege_ab spaet <<< "KENNWORTSPAET Dachrinne abgedichtet"
 lege_ab hand <<< "KENNWORTHAND Gebühren der Gemeinde"
@@ -149,8 +189,4 @@ gut "aus freigegebenen Belegen lernen die Regeln, auch den neuen Absender"
 archiv up -d --no-build --no-deps --wait --wait-timeout 60 vermittler 2>/dev/null || schlecht "der Vermittler startet"
 erwarte KENNWORTLERNT "Stadtwerke Probe|Bescheid|Eingang,Haus,Steuer|Titel KENNWORTLERNT|2025-03-14" "erkennt Claude nichts, bleiben die Regelwerte"
 gut "erkennt Claude nichts, bleiben die Regelwerte, und der Beleg bleibt im Eingang"
-
-[ "$(gefragt KENNWORTKAPUTT)" = false ] || schlecht "eine unbrauchbare Antwort wird nicht endlos wiederholt"
-[ "$(api documents/ -G --data-urlencode 'custom_field_query=["geprüft","exact",false]' | jq .count)" = 9 ] || schlecht "„geprüft“ setzt Claude nie"
-gut "„geprüft“ bleibt bei allen Belegen offen"
-echo "Alle Prüfungen bestanden."
+ungeprueft 5

@@ -138,10 +138,10 @@ def auswerten(belege, austausch, stand):
         anzahl += len(meine)
         [erste] = [a["structured_output"] for f, a in meine if "Already filed by simple rules" not in f["text"]]
         allein = {
-            "absender": next(iter(erste["correspondents"]), ""),
-            "art": next(iter(erste["matched_document_types"] or erste["document_types"]), ""),
-            "schlagwoerter": [t for t in erste["matched_tags"] if t in beleg["erlaubt"]],
-            "datum": next(iter(erste["dates"]), ""),
+            "absender": next(iter(erste.get("correspondents") or []), ""),
+            "art": next(iter(erste.get("matched_document_types") or erste.get("document_types") or []), ""),
+            "schlagwoerter": [t for t in erste.get("matched_tags") or [] if t in beleg["erlaubt"]],
+            "datum": next(iter(erste.get("dates") or []), ""),
         }
         for spalte, angaben in zip(spalten, (beleg["regeln_vorher"], beleg["regeln_nachher"], allein, beleg["ergebnis"])):
             spalten[spalte][datei] = richtig(werte, angaben)

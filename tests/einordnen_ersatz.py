@@ -25,6 +25,7 @@ ANTWORTEN = {
     "KENNWORTSPAET": [RECHNUNG],
     # Beim Hochladen war schon anderes gewählt.
     "KENNWORTWAHL": [("Stadtwerke Probe", "Bescheid", ["Steuer"])] * 2,
+    "KENNWORTGLEICH": [("Stadtwerke Probe", "Bescheid", ["Steuer"])] * 2,
     # Nichts erkannt.
     "KENNWORTLERNT": [(None, None, [])] * 2,
     "KENNWORTHAND": [("Stadtwerke Probe", "Bescheid", ["Steuer"])] * 2,

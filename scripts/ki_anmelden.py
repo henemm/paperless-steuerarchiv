@@ -13,6 +13,7 @@ import os
 import re
 import secrets
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -184,9 +185,13 @@ def main():
     parser.add_argument("--ziel", default="/srv/archiv/geheimnisse/ki", help="Vorgabe %(default)s")
     parser.add_argument("--stunden", type=float, default=1, help="so lange bleibt die Seite offen (Vorgabe %(default)s)")
     wahl = parser.parse_args()
-    if not os.access(os.path.dirname(os.path.abspath(wahl.ziel)), os.W_OK):
-        sys.exit("Der Ordner für den Schlüssel fehlt oder ist nicht beschreibbar.")
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit("Abgebrochen, es wurde kein Schlüssel abgelegt."))
+    ordner = os.path.dirname(os.path.abspath(wahl.ziel))
+    if not os.access(ordner, os.W_OK) or os.path.exists(wahl.ziel) and not (os.path.isfile(wahl.ziel) and os.access(wahl.ziel, os.W_OK)):
+        sys.exit("Der Ort für den Schlüssel fehlt oder ist nicht beschreibbar.")
+    if not shutil.which("claude"):
+        sys.exit("Claude Code fehlt auf diesem Rechner oder liegt nicht im Suchpfad.")
+    for ende in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(ende, lambda *_: sys.exit("Abgebrochen, es wurde kein Schlüssel abgelegt."))
     with ThreadingHTTPServer((wahl.adresse, wahl.port), Seite) as server:
         server.daemon_threads = True
         server.geheim, server.fertig, server.anmeldung = secrets.token_urlsafe(16), False, Anmeldung(wahl.ziel)

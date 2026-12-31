@@ -84,6 +84,6 @@ stand > "$ARBEIT/nachher"
 archiv exec -T webserver bash -c 'rm -f /usr/src/paperless/data/classification_model.pickle'
 stand > "$ARBEIT/vorher"
 jq -s '.[0] as $v | .[1] | with_entries(.value.regeln_vorher = $v[.key].regeln | .value.regeln_nachher = .value.regeln)' "$ARBEIT/vorher" "$ARBEIT/nachher" > "$ARBEIT/stand"
+[ -z "${MESSUNG_BEHALTEN:-}" ] || cp -r "$ARBEIT/austausch" "$ARBEIT/stand" "$MESSUNG_BEHALTEN/"
 echo "Modell: $MODELL, Belege zum Lernen: $lernen, zum Messen: $((alle - lernen))"
 python3 tests/messen_einordnen.py auswerten "$BELEGE" "$ARBEIT/austausch" "$ARBEIT/stand"
-[ -z "${MESSUNG_BEHALTEN:-}" ] || cp -r "$ARBEIT/austausch" "$ARBEIT/stand" "$MESSUNG_BEHALTEN/"

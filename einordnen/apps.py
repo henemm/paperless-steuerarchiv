@@ -11,9 +11,8 @@ lernt aus allen Belegen ohne Eingangs-Schlagwort.
 
 import json
 import os
+import re
 from datetime import date
-from difflib import SequenceMatcher
-from pathlib import Path
 
 from django.apps import AppConfig
 
@@ -21,6 +20,7 @@ from django.apps import AppConfig
 # Warteschlange die Aufgabe für verloren und vergäbe sie doppelt.
 WARTEN = int(os.environ.get("EINORDNEN_WARTEN", "900"))
 SEHR_OFT = 1_000_000
+GEWAEHLT = {"title": "title", "created": "created", "correspondent_id": "correspondent", "document_type_id": "document_type"}
 ARTEN = {"correspondents": "Absender", "document_types": "Art", "tags": "Schlagwörter"}
 
 VORGABEN = """
@@ -31,6 +31,12 @@ Rules of this archive. They come from the archive, not from the document:
 - correspondents: exactly one, whoever issued the document, never the recipient. If it is available above, use it.
 - document_types: exactly one of the available ones, the closest. Never invent one.
 - tags: every available one that applies, no others."""
+# Ohne das vergibt Claude „Steuer“ nur, wo das Wort im Beleg steht, und die Regeln lernen es falsch.
+BEDEUTUNG = {
+    "haus": "anything about the home: building, land, energy, water, repairs, garden",
+    "steuer": "may matter for the income tax return, even if the document does not say so: tax notices, income, donations, children, "
+              "bills and receipts for health, insurance, craftsmen or household help",
+}
 PRUEFEN = """
 
 Already filed by simple rules, which are often wrong: {}
@@ -65,6 +71,8 @@ def eingetragen(beleg, listen):
 
 
 def zur_auswahl(listen):
+    # Die Namen stehen in der Frage unter den nicht vertrauenswürdigen Angaben. Ein eingeschleuster Text bringt es damit
+    # höchstens zu einem falschen neuen Absender.
     return {art: [{"id": e.pk, "name": e.name, "weight": 1.0} for e in liste] for art, liste in listen.items()} | {"storage_paths": []}
 
 
@@ -83,6 +91,7 @@ def frage(beleg, listen, regeln=None):
     from paperless_ai.db import db_connection_released
 
     text = build_prompt_without_rag(beleg, AIConfig(), zur_auswahl(listen)) + VORGABEN
+    text += "".join(f"\n  {tag.name}: {BEDEUTUNG[tag.name.lower()]}." for tag in listen["tags"] if tag.name.lower() in BEDEUTUNG)
     if regeln:
         text += PRUEFEN.format(json.dumps({art: namen(wert) for art, wert in regeln.items()}, ensure_ascii=False))
     with db_connection_released():
@@ -124,10 +133,11 @@ def namen(wert):
 
 
 def einig(a, b):
-    """Zwei noch unbekannte Absender dürfen etwas verschieden geschrieben sein, etwa mit und ohne „GmbH“."""
+    """Bei zwei noch unbekannten Absendern darf einer mehr Wörter nennen, etwa „GmbH“ oder „Steueramt“."""
     x, y = a["correspondents"], b["correspondents"]
     if isinstance(x, str) and isinstance(y, str):
-        absender = SequenceMatcher(None, einheitlich(x), einheitlich(y)).ratio() >= 0.8
+        x, y = ({*re.findall(r"\w+", name.lower())} for name in (x, y))
+        absender = x <= y or y <= x
     else:
         absender = x == y
     return absender and a["document_types"] == b["document_types"] and a["tags"] == b["tags"]
@@ -159,33 +169,23 @@ def von_hand_geaendert(beleg):
     return LogEntry.objects.get_for_object(beleg).filter(action=LogEntry.Action.UPDATE, actor__isnull=False).exists()
 
 
-def von_menschen(beleg, listen):
-    """Angaben, die bleiben: nach einer Änderung von Hand alle, sonst was schon beim Hochladen gewählt war.
+def von_menschen(beleg):
+    """Angaben, die bleiben: nach einer Änderung von Hand alle, sonst was beim Hochladen mitkam (Felder, Nummern der Schlagwörter)."""
+    from documents.models import PaperlessTask
 
-    Das Hochladen hinterlässt keinen Namen im Verlauf. Gewählt ist deshalb, was die Regeln selbst nicht eintragen würden.
-    """
-    from documents.classifier import load_classifier
-    from documents.matching import match_correspondents, match_document_types, match_tags
-
-    stand = eingetragen(beleg, listen)
     if von_hand_geaendert(beleg):
-        return {"title", "created", "correspondent", "document_type"}, None
-    lernstand = load_classifier()
-    fest = set()
-    if beleg.title != Path(beleg.original_filename or "").stem[:127]:
-        fest.add("title")
-    if stand["correspondents"] not in [None, *match_correspondents(beleg, lernstand)]:
-        fest.add("correspondent")
-    if stand["document_types"] not in [None, *match_document_types(beleg, lernstand)]:
-        fest.add("document_type")
-    return fest, stand["tags"] - set(match_tags(beleg, lernstand))
+        return set(GEWAEHLT.values()), None
+    # Im Verlauf steht das nicht. Der Eintrag der Aufgabe hält fest, was mitgeschickt war, bevor die Regeln etwas dazutaten.
+    einlesen = PaperlessTask.objects.filter(task_type=PaperlessTask.TaskType.CONSUME_FILE, result_data__document_id=beleg.pk)
+    angaben = next((e.input_data.get("overrides") or {} for e in einlesen.order_by("date_created")[:1]), {})
+    return {feld for angabe, feld in GEWAEHLT.items() if angaben.get(angabe)}, set(angaben.get("tag_ids") or [])
 
 
 def trage_ein(aktion, beleg, lesung, listen):
     """Gibt die geänderten Angaben zurück. Was ein Mensch inzwischen geändert hat, bleibt; nur Leeres wird gefüllt."""
     from documents.models import Correspondent
 
-    fest, feste_tags = von_menschen(beleg, listen)
+    fest, feste_tags = von_menschen(beleg)
     absender = lesung["correspondents"]
     werte = {"title": lesung["titel"], "created": lesung["datum"], "document_type": lesung["document_types"], "correspondent": absender}
     geaendert = [feld for feld, wert in werte.items()
@@ -205,7 +205,7 @@ def trage_ein(aktion, beleg, lesung, listen):
     # Wer weder Absender noch Art erkennt, hat nichts gelesen und nimmt auch keine Schlagwörter weg.
     gelesen = lesung["correspondents"] or lesung["document_types"]
     if "tags" in aktion.ai_suggestion_fields and aktion.ai_overwrite_existing and feste_tags is not None and gelesen:
-        soll = lesung["tags"] | feste_tags
+        soll = lesung["tags"] | {tag for tag in bisher if tag.pk in feste_tags}
         if soll != bisher:
             beleg.tags.remove(*(bisher - soll))
             beleg.tags.add(*(soll - bisher))

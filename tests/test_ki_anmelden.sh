@@ -8,7 +8,7 @@ ARBEIT=$(mktemp -d)
 ZIEL=$ARBEIT/geheimnisse/ki
 gut() { echo "ok   $*"; }
 schlecht() { echo "FEHLT $*" >&2; exit 1; }
-trap 'kill %1 2>/dev/null || :; rm -rf "$ARBEIT"' EXIT
+trap 'kill "${haupt:-}" 2>/dev/null || :; rm -rf "$ARBEIT"' EXIT
 
 mkdir "$ARBEIT/geheimnisse" "$ARBEIT/bin"
 # Ausgabe wie claude 2.1.358 ohne Browser, samt Steuerzeichen und Umbruch der Wörter.
@@ -31,7 +31,21 @@ time.sleep(60)
 ERSATZ
 chmod +x "$ARBEIT/bin/claude"
 
-PATH=$ARBEIT/bin:$PATH scripts/ki_anmelden.py --port 0 --ziel "$ZIEL" > "$ARBEIT/aus" 2>&1 &
+# Was am Ende scheitern würde, sagt das Programm vor der Anmeldung.
+! PATH=/usr/bin:/bin HOME=$ARBEIT timeout 5 scripts/ki_anmelden.py --port 0 --ziel "$ZIEL" > "$ARBEIT/ohne" 2>&1 || schlecht "ohne claude startet nichts"
+grep -q 'Claude Code fehlt' "$ARBEIT/ohne" || schlecht "ohne claude nennt es den Grund ($(cat "$ARBEIT/ohne"))"
+mkdir "$ARBEIT/ordner"
+! PATH=$ARBEIT/bin:$PATH timeout 5 scripts/ki_anmelden.py --port 0 --ziel "$ARBEIT/ordner" > "$ARBEIT/ohne" 2>&1 || schlecht "ein unbrauchbares Ziel startet nicht"
+grep -q 'nicht beschreibbar' "$ARBEIT/ohne" || schlecht "bei unbrauchbarem Ziel nennt es den Grund ($(cat "$ARBEIT/ohne"))"
+PATH=$ARBEIT/bin:$PATH setsid scripts/ki_anmelden.py --port 0 --ziel "$ZIEL" > "$ARBEIT/ohne" 2>&1 & fenster=$!
+for _ in {1..50}; do grep -q http "$ARBEIT/ohne" && break; sleep 0.1; done
+curl -sS -o /dev/null -d '' "$(grep -o 'http://[^ ]*' "$ARBEIT/ohne")anmelden"
+kind=$(pgrep -P "$fenster" -f setup-token) || schlecht "die Anmeldung läuft"
+kill -HUP "$fenster"; wait "$fenster" && schlecht "ein geschlossenes Fenster gilt nicht als Erfolg"
+! kill -0 "$kind" 2>/dev/null || schlecht "ein geschlossenes Fenster beendet auch die Anmeldung"
+gut "fehlendes Programm, unbrauchbares Ziel und geschlossenes Fenster"
+
+PATH=$ARBEIT/bin:$PATH scripts/ki_anmelden.py --port 0 --ziel "$ZIEL" > "$ARBEIT/aus" 2>&1 & haupt=$!
 for _ in {1..50}; do grep -q http "$ARBEIT/aus" && break; sleep 0.1; done
 SEITE=$(grep -o 'http://[^ ]*' "$ARBEIT/aus") || schlecht "Seite startet: $(cat "$ARBEIT/aus")"
 hole() { curl -sS --max-time 30 "$@"; }
@@ -62,6 +76,6 @@ sende 'guter-code#zustand' > "$ARBEIT/fertig"
 grep -q 'Fertig' "$ARBEIT/fertig" || schlecht "der richtige Code führt zum Ziel"
 [ "$(cat "$ZIEL")" = "sk-ant-oat01-$(printf 'g%.0s' {1..40})" ] || schlecht "der Schlüssel liegt vollständig in der Datei"
 [ "$(stat -c '%a %i' "$ZIEL")" = "600 $vorher" ] || schlecht "nur für dich lesbar und dieselbe Datei"
-wait %1 || schlecht "das Programm endet mit Erfolg"
+wait "$haupt" || schlecht "das Programm endet mit Erfolg"
 ! grep -q 'sk-ant' "$ARBEIT/aus" "$ARBEIT/fertig" || schlecht "der Schlüssel wird nie ausgegeben"
 gut "der Schlüssel liegt in der Datei, die Seite ist zu"
