@@ -79,6 +79,8 @@ services:
       PAPERLESS_COOKIE_SECURE: "true"
       PAPERLESS_TIME_ZONE: ${ARCHIV_ZEITZONE:-Europe/Berlin}
       PAPERLESS_OCR_LANGUAGE: deu+eng
+      # Sonst so viele Seiten gleichzeitig wie Rechenkerne. Das reizt neben den anderen Teilen den Arbeitsspeicher aus.
+      PAPERLESS_THREADS_PER_WORKER: "2"
       # Belegdatum: Daten, die nie eines sind (Geburtstage), und ob das Datum im Dateinamen zählt. Beides leer ist erlaubt.
       PAPERLESS_IGNORE_DATES: ${ARCHIV_IGNORIERTE_DATEN:-}
       PAPERLESS_FILENAME_DATE_ORDER: ${ARCHIV_DATEINAME_DATUM:-}
