@@ -1,6 +1,6 @@
-"""Konten und Zugangsschlüssel für Claude. Läuft in Paperless selbst, aufgerufen von konten.sh.
+"""Konten und Zugangsschlüssel für Claude, dazu das Alltagskonto. Läuft in Paperless selbst, aufgerufen von konten.sh.
 
-Die Rechte hier sind die erste Schicht, die Sperre in sperre/apps.py die zweite.
+Für Claude sind die Rechte hier die erste Schicht, die Sperre in sperre/apps.py die zweite.
 """
 
 import os
@@ -8,9 +8,10 @@ import os
 from django.apps import apps
 from django.contrib.auth.models import Group, Permission, User
 from django.core.management.base import CommandError
-from django.db import transaction
+from django.db import IntegrityError, transaction
+from django.db.models import Q
 
-from documents.models import Correspondent, Document, DocumentType, StoragePath, Tag, Workflow, WorkflowAction, WorkflowTrigger
+from documents.models import Correspondent, Document, DocumentType, SavedView, StoragePath, Tag, Workflow, WorkflowAction, WorkflowTrigger
 from documents.permissions import set_permissions_for_objects
 from documents.search import get_backend
 from rest_framework.authtoken.models import Token
@@ -20,6 +21,14 @@ ANSEHEN = ["document", "note", "tag", "documenttype", "correspondent", "storagep
 RECHTE = {LESEN: [f"view_{art}" for art in ANSEHEN], PFLEGEN: ["change_document"]}
 GRUPPEN = {LESEN: [LESEN], PFLEGEN: [LESEN, PFLEGEN]}
 ABLAUF = "Neue Belege: für Claude sichtbar"
+
+ALLTAG = "alltag"
+# Alles rund um Belege. Benutzer, Gruppen, Abläufe, Mail, Einstellungen und Freigabelinks fehlen mit Absicht.
+BEARBEITEN = [*ANSEHEN, "savedview", "uisettings"]
+ALLTAGSRECHTE = Q(content_type__app_label="documents", codename__in=[
+    *(f"{was}_{art}" for was in ("view", "add", "change", "delete") for art in BEARBEITEN),
+    "view_paperlesstask", "change_paperlesstask",
+]) | Q(content_type__app_label="auditlog", codename="view_logentry")
 
 
 def einrichten():
@@ -60,6 +69,40 @@ def einrichten():
     print("Die Konten sind eingerichtet.")
 
 
+def alltag():
+    konto, neu = User.objects.get_or_create(username=ALLTAG)
+    if konto.is_superuser:
+        raise CommandError(f"Das Konto „{ALLTAG}“ ist ein Verwalterkonto und bleibt, wie es ist.")
+    if neu:
+        # Ein Kennwort setzt nur ein Mensch in der Oberfläche, hier entsteht keins.
+        konto.set_unusable_password()
+        print(f"neu: {ALLTAG}")
+    konto.is_staff = False
+    konto.save()
+    gruppe, _ = Group.objects.get_or_create(name=ALLTAG)
+    gruppe.permissions.set(Permission.objects.filter(ALLTAGSRECHTE))
+    konto.user_permissions.clear()
+    konto.groups.set([gruppe])
+    uebernimm(konto)
+    print("Das Alltagskonto ist eingerichtet.")
+
+
+def uebernimm(konto):
+    """Was Verwaltern gehört, gehört danach dem Konto: Löschen darf in Paperless nur, wem etwas gehört."""
+    belege = list(Document.global_objects.filter(owner__is_superuser=True).values_list("pk", flat=True))
+    Document.global_objects.filter(pk__in=belege).update(owner=konto)
+    for modell in (Tag, DocumentType, Correspondent, StoragePath, SavedView):
+        for eintrag in modell.objects.filter(owner__is_superuser=True):
+            try:
+                with transaction.atomic():
+                    modell.objects.filter(pk=eintrag.pk).update(owner=konto)
+            except IntegrityError:
+                raise CommandError(f"„{eintrag.name}“ gibt es doppelt, bei „{ALLTAG}“ und bei einem Verwalter. "
+                                   "Eines davon umbenennen, dann noch einmal. Es wurde nichts geändert.")
+    vorhanden = list(Document.objects.filter(pk__in=belege).values_list("pk", flat=True))
+    transaction.on_commit(lambda: suche_auffrischen(vorhanden))
+
+
 def suche_auffrischen(belege):
     with get_backend().batch_update() as suche:
         suche.add_or_update_ids(belege)
@@ -85,4 +128,4 @@ def widerrufen():
 if not apps.is_installed("steuerarchiv_sperre"):
     raise CommandError("Paperless läuft ohne die Sperre für diese Konten, zuerst: sudo scripts/dienst.sh einrichten")
 with transaction.atomic():
-    {"einrichten": einrichten, "schluessel": schluessel, "widerrufen": widerrufen}[os.environ["BEFEHL"]]()
+    {"einrichten": einrichten, "alltag": alltag, "schluessel": schluessel, "widerrufen": widerrufen}[os.environ["BEFEHL"]]()
