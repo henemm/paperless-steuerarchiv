@@ -128,7 +128,7 @@ if [ "$TEIL" = pruefen ]; then
 
     erwarte KENNWORTFREMD "Neue Kanzlei|-|Eingang|Titel KENNWORTFREMD|2025-03-14" "nur ein Absender darf neu entstehen"
     [ "$(liste correspondents | jq -r '[.[]] | sort | join(",")')" = "Beim Hochladen Gewählt,Musterfirma Dachbau,Neue Kanzlei,Stadtwerke Probe" ] || schlecht "Absender ($(liste correspondents))"
-    [ "$(liste tags | jq -r '[.[]] | sort | join(",")')" = "Eingang,Haus,Steuer,für Steuerberater" ] || schlecht "keine neuen Schlagwörter ($(liste tags))"
+    [ "$(liste tags | jq -r '[.[]] | sort | join(",")')" = "Eingang,Haus,Steuer,erledigt,für Steuerberater" ] || schlecht "keine neuen Schlagwörter ($(liste tags))"
     [ "$(liste document_types | jq length)" = 7 ] || schlecht "keine neuen Arten ($(liste document_types))"
     erwarte KENNWORTWAHL "Beim Hochladen Gewählt|Bescheid|Eingang,Haus,Steuer|Mein Titel|2020-01-02" "beim Hochladen Gewähltes bleibt, der Rest wird ergänzt"
     [[ "$(notiz KENNWORTWAHL)" == *"Claude liest: Absender „Stadtwerke Probe“ statt „Beim Hochladen Gewählt“"*"Nicht zum Lernen freigegeben"* ]] || schlecht "Claude nennt seine Lesart ($(notiz KENNWORTWAHL))"

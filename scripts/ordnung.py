@@ -4,18 +4,21 @@ Ergänzt nur, was fehlt. Was es dem Namen nach schon gibt, bleibt genau so, wie 
 Die Steuerkategorien sind reine Sortierfächer und sagen nichts über die steuerliche Behandlung.
 """
 
+import json
+
 from django.conf import settings
+from django.contrib.auth.models import User
 from django.core.management.base import CommandError
 from django.db import transaction
 from django.utils.crypto import get_random_string
 
-from documents.models import CustomField, DocumentType, Tag, Workflow, WorkflowAction, WorkflowTrigger
+from documents.models import CustomField, DocumentType, SavedView, SavedViewFilterRule, Tag, Workflow, WorkflowAction, WorkflowTrigger
 
 # Paperless lernt aus den bereits eingeordneten Belegen, rein örtlich und ohne KI-Dienst.
 LERNEN = Tag.MATCH_AUTO
 VON_HAND = Tag.MATCH_NONE
 
-TAGS = [("Haus", LERNEN), ("Steuer", LERNEN), ("für Steuerberater", VON_HAND)]
+TAGS = [("Haus", LERNEN), ("Steuer", LERNEN), ("für Steuerberater", VON_HAND), ("erledigt", VON_HAND)]
 TYPEN = ["Rechnung", "Vertrag", "Bescheid", "Bescheinigung", "Steuererklärung", "Wartungsprotokoll", "Sonstiges"]
 KATEGORIEN = [
     "Einkommen und Lohn",
@@ -46,6 +49,8 @@ FELDER = [
 ABLAUF = "Neue Belege: Felder anlegen, ungeprüft"
 EINGANG = "Eingang"
 ABLAUF_KI = "Neue Belege: Claude prüft die Einordnung"
+# Arten der Filterregeln, wie die Oberfläche von Paperless sie kennt.
+IM_EINGANG, MIT_TAG, OHNE_TAG, SUCHE, FELDABFRAGE = 5, 6, 17, 20, 42
 
 
 def zusatz(art, auswahl):
@@ -65,10 +70,39 @@ def ergaenze(modell, name, **werte):
     return eintrag
 
 
+def feld_ist(feld, vergleich, wert):
+    # Über die Nummer des Felds, mit dem Namen bliebe der Filter in der Oberfläche leer.
+    return (FELDABFRAGE, json.dumps(["AND", [[feld.pk, vergleich, wert]]]))
+
+
+def lege_ansichten_an(felder, tags):
+    feld = {eintrag.name.lower(): eintrag for eintrag in felder}
+    spalte = {name: f"custom_field_{eintrag.pk}" for name, eintrag in feld.items()}
+    # Name: Filterregeln, Spalten, Sortierung, absteigend
+    inhalt = {
+        FRISTEN: ([feld_ist(feld["frist"], "lte", "in 60 days"), (OHNE_TAG, str(tags["erledigt"].pk))],
+                  [spalte["frist"], "title", "correspondent"], spalte["frist"], False),
+        PRUEFEN: ([(IM_EINGANG, "true")], ["created", "title", "correspondent"], "created", True),
+        STEUER: ([feld_ist(feld["steuerjahr"], "exact", STEUERJAHR)],
+                 ["title", spalte["steuerkategorie"], spalte["betrag"]], "created", True),
+        BERATER: ([(MIT_TAG, str(tags["für Steuerberater"].pk))], ["created", "title", spalte["betrag"]], "created", True),
+        LUECKEN: ([(SUCHE, "(NOT correspondent:*) OR (NOT document_type:*)")],
+                  ["created", "title", "correspondent", "documenttype"], "created", True),
+    }
+    for name in ANSICHTEN:
+        if SavedView.objects.filter(name__iexact=name).exists():
+            continue
+        regeln, spalten, sortierung, absteigend = inhalt[name]
+        ansicht = SavedView.objects.create(name=name, display_mode="table", display_fields=spalten,
+                                           sort_field=sortierung, sort_reverse=absteigend)
+        for art, wert in regeln:
+            SavedViewFilterRule.objects.create(saved_view=ansicht, rule_type=art, value=wert)
+        print(f"neu: {name}")
+
+
 # Ganz oder gar nicht: Ein Abbruch hinterlässt keine halbe Ordnung.
 with transaction.atomic():
-    for name, zuordnung in TAGS:
-        ergaenze(Tag, name, matching_algorithm=zuordnung)
+    tags = {name: ergaenze(Tag, name, matching_algorithm=zuordnung) for name, zuordnung in TAGS}
     for name in TYPEN:
         ergaenze(DocumentType, name, matching_algorithm=LERNEN)
 
@@ -112,5 +146,8 @@ with transaction.atomic():
             ablauf.triggers.add(WorkflowTrigger.objects.create(type=WorkflowTrigger.WorkflowTriggerType.DOCUMENT_ADDED))
             ablauf.actions.add(aktion)
             print(f"neu: {ABLAUF_KI}")
+
+    lege_ansichten_an(felder, tags)
+    zeige_ansichten(User.objects.filter(groups__name="alltag"))
 
 print("Die Ordnung ist eingerichtet.")

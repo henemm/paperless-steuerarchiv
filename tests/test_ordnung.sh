@@ -11,7 +11,7 @@ api() { local pfad=$1; shift; curl -sS --fail-with-body -K "$ARBEIT/anmeldung" "
 sende() { api "$2" -X "$1" -H 'Content-Type: application/json' -d "$3" >/dev/null || schlecht "$1 $2"; }
 # Alles, was zur Ordnung gehört, ohne die Zähler für Belege.
 stand() {
-    for art in tags document_types custom_fields workflows; do
+    for art in tags document_types custom_fields workflows saved_views; do
         api "$art/?page_size=100" | jq -S --arg art "$art" '{($art): [.results[] | del(.document_count)] | sort_by(.id)}'
     done
 }
@@ -39,7 +39,7 @@ sende DELETE "custom_fields/$(api custom_fields/ | jq '.results[0].id')/" ''
 
 # --- Einrichten ---
 einrichten >/dev/null || schlecht "Ordnung einrichten"
-[ "$(namen tags)" = "Haus,Steuer,für Steuerberater" ] || schlecht "Tags ($(namen tags))"
+[ "$(namen tags)" = "Haus,Steuer,erledigt,für Steuerberater" ] || schlecht "Tags ($(namen tags))"
 [ "$(namen document_types)" = "Bescheid,Bescheinigung,Rechnung,Sonstiges,Steuererklärung,Vertrag,Wartungsprotokoll" ] ||
     schlecht "Dokumenttypen ($(namen document_types))"
 [ "$(namen custom_fields)" = "Betrag,Frist,Lohnanteil,Steuerjahr,Steuerkategorie,Zahlungsart,Zahlungsdatum,geprüft" ] ||
@@ -47,6 +47,10 @@ einrichten >/dev/null || schlecht "Ordnung einrichten"
 [ "$(api tags/ | jq '.results[] | select(.name == "für Steuerberater") | .matching_algorithm')" = 0 ] ||
     schlecht "für Steuerberater wird nur von Hand vergeben"
 gut "Tags, Dokumenttypen und Felder sind angelegt"
+[ "$(namen saved_views)" = "Eingang – bitte prüfen,Fristen – nächste 60 Tage,Für den Steuerberater,Ohne Absender oder Art,Steuer 2026" ] ||
+    schlecht "Ansichten ($(namen saved_views))"
+[ "$(api 'saved_views/?page_size=100' | jq -c '[.results[].owner] | unique')" = "[null]" ] || schlecht "Ansichten gehören niemandem"
+gut "die fünf Ansichten sind angelegt, ohne Besitzer"
 
 # --- Eigenes bleibt ---
 sende POST tags/ '{"name":"Garten"}'
@@ -96,4 +100,64 @@ done
 [ "$zweiter" = "$erster" ] || schlecht "ein neuer Beleg sieht aus wie zuvor ($zweiter statt $erster)"
 [ "$(jq -c '[.tags, .notes]' <<< "$zweiter")" = '[[],[]]' ] || schlecht "ohne Modell kein „Eingang“ und keine Notiz ($zweiter)"
 gut "ohne Modell bekommt ein neuer Beleg weder „Eingang“ noch eine Notiz"
+
+# --- Was die Ansichten zeigen ---
+# Die Regeln der Ansicht so abgefragt, wie die Oberfläche es tut.
+zeigt() {
+    local art wert angaben=()
+    while IFS=$'\t' read -r art wert; do
+        case $art in
+            5) angaben+=(--data-urlencode "is_in_inbox=$wert") ;;
+            6) angaben+=(--data-urlencode "tags__id__all=$wert") ;;
+            17) angaben+=(--data-urlencode "tags__id__none=$wert") ;;
+            20) angaben+=(--data-urlencode "query=$wert") ;;
+            42) angaben+=(--data-urlencode "custom_field_query=$wert") ;;
+            *) schlecht "unbekannte Filterregel $art" ;;
+        esac
+    done < <(api 'saved_views/?page_size=100' | jq -r --arg n "$1" '.results[] | select(.name == $n) | .filter_rules[] | [.rule_type, .value] | join("\t")')
+    api documents/ -G "${angaben[@]}" | jq -r '[.results[].title] | sort | join(",")'
+}
+nr() { api "$1/?page_size=100" | jq --arg n "$2" '.results[] | select(.name == $n) | .id'; }
+# Der Tag nach der Uhr des Archivs.
+# shellcheck disable=SC2016
+am() { archiv exec -T webserver bash -c 'TZ=$PAPERLESS_TIME_ZONE date -d "$1" +%F' - "$1"; }
+belegt() { api "documents/?query=$1" | jq '.results[0].id'; }
+for wort in Gestern Sechzig Einundsechzig Abgehakt; do
+    lege_ab "$wort" <<< "Schreiben Kennwort$wort"
+    finde "Kennwort$wort" || schlecht "Beleg $wort wird eingelesen"
+done
+frist=$(nr custom_fields Frist)
+fristen() { sende PATCH "documents/$(belegt "Kennwort$1")/" "{\"custom_fields\":[{\"field\":$frist,\"value\":\"$(am "$2")\"}]}"; }
+fristen Gestern yesterday
+fristen Sechzig "+60 days"
+fristen Einundsechzig "+61 days"
+fristen Abgehakt "+10 days"
+[ "$(zeigt "Fristen – nächste 60 Tage")" = "Abgehakt,Gestern,Sechzig" ] || schlecht "Fristen ($(zeigt "Fristen – nächste 60 Tage"))"
+erledigt=$(nr tags erledigt)
+sende PATCH "documents/$(belegt KennwortAbgehakt)/" "{\"tags\":[$erledigt]}"
+[ "$(zeigt "Fristen – nächste 60 Tage")" = "Gestern,Sechzig" ] || schlecht "Erledigtes verschwindet ($(zeigt "Fristen – nächste 60 Tage"))"
+gut "Fristen zeigen Überfälliges und die nächsten 60 Tage, Erledigtes verschwindet"
+jahr=$(nr custom_fields Steuerjahr)
+sende PATCH "documents/$(belegt KennwortGestern)/" "{\"custom_fields\":[{\"field\":$jahr,\"value\":2026}]}"
+sende PATCH "documents/$(belegt KennwortSechzig)/" "{\"custom_fields\":[{\"field\":$jahr,\"value\":2025}]}"
+[ "$(zeigt "Steuer 2026")" = "Gestern" ] || schlecht "Steuer 2026 ($(zeigt "Steuer 2026"))"
+sende PATCH "documents/$(belegt KennwortSechzig)/" "{\"tags\":[$(nr tags "für Steuerberater")]}"
+[ "$(zeigt "Für den Steuerberater")" = "Sechzig" ] || schlecht "Steuerberater ($(zeigt "Für den Steuerberater"))"
+sende POST correspondents/ '{"name":"Musterfirma"}'
+absender=$(nr correspondents Musterfirma) art=$(nr document_types Rechnung)
+sende PATCH "documents/$(belegt KennwortGestern)/" "{\"correspondent\":$absender,\"document_type\":$art}"
+sende PATCH "documents/$(belegt KennwortSechzig)/" "{\"correspondent\":$absender}"
+sende PATCH "documents/$(belegt KennwortEinundsechzig)/" "{\"document_type\":$art}"
+for _ in $(seq 20); do
+    luecken=$(zeigt "Ohne Absender oder Art")
+    [[ ",$luecken," != *,Gestern,* ]] && break
+    sleep 1
+done
+[[ ",$luecken," != *,Gestern,* && ",$luecken," == *,Sechzig,* && ",$luecken," == *,Einundsechzig,* && ",$luecken," == *,Abgehakt,* ]] ||
+    schlecht "Ohne Absender oder Art ($luecken)"
+[ "$(zeigt "Eingang – bitte prüfen")" = "" ] || schlecht "ohne Posteingangs-Tag bleibt der Eingang leer"
+sende POST tags/ '{"name":"Probe-Eingang","is_inbox_tag":true}'
+sende PATCH "documents/$(belegt KennwortAbgehakt)/" "{\"tags\":[$(nr tags Probe-Eingang)]}"
+[ "$(zeigt "Eingang – bitte prüfen")" = "Abgehakt" ] || schlecht "Eingang ($(zeigt "Eingang – bitte prüfen"))"
+gut "Steuer, Steuerberater, Lücken und Eingang zeigen die richtigen Belege"
 echo "Alle Prüfungen bestanden."

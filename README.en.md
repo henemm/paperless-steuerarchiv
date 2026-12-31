@@ -104,9 +104,12 @@ Search, view and upload documents on an iPhone with the free, open-source app [S
 
 `sudo scripts/ordnung.sh einrichten` sets up a scheme for house and tax documents in the running archive. The names are German:
 
-- **Tags:** "Haus" (house) and "Steuer" (tax) for the area; a document can have both, such as a tradesman's invoice. "für Steuerberater" (for the tax adviser) is only ever assigned by hand.
+- **Tags:** "Haus" (house) and "Steuer" (tax) for the area; a document can have both, such as a tradesman's invoice. "für Steuerberater" (for the tax adviser) and "erledigt" (done) are only ever assigned by hand.
 - **Document types:** Rechnung (invoice), Vertrag (contract), Bescheid (official notice), Bescheinigung (certificate), Steuererklärung (tax return), Wartungsprotokoll (maintenance report), Sonstiges (other).
 - **Fields:** Steuerjahr (tax year), Steuerkategorie (tax category), Betrag (amount), Lohnanteil (labour share), Zahlungsdatum (payment date), Zahlungsart (payment method), Frist (deadline), geprüft (checked). Every new document gets them empty and with "geprüft: no". If you like, [Claude](#tax-fields-of-new-documents) suggests the values.
+- **Views:** ready-made searches. "Fristen – nächste 60 Tage" (deadlines, next 60 days) shows documents with a deadline within 60 days, overdue ones included, until they carry the tag "erledigt". "Eingang – bitte prüfen" (inbox, please check) shows what is new. Also "Steuer 2026" (tax 2026), "Für den Steuerberater" (for the tax adviser) and "Ohne Absender oder Art" (no correspondent or type). Every [everyday account](#everyday-account-and-second-factor) sees the first two on the start page and all five in the sidebar. What you hide there stays hidden.
+
+The tax year in the view is fixed: change it once the return has been filed, in the web interface through the view's filter.
 
 Over time Paperless suggests area and document type by itself. It learns only from the documents you have filed, on the server and without any AI service. Until there are enough of them, you file by hand or leave it to [Claude](#relay-to-claude). The tax categories are pigeonholes and say nothing about how something is treated for tax.
 
