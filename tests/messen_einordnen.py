@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Innenleben von tests/messen_einordnen.sh: Belege, Sollwerte, Antworten und Auswertung.
 
 erfinden <Ordner>    legt erfundene Belege und sollwerte.json an
