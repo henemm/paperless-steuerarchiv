@@ -63,6 +63,16 @@ bitgleich "$ERSTE" "$DOK/Übersicht 2024.xlsx"
 api "documents/$ERSTE/download/?original=true&version=$ERSTE" | cmp -s - "$ARBEIT/erste.xlsx" || schlecht "die erste Fassung bleibt abrufbar"
 gut "eine geänderte Tabelle wird eine neue Fassung, die früheren bleiben abrufbar"
 
+# --- Neueste Fassung in der Oberfläche gelöscht: Die nächste gehört trotzdem dazu ---
+LETZTE=$(api "documents/$ERSTE/" | jq '[.versions[].id] | max')
+curl -fsS -o /dev/null -K "$ARBEIT/anmeldung" -X DELETE "$ADRESSE/api/documents/$ERSTE/versions/$LETZTE/"
+[ "$(fassungen "$ERSTE")" = 2 ] || schlecht "die neueste Fassung ist gelöscht"
+tabelle "Übersicht 2024.xlsx" Viertfassung
+gelingt
+finde Viertfassung || schlecht "auffindbar: Viertfassung"
+[ "$(nummer Viertfassung)" = "$ERSTE" ] && [ "$(anzahl)" = 1 ] || schlecht "nach dem Löschen einer Fassung bleibt es dasselbe Dokument"
+gut "ist die neueste Fassung gelöscht, bleibt eine geänderte Tabelle dasselbe Dokument"
+
 # --- Kopiert als Vorlage fürs neue Jahr: ein eigenes Dokument ---
 cp "$DOK/Übersicht 2024.xlsx" "$DOK/Übersicht 2025.xlsx"
 gelingt
@@ -72,7 +82,7 @@ gelingt
 enthaelt "geändert, kommt als neuer Beleg: $DOK/Übersicht 2025.xlsx"
 finde Neujahrsfassung || schlecht "auffindbar: Neujahrsfassung"
 ZWEITE=$(nummer Neujahrsfassung)
-[ "$ZWEITE" != "$ERSTE" ] && [ "$(nummer Drittfassung)" = "$ERSTE" ] || schlecht "das alte Jahr bleibt neben dem neuen auffindbar"
+[ "$ZWEITE" != "$ERSTE" ] && [ "$(nummer Viertfassung)" = "$ERSTE" ] || schlecht "das alte Jahr bleibt neben dem neuen auffindbar"
 tabelle "Übersicht 2025.xlsx" Sommerfassung
 gelingt
 finde Sommerfassung || schlecht "auffindbar: Sommerfassung"

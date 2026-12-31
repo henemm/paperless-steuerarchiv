@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Spielt Laufwerk und Startdienst durch, in unabhängigen Teilen, je Wegwerf-Rechner einer:
 #   test_dienst.sh anlegen   Ablehnungen, Abbruch, Start als Dienst, Anhalten, Notfall-Passwort
-#   test_dienst.sh ausfall   zweiter Rechner fehlt und kommt wieder
+#   test_dienst.sh ausfall   zweiter Rechner fehlt und kommt wieder, Umwandlung von Tabellen fehlt
 #   test_dienst.sh docker    Docker startet neu, stürzt ab, hält an, startet
 #   test_dienst.sh netz      Container erreichen weder den Server noch andere Geräte, Verbindung für Claude und Vermittler an und aus
 #   test_dienst.sh sicherung nächtliche Sicherung als Dienst, Rückspielprobe mit root-Rechten
@@ -171,6 +171,21 @@ pruefe_ausfall() {
     laeuft || schlecht "Archiv antwortet nach dem Warten"
     [ "$(cat "$DATEN/arbeit/merkzettel")" = erfunden ] || schlecht "Daten sind noch da"
     gut "sobald der zweite Rechner wieder da ist, startet das Archiv von selbst"
+
+    # Nach dem Anhalten, sonst liefe die bisherige Umwandlung einfach weiter.
+    local ausgabe
+    umwandlung() { docker ps -q --filter label=com.docker.compose.project=steuerarchiv --filter label=com.docker.compose.service=tika; }
+    sudo systemctl stop steuerarchiv
+    sed -i.gut "s|\(image: docker.io/apache/tika:.*@sha256:\).*|\1$(printf '0%.0s' {1..64})|" compose.yaml
+    if cmp -s compose.yaml compose.yaml.gut; then schlecht "die Probe trägt ein fehlendes Abbild ein"; fi
+    if ausgabe=$(sudo scripts/dienst.sh einrichten 2>&1); then schlecht "eine fehlende Umwandlung fällt beim Einrichten auf"; fi
+    grep -q "Umwandlung von Tabellen startet nicht" <<< "$ausgabe" || schlecht "Meldung zur fehlenden Umwandlung ($ausgabe)"
+    if ! aktiv || ! laeuft; then schlecht "ohne die Umwandlung läuft das Archiv trotzdem"; fi
+    [ -z "$(umwandlung)" ] || schlecht "in der Probe fehlt die Umwandlung wirklich"
+    mv compose.yaml.gut compose.yaml
+    sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten, sobald das Abbild wieder da ist"
+    [ -n "$(umwandlung)" ] || schlecht "danach läuft die Umwandlung"
+    gut "lässt sich die Umwandlung von Tabellen nicht laden, meldet das Einrichten es, und das Archiv läuft trotzdem"
 }
 
 webserver() { docker ps -aq --filter label=com.docker.compose.project=steuerarchiv --filter label=com.docker.compose.service=webserver; }
