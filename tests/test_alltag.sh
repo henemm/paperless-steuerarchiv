@@ -125,8 +125,10 @@ K=$(nummer Zahnarzt)
 printf 'from documents.models import Document\nfrom django.contrib.auth.models import User\nDocument.objects.filter(pk=%s).update(owner=User.objects.get(username="alltag"))\n' "$K" |
     archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py shell' >/dev/null
 [ "$(lies alltag 'documents/?query=Zahnarzt' .count)" = 0 ] || schlecht "Vorbedingung: die Suche kennt den neuen Eigentümer noch nicht"
-[ "$(konten alltag)" = "Das Alltagskonto ist eingerichtet." ] || schlecht "zweites Einrichten legt nichts an"
-[ "$(lies alltag 'documents/?query=Zahnarzt' .count)" = 1 ] || schlecht "noch einmal aufgerufen holt die Suche Liegengebliebenes nach"
+meldung=$(konten alltag 2>&1) || schlecht "zweiter Lauf endet ohne Fehler: $meldung"
+[ "$meldung" = "Das Alltagskonto ist eingerichtet." ] || schlecht "zweites Einrichten legt nichts an"
+[ "$(lies alltag 'documents/?query=Zahnarzt' .count)" = 1 ] || { echo "DIAG count=$(jq .count "$ARBEIT/antwort") owner=$(lies test "documents/$K/" .owner) konto=$konto meldung=$meldung"; sleep 20
+    echo "DIAG spaeter=$(lies alltag 'documents/?query=Zahnarzt' .count) verwalter=$(lies test 'documents/?query=Zahnarzt' .count)"; schlecht "noch einmal aufgerufen holt die Suche Liegengebliebenes nach"; }
 klappt als alltag DELETE "documents/$L/"
 klappt als test GET "documents/$S/"
 klappt json test PATCH "documents/$S/" '{"title":"Strom"}'
