@@ -172,10 +172,10 @@ pruefe_ausfall() {
     [ "$(cat "$DATEN/arbeit/merkzettel")" = erfunden ] || schlecht "Daten sind noch da"
     gut "sobald der zweite Rechner wieder da ist, startet das Archiv von selbst"
 
-    # Nach dem Anhalten, sonst liefe die bisherige Umwandlung einfach weiter.
+    # Ohne ihren Container, sonst liefe die bisherige Umwandlung einfach weiter.
     local ausgabe
     umwandlung() { docker ps -q --filter label=com.docker.compose.project=steuerarchiv --filter label=com.docker.compose.service=tika; }
-    sudo systemctl stop steuerarchiv
+    docker rm -f "$(umwandlung)" >/dev/null
     sed -i.gut "s|\(image: docker.io/apache/tika:.*@sha256:\).*|\1$(printf '0%.0s' {1..64})|" compose.yaml
     if cmp -s compose.yaml compose.yaml.gut; then schlecht "die Probe trägt ein fehlendes Abbild ein"; fi
     if ausgabe=$(sudo scripts/dienst.sh einrichten 2>&1); then schlecht "eine fehlende Umwandlung fällt beim Einrichten auf"; fi

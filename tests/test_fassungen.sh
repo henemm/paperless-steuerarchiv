@@ -39,12 +39,14 @@ reisst_ab() {
     rm "$NACHGESTELLT/abriss"
     im_archiv "$1"
 }
-# Je Dokument seine Fassungen in der Reihenfolge, in der sie kamen.
+# Je Dokument seine Fassungen in der Reihenfolge, in der sie kamen. Die Reihenfolge der Dokumente zählt nicht,
+# sie hängt daran, wie der Rechner Dateinamen sortiert.
 erwarte() { lauf; im_archiv "$1"; }
 im_archiv() {
-    local ist
-    ist=$(jq -r 'map(join(" > ")) | join(" | ")' "$ARCHIV_ERSATZ")
-    [ "$ist" = "$1" ] || schlecht "$ABLAUF: erwartet war „$1“, im Archiv steht „$ist“ ($ausgabe)"
+    local ist soll
+    ist=$(jq -r 'map(join(" > ")) | sort | join(" | ")' "$ARCHIV_ERSATZ")
+    soll=$(jq -rn --arg soll "$1" '$soll | split(" | ") | sort | join(" | ")')
+    [ "$ist" = "$soll" ] || schlecht "$ABLAUF: erwartet war „$1“, im Archiv steht „$ist“ ($ausgabe)"
 }
 
 ablauf "Kopie fürs neue Jahr zuerst geändert, dann das alte Jahr nachgetragen"
