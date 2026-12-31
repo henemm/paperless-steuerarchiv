@@ -14,10 +14,10 @@ erzeuge() { archiv exec -T webserver python3 - "$1" < tests/scans.py > "$ARBEIT/
 starte
 lege_konto_an
 
-for art in gemischt.pdf formular.pdf ohnedarstellung.pdf signiert.pdf geschuetzt.pdf formular.fodt; do erzeuge "$art"; done
-archiv exec -T webserver curl -fsS -F 'files=@-;filename=office.fodt' -F exportFormFields=true \
-    http://gotenberg:3000/forms/libreoffice/convert < "$ARBEIT/formular.fodt" > "$ARBEIT/office.pdf"
-rm "$ARBEIT/formular.fodt"
+for art in gemischt.pdf formular.pdf ohnedarstellung.pdf signiert.pdf geschuetzt.pdf formular.html; do erzeuge "$art"; done
+archiv exec -T webserver curl -fsS -F 'files=@-;filename=office.html' -F exportFormFields=true \
+    http://gotenberg:3000/forms/libreoffice/convert < "$ARBEIT/formular.html" > "$ARBEIT/office.pdf"
+rm "$ARBEIT/formular.html"
 
 # Art, dann die Wörter: digital, nur im Bild, nur im Feld.
 declare -A WOERTER=(
@@ -48,7 +48,7 @@ for art in "${ARTEN[@]}"; do
         [ "$(frage "$wort" | jq .count)" = 1 ] || { echo "FEHLT $art: nicht auffindbar: $wort"; fehlt=1; }
     done
     # Der digitale Text darf beim Umwandeln nicht leiden.
-    if [ "$art" != office ] && ! grep -qF "1.428,77 €" "$ARBEIT/text"; then echo "FEHLT $art: Betrag im Text"; fehlt=1; fi
+    if ! grep -qF "1.428,77 €" "$ARBEIT/text"; then echo "FEHLT $art: Betrag im Text"; fehlt=1; fi
     api "documents/$nummer/download/?original=true" | cmp -s - "$ARBEIT/$art.pdf" || { echo "FEHLT $art: Original ist nicht bitgleich"; fehlt=1; }
     vorher=$(stat -c %s "$ARBEIT/$art.pdf")
     nachher=$(api "documents/$nummer/metadata/" | jq '.archive_size // 0')

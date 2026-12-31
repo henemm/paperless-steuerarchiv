@@ -1,6 +1,6 @@
 """Erfundene PDFs mit digitalen und gescannten Seiten. Läuft im Paperless-Container, der alle Bausteine mitbringt.
 
-scans.py <Art>    schreibt eine Datei in die Ausgabe; „formular.fodt“ wandelt erst LibreOffice in ein PDF
+scans.py <Art>    schreibt eine Datei in die Ausgabe; „formular.html“ wandelt erst LibreOffice in ein PDF
 Jedes Wort steht nur an einer Stelle: digital, nur als Bild oder nur in einem Formularfeld. Alles ist ausgedacht.
 """
 
@@ -77,20 +77,12 @@ def unterschreiben(pdf):
     pdf.Root.AcroForm.SigFlags = 3
 
 
-def fodt():
-    """Ein Textdokument mit zwei ausgefüllten Feldern, das zweite schreibgeschützt. LibreOffice macht daraus das Formular."""
-    felder = [("Kirschholz", "false"), ("Ahornweg", "true")]
-    formular = "".join(f'<form:text form:name="f{n}" form:id="c{n}" form:readonly="{schutz}" form:current-value="{wert}" '
-                       f'form:value="{wert}"/>' for n, (wert, schutz) in enumerate(felder))
-    rahmen = "".join(f'<text:p><draw:control draw:control="c{n}" text:anchor-type="as-char" svg:width="8cm" svg:height="0.8cm"/>'
-                     "</text:p>" for n in range(len(felder)))
-    text = "".join(f"<text:p>{zeile}</text:p>" for zeile in anschreiben("Lindenblatt"))
-    raeume = " ".join(f'xmlns:{kurz}="urn:oasis:names:tc:opendocument:xmlns:{lang}:1.0"' for kurz, lang in (
-        ("office", "office"), ("text", "text"), ("form", "form"), ("draw", "drawing"), ("svg", "svg-compatible")))
-    return (f'<?xml version="1.0" encoding="UTF-8"?><office:document {raeume} office:version="1.2" '
-            'office:mimetype="application/vnd.oasis.opendocument.text"><office:body><office:text>'
-            f"<office:forms><form:form>{formular}</form:form></office:forms>{text}{rahmen}"
-            "</office:text></office:body></office:document>").encode()
+def html():
+    """Eine Seite mit zwei ausgefüllten Feldern. LibreOffice macht daraus ein Formular, wie ein übliches Büroprogramm."""
+    text = "".join(f"<p>{zeile}</p>" for zeile in anschreiben("Lindenblatt"))
+    felder = "".join(f'<p><input type="text" name="f{n}" value="{wert}" size="30"></p>'
+                     for n, wert in enumerate(["Kirschholz", "Ahornweg"]))
+    return f'<html><head><meta charset="utf-8"></head><body>{text}<form>{felder}</form></body></html>'.encode()
 
 
 def baue(art):
@@ -114,8 +106,8 @@ def baue(art):
     return pdf
 
 
-if sys.argv[1] == "formular.fodt":
-    sys.stdout.buffer.write(fodt())
+if sys.argv[1] == "formular.html":
+    sys.stdout.buffer.write(html())
 else:
     ziel = io.BytesIO()
     # Wie bei manchen Rechnungen und Kontoauszügen: ohne Kennwort zu öffnen, aber gegen Änderungen verschlüsselt.
