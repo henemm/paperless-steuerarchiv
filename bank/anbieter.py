@@ -83,9 +83,10 @@ def rufe(methode, pfad, fragen=None, inhalt=None):
     return ergebnis
 
 
-def rufe_geduldig(*angaben):
+def rufe_geduldig(*angaben, vorher=lambda: None):
     for pause in [*PAUSEN, None]:
         try:
+            vorher()
             return rufe(*angaben)
         except Stoerung as grund:
             if pause is None or not re.fullmatch("NETZ|ASPSP_ERROR|ASPSP_TIMEOUT|HTTP_5..", grund.kennung):
