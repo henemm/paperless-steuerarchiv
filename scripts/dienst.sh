@@ -9,13 +9,14 @@ KONF=/etc/steuerarchiv/laufwerk.conf
 # Eigenes Programm des Betreibers, bekommt die Störung als Satz. Fehlt es, steht sie nur im Systemprotokoll.
 MELDEN=/etc/steuerarchiv/melden
 STOERUNG=/run/steuerarchiv-stoerung
-# Gibt es diese Datei, läuft das Archiv, aber die Verbindung für Claude nicht.
+# Gibt es eine dieser Dateien, läuft das Archiv, aber die Verbindung für Claude oder der Vermittler zu Claude nicht.
 OHNE_CLAUDE=/run/steuerarchiv-ohne-claude
+OHNE_KI=/run/steuerarchiv-ohne-ki
 # So viele Sekunden darf Paperless beim geordneten Anhalten einen Beleg noch fertig lesen.
 LESEFRIST=300
-# Netzbrücken, über die Paperless und die Anmeldung den Server erreichen. Haben Vorrang vor archiv.conf,
-# damit die Sperre immer passt.
-export ARCHIV_BRUECKE=br-steuerarchiv ARCHIV_BRUECKE_LOGIN=br-archiv-login
+# Netzbrücken, über die Paperless, die Anmeldung und der Vermittler den Server erreichen. Haben Vorrang vor
+# archiv.conf, damit die Sperre immer passt.
+export ARCHIV_BRUECKE=br-steuerarchiv ARCHIV_BRUECKE_LOGIN=br-archiv-login ARCHIV_BRUECKE_KI=br-archiv-ki
 # compose.yaml allein kennt die Container für Claude nicht und soll sie nicht als Reste melden.
 export COMPOSE_IGNORE_ORPHANS=true
 
@@ -77,23 +78,24 @@ haenge_ein() {
 unser_laufwerk() { [ "$(findmnt -n -v -o SOURCE --mountpoint "$ARCHIV_DATEN")" = "$OFFEN" ]; }
 
 # Paperless darf nur antworten, aber keine Verbindung aufbauen: weder zum Server (input) noch zu
-# anderen Geräten (forward). Die Anmeldung für Claude darf zusätzlich verschlüsselt ins Internet und dort
-# Namen nachschlagen, aber nicht ins eigene Netz. Eigene Tabelle, damit Docker und ufw sie nicht anfassen; ersetzt in einem Zug.
+# anderen Geräten (forward). Die Anmeldung für Claude und der Vermittler dürfen zusätzlich verschlüsselt ins Internet und
+# dort Namen nachschlagen, aber nicht ins eigene Netz. Eigene Tabelle, damit Docker und ufw sie nicht anfassen; ersetzt in einem Zug.
 sperre() {
+    local aussen="\"$ARCHIV_BRUECKE_LOGIN\", \"$ARCHIV_BRUECKE_KI\""
     nft -f - <<EOF
 table inet steuerarchiv
 delete table inet steuerarchiv
 table inet steuerarchiv {
     chain input {
         type filter hook input priority filter; policy accept;
-        iifname { "$ARCHIV_BRUECKE", "$ARCHIV_BRUECKE_LOGIN" } ct state != { established, related } drop
+        iifname { "$ARCHIV_BRUECKE", $aussen } ct state != { established, related } drop
     }
     chain forward {
         type filter hook forward priority filter; policy accept;
-        iifname { "$ARCHIV_BRUECKE", "$ARCHIV_BRUECKE_LOGIN" } ct state { established, related } accept
-        iifname "$ARCHIV_BRUECKE_LOGIN" ip daddr != { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+        iifname { "$ARCHIV_BRUECKE", $aussen } ct state { established, related } accept
+        iifname { $aussen } ip daddr != { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
             172.16.0.0/12, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } meta l4proto . th dport { tcp . 443, tcp . 53, udp . 53 } accept
-        iifname { "$ARCHIV_BRUECKE", "$ARCHIV_BRUECKE_LOGIN" } drop
+        iifname { "$ARCHIV_BRUECKE", $aussen } drop
     }
 }
 EOF
@@ -119,20 +121,28 @@ start() {
         [ $SECONDS -lt $ende ] || scheitert "Paperless wird nicht gesund"
         sleep 10
     done
-    rm -f "$STOERUNG" "$STOERUNG.gemeldet" "$OHNE_CLAUDE"
+    rm -f "$STOERUNG" "$STOERUNG.gemeldet" "$OHNE_CLAUDE" "$OHNE_KI"
     starte_claude || { touch "$OHNE_CLAUDE"; echo "ARCHIV: Das Archiv läuft, aber die Verbindung für Claude startet nicht" >&2; }
+    starte_ki || { touch "$OHNE_KI"; echo "ARCHIV: Das Archiv läuft, aber der Vermittler zu Claude startet nicht" >&2; }
 }
 
 claude_eingerichtet() { grep -q '^ARCHIV_CLAUDE_URL=.' "$ARCHIV_DATEN/konfiguration/archiv.conf"; }
+ki_eingerichtet() { grep -q '^ARCHIV_KI_MODELL=.' "$ARCHIV_DATEN/konfiguration/archiv.conf"; }
 
 # Erst nach dem gesunden Archiv: Die MCP-Server prüfen beim Start ihren Schlüssel. Immer neu angelegt, sonst
 # liefe nach einem Wechsel der alte weiter. Eine Störung hier hält das Archiv nicht an.
 starte_claude() {
-    local teile=(mcp-lesen mcp-pflegen anmeldung)
-    compose+=(-f "$ZIEL/compose.claude.yaml")
+    local teile=(mcp-lesen mcp-pflegen anmeldung) compose=("${compose[@]}" -f "$ZIEL/compose.claude.yaml")
     # Zum Abschalten zählt der Port nicht, auch ein unbrauchbarer soll dabei nicht stören.
     if ! claude_eingerichtet; then ARCHIV_CLAUDE_PORT=8001 "${compose[@]}" rm --stop --force "${teile[@]}"; return; fi
     "${compose[@]}" up -d --no-build --no-deps --force-recreate --wait --wait-timeout 180 "${teile[@]}"
+}
+
+# Ebenso, unabhängig von der Verbindung darüber: Fehlt er, nimmt das Archiv Belege trotzdem an.
+starte_ki() {
+    local compose=("${compose[@]}" -f "$ZIEL/compose.vermittler.yaml")
+    if ! ki_eingerichtet; then "${compose[@]}" rm --stop --force vermittler; return; fi
+    "${compose[@]}" up -d --no-build --no-deps --force-recreate --wait --wait-timeout 90 vermittler
 }
 
 # Läuft nach jedem Anhalten und nach jedem gescheiterten Start.
@@ -155,7 +165,7 @@ stop() {
 
 # Der Dienst arbeitet mit Kopien: Änderungen im Projektordner wirken erst nach erneutem Einrichten.
 einrichten() {
-    local gebaut=ja grund
+    local grund claude='' ki=''
     cd "$(dirname "$0")/.."
     grund=$(falsch_eingestellt)
     [ -z "$grund" ] || fehler "$grund, nichts geändert"
@@ -168,11 +178,16 @@ einrichten() {
         fehler "In $ARCHIV_DATEN/konfiguration/archiv.conf steckt ein Fehler, Grund siehe oben, nichts geändert"
     if claude_eingerichtet; then
         # Das Archiv wartet nicht darauf: Ist die Paketquelle weg, soll es trotzdem starten.
-        timeout 20m docker compose --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf" -f compose.yaml -f compose.claude.yaml build --quiet anmeldung || gebaut=nein
+        timeout 20m docker compose --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf" -f compose.yaml -f compose.claude.yaml build --quiet anmeldung ||
+            claude="Das Programm für die Verbindung mit Claude lässt sich nicht bauen, Grund siehe oben. Danach noch einmal einrichten"
+    fi
+    if ki_eingerichtet; then
+        timeout 20m docker compose --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf" -f compose.yaml -f compose.vermittler.yaml build --quiet vermittler ||
+            ki="Der Vermittler zu Claude lässt sich nicht bauen, Grund siehe oben. Danach noch einmal einrichten"
     fi
     install -D -m 755 scripts/dienst.sh "$ZIEL/dienst.sh"
     install -m 755 scripts/sicherung.sh "$ZIEL/sicherung.sh"
-    install -m 644 compose.yaml compose.claude.yaml "$ZIEL/"
+    install -m 644 compose.yaml compose.claude.yaml compose.vermittler.yaml "$ZIEL/"
     install -d -m 755 "$ZIEL/sperre"
     install -m 644 sperre/*.py "$ZIEL/sperre/"
     install -m 644 systemd/* /etc/systemd/system/
@@ -181,8 +196,11 @@ einrichten() {
     echo "Archiv startet, beim ersten Mal dauert das einige Minuten."
     systemctl reload-or-restart steuerarchiv.service || fehler "Start gescheitert, Grund: journalctl -u steuerarchiv"
     echo "Archiv läuft und startet künftig von selbst."
-    [ $gebaut = ja ] || fehler "Das Programm für die Verbindung mit Claude lässt sich nicht bauen, Grund siehe oben. Danach noch einmal einrichten"
-    [ ! -e "$OHNE_CLAUDE" ] || fehler "Die Verbindung für Claude startet nicht, Grund: journalctl -u steuerarchiv"
+    [ -n "$claude" ] || [ ! -e "$OHNE_CLAUDE" ] || claude="Die Verbindung für Claude startet nicht, Grund: journalctl -u steuerarchiv"
+    [ -n "$ki" ] || [ ! -e "$OHNE_KI" ] || ki="Der Vermittler zu Claude startet nicht, Grund: journalctl -u steuerarchiv"
+    [ -z "$claude" ] || echo "ARCHIV: $claude" >&2
+    [ -z "$ki" ] || echo "ARCHIV: $ki" >&2
+    [ -z "$claude$ki" ] || exit 1
 }
 
 case "${1:-}" in
