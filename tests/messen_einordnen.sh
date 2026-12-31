@@ -11,7 +11,7 @@ ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18776}
 # shellcheck source=tests/helfer.sh
 . tests/helfer.sh
 
-export COMPOSE_FILE=compose.yaml:compose.vermittler.yaml:$ARBEIT/zusatz.yaml
+export COMPOSE_FILE=compose.yaml:compose.vermittler.yaml:$ARBEIT/zusatz.yaml ARCHIV_KI=true
 mkdir -m 700 "$ARBEIT/austausch" "$ARBEIT/belege"
 BELEGE=${2:-$ARBEIT/belege}
 [ -n "${2:-}" ] || python3 tests/messen_einordnen.py erfinden "$BELEGE"

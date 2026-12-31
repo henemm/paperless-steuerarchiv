@@ -7,7 +7,7 @@ ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18775}
 # shellcheck source=tests/helfer.sh
 . tests/helfer.sh
 
-export COMPOSE_FILE=compose.yaml:compose.vermittler.yaml:$ARBEIT/zusatz.yaml
+export COMPOSE_FILE=compose.yaml:compose.vermittler.yaml:$ARBEIT/zusatz.yaml ARCHIV_KI=true
 api() { local pfad=$1; shift; curl -sS --fail-with-body -K "$ARBEIT/anmeldung" "$@" "$ADRESSE/api/$pfad"; }
 sende() { api "$2" -X "$1" -H 'Content-Type: application/json' -d "$3" || schlecht "$1 $2"; }
 ordnung() { ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/ordnung.sh einrichten; }
@@ -113,7 +113,7 @@ gut "eine unbrauchbare Antwort kostet keinen Beleg und ist sichtbar"
 archiv stop vermittler 2>/dev/null
 lege_ab spaet <<< "KENNWORTSPAET Dachrinne abgedichtet"
 lege_ab hand <<< "KENNWORTHAND Gebühren der Gemeinde"
-finde KENNWORTSPAET && finde KENNWORTHAND || schlecht "ohne Vermittler kommen Belege ins Archiv"
+if ! finde KENNWORTSPAET || ! finde KENNWORTHAND; then schlecht "ohne Vermittler kommen Belege ins Archiv"; fi
 selbst=$(sende POST correspondents/ '{"name":"Selbst Gewählt"}' | jq .id)
 sende PATCH "documents/$(nummer KENNWORTHAND)/" "{\"correspondent\":$selbst}" >/dev/null
 sleep 12

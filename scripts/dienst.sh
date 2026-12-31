@@ -112,7 +112,8 @@ start() {
     unser_laufwerk || scheitert "Unter $ARCHIV_DATEN ist ein anderes Laufwerk eingehängt"
     [ -z "$(find "$ARCHIV_DATEN" -maxdepth 1 -type l)" ] || scheitert "In $ARCHIV_DATEN führt ein Verweis womöglich vom Laufwerk herunter"
     ARCHIV_SPERRE=$(cat "$ZIEL/sperre/apps.py" "$ZIEL/einordnen/apps.py" | sha256sum) || scheitert "Eine der Erweiterungen für Paperless fehlt (sperre, einordnen)"
-    export ARCHIV_SPERRE=${ARCHIV_SPERRE%% *}
+    export ARCHIV_SPERRE=${ARCHIV_SPERRE%% *} ARCHIV_KI=false
+    ! ki_eingerichtet || ARCHIV_KI=true
     timeout 20m "${compose[@]}" up -d --timeout "$LESEFRIST" --quiet-pull || scheitert "Docker kann Paperless nicht starten"
     # Docker hält Paperless nach gut zwei Minuten für krank. Eine Umstellung der Datenbank nach einem
     # Update dauert womöglich länger und soll nicht abgebrochen werden.

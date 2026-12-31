@@ -268,10 +268,13 @@ schalte_vermittler_ein() {
     mv vermittler/Dockerfile.gut vermittler/Dockerfile
     sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten mit dem Vermittler"
     vermittelt || schlecht "Paperless erreicht den Vermittler"
+    [ "$(ki_schalter)" = true ] || schlecht "mit einem Modell fragt Paperless Claude"
     gut "der Vermittler startet mit dem Dienst, ohne ihn laufen das Archiv und die Verbindung für Claude weiter"
 }
 # 404 kommt vom Vermittler selbst: Er antwortet, ohne Claude zu fragen.
 vermittelt() { [ "$(docker exec "$(webserver)" curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST -d '{}' http://vermittler:8000/probe)" = 404 ]; }
+
+ki_schalter() { docker exec "$(webserver)" printenv PAPERLESS_AI_ENABLED; }
 
 verbunden() { [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Host: archiv.example' http://127.0.0.1:8001/mein-archiv/lesen/mcp)" = 401 ]; }
 
@@ -279,6 +282,7 @@ trenne_claude() {
     sed -i "s|^ARCHIV_KI_MODELL=.*|ARCHIV_KI_MODELL=|" "$DATEN/konfiguration/archiv.conf"
     sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten ohne den Vermittler"
     [ -z "$(dienst vermittler)" ] || schlecht "ohne Modell verschwindet der Vermittler"
+    [ "$(ki_schalter)" = false ] || schlecht "ohne Modell fragt Paperless niemanden"
     verbunden || schlecht "ohne den Vermittler bleibt die Verbindung für Claude"
     # Abgeschaltet stört auch ein unbrauchbarer Port nicht.
     sed -i -e "s|^ARCHIV_CLAUDE_URL=.*|ARCHIV_CLAUDE_URL=|" -e "s|^ARCHIV_CLAUDE_PORT=.*|ARCHIV_CLAUDE_PORT=80O1|" "$DATEN/konfiguration/archiv.conf"

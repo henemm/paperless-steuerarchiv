@@ -81,8 +81,9 @@ services:
       PAPERLESS_OCR_LANGUAGE: deu+eng
       # Dieselbe Datei ein zweites Mal ergäbe doppelte Beträge in der Jahresliste.
       PAPERLESS_CONSUMER_DELETE_DUPLICATES: "true"
-      # Nur mit ARCHIV_KI_MODELL an, dann fragt Paperless den Vermittler (compose.vermittler.yaml), sonst niemanden.
-      PAPERLESS_AI_ENABLED: ${ARCHIV_KI_MODELL:+true}
+      # scripts/dienst.sh setzt ARCHIV_KI, sobald ARCHIV_KI_MODELL in archiv.conf steht. Dann fragt Paperless den Vermittler
+      # (compose.vermittler.yaml), sonst niemanden. Ein leerer Wert hielte den Start auf.
+      PAPERLESS_AI_ENABLED: ${ARCHIV_KI:-false}
       PAPERLESS_AI_LLM_BACKEND: openai-like
       PAPERLESS_AI_LLM_MODEL: ${ARCHIV_KI_MODELL:-}
       PAPERLESS_AI_LLM_ENDPOINT: http://vermittler:8000/v1
