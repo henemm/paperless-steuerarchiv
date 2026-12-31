@@ -30,6 +30,8 @@ match fall:
         ende(1, api_error_status=404, result="There's an issue with the selected model")
     case "zu_lang":
         ende(1, api_error_status=None, api_error="prompt_too_long", result="Prompt is too long")
+    case "form_verfehlt":
+        ende(1, subtype="error_max_structured_output_retries")
     case "schema":
         print("Error: --json-schema is not a valid JSON Schema: data/type", file=sys.stderr)
         sys.exit(1)
