@@ -9,3 +9,8 @@ services:
     restart: "no"
     ports: !reset []
     networks: !override [intern]
+  # Die Kopie wandelt nichts um, Text und Ansicht der Tabellen stehen schon im Export.
+  tika:
+    profiles: [nie]
+  gotenberg:
+    profiles: [nie]

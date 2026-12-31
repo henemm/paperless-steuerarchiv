@@ -3,6 +3,7 @@
 # Aufruf: importieren.sh [--server <SSH-Ziel>] <Ordner>
 #   --server  das Archiv läuft auf einem anderen Rechner; der Benutzer dort braucht Zugriff auf Docker
 #   ARCHIV_CONTAINER  Name des Paperless-Containers, wenn er vom üblichen abweicht
+#   ARCHIV_VORGAENGER Datei mit Zeilen „neue Prüfsumme<Tabulator>frühere“: Der Beleg wird eine neue Fassung des früheren
 # Läuft auch auf dem Mac, deshalb nur mit Mitteln der dortigen alten bash 3.2.
 set -euo pipefail
 
@@ -54,13 +55,15 @@ anzahl=$(tr -dc '\0' < "$ARBEIT/liste" | wc -c | tr -d ' ')
 # Zuerst das Empfangsprogramm, dann je Datei eine Kopfzeile und der Inhalt.
 # Nur Prüfsummen und Namen liegen hier auf der Platte, die Inhalte nie.
 senden() {
-    local datei summe
+    local datei summe frueher
     wc -c < "$EMPFANG" | tr -d ' '
     cat "$EMPFANG"
     echo "$anzahl"
     while IFS= read -r -d '' datei; do
         summe=$(pruefsumme < "$QUELLE/$datei")
-        printf '%s %s %s\0' "${summe%% *}" "$(wc -c < "$QUELLE/$datei" | tr -d ' ')" "${datei#./}"
+        frueher=
+        [ -z "${ARCHIV_VORGAENGER:-}" ] || frueher=$(awk -F '\t' -v s="${summe%% *}" '$1 == s { print $2; exit }' "$ARCHIV_VORGAENGER")
+        printf '%s %s %s %s\0' "${summe%% *}" "${frueher:--}" "$(wc -c < "$QUELLE/$datei" | tr -d ' ')" "${datei#./}"
         cat "$QUELLE/$datei"
     done < "$ARBEIT/liste"
 }

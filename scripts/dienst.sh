@@ -114,8 +114,9 @@ start() {
     timeout 20m "${compose[@]}" up -d --timeout "$LESEFRIST" --quiet-pull || scheitert "Docker kann Paperless nicht starten"
     # Docker hält Paperless nach gut zwei Minuten für krank. Eine Umstellung der Datenbank nach einem
     # Update dauert womöglich länger und soll nicht abgebrochen werden.
+    # Gewartet wird nur auf Paperless: Eine gestörte Umwandlung von Tabellen hält das Archiv nicht auf.
     ende=$((SECONDS + 900))
-    until "${compose[@]}" up -d --timeout "$LESEFRIST" --wait --wait-timeout 300; do
+    until "${compose[@]}" up -d --timeout "$LESEFRIST" --wait --wait-timeout 300 webserver; do
         [ $SECONDS -lt $ende ] || scheitert "Paperless wird nicht gesund"
         sleep 10
     done

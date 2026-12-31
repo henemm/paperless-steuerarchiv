@@ -24,8 +24,10 @@ KONF=$EIGEN/uebernahme.conf
 MERKZETTEL=$EIGEN/uebernommen
 # Pfade, deren Laden schon einmal hängen blieb; sie kommen zuletzt an die Reihe und halten so nichts auf.
 ZULETZT=$EIGEN/zuletzt
-# Was Paperless ohne Zusatzdienste liest.
-FORMATE=" pdf jpg jpeg png tif tiff gif bmp webp heic txt csv md "
+# Was das Archiv liest.
+FORMATE=" pdf jpg jpeg png tif tiff gif bmp webp heic txt csv md xlsx "
+# Daran wird weitergearbeitet: Geändert kommen sie als neue Fassung desselben Dokuments, nicht als neuer Beleg.
+MIT_FASSUNGEN=" xlsx "
 # So lange darf das Laden einer Datei aus iCloud dauern, in Sekunden.
 WARTEZEIT=${UEBERNAHME_WARTEZEIT:-600}
 # So lange muss eine Datei unverändert sein, in Sekunden. Vorher schreibt vielleicht noch ein Scanner oder Browser daran.
@@ -207,7 +209,7 @@ warte() { frisch=$((frisch + 1)); echo "gerade erst geändert, kommt später: $1
 
 # $1 = Pfad, $2 = Name der Kopie, $3 = Größe, Änderungszeit und Kennzeichen
 kopiere() {
-    local ordner=$ARBEIT/kopien/$neu summe nummer nachher='' status=0
+    local ordner=$ARBEIT/kopien/$neu summe nummer frueher nachher='' status=0
     if nur_in_icloud "$3" && [ $haenger -ge 3 ]; then problem "nicht geladen, neuer Versuch beim nächsten Lauf: $1"; return; fi
     mkdir -p "$ordner"
     # Lesen lädt die Datei aus iCloud. „cp“ könnte sie als Verweis auf dieselben, noch fehlenden Daten anlegen.
@@ -235,7 +237,31 @@ kopiere() {
     nummer=$(awk -F '\t' -v s="$summe" '$2 == s { print $1; exit }' "$ARBEIT/unterwegs")
     [ -z "$nummer" ] || rm -rf "$ordner"
     printf '%s\t%s\t%s\n' "${nummer:-$neu}" "$summe" "${3% *} $1" >> "$ARBEIT/unterwegs"
-    if grep -qxF -- "$1" "$ARBEIT/bekannte-pfade"; then echo "geändert, kommt als neuer Beleg: $1"; fi
+    if ! grep -qxF -- "$1" "$ARBEIT/bekannte-pfade"; then return; fi
+    if [ -z "$nummer" ] && frueher=$(frueherer_inhalt "$1" "$2"); then
+        printf '%s\t%s\n' "$summe" "$frueher" >> "$ARBEIT/vorgaenger"
+        echo "geändert, kommt als neue Fassung: $1"
+    else
+        echo "geändert, kommt als neuer Beleg: $1"
+    fi
+}
+
+# Nennt die Prüfsumme, unter der $1 (Name $2) zuletzt übernommen wurde. Scheitert, wenn eine andere vorhandene Datei
+# zuletzt denselben Inhalt hatte: Dann ist eine der beiden eine Kopie als Vorlage, etwa fürs neue Jahr, und wird ein eigenes Dokument.
+frueherer_inhalt() {
+    local endung summe pfad
+    endung=$(tr '[:upper:]' '[:lower:]' <<< "${2##*.}")
+    [[ "$MIT_FASSUNGEN" = *" $endung "* ]] || return 1
+    # Der Pfad beginnt nach Größe und Änderungszeit; der letzte Eintrag je Pfad gilt.
+    awk -F '\t' '!/^-/ { pfad = $0; sub(/^[^\t]*\t[^ ]* [^ ]* /, "", pfad); summe[pfad] = $1 }
+        END { for (pfad in summe) print summe[pfad] "\t" pfad }' "$ARBEIT/merkzettel" > "$ARBEIT/letzte"
+    # Über die Umgebung, denn „-v“ deutete einen umgekehrten Schrägstrich im Namen um.
+    summe=$(PFAD=$1 awk '{ pfad = $0; sub(/^[^\t]*\t/, "", pfad) } pfad == ENVIRON["PFAD"] { print $1; exit }' "$ARBEIT/letzte")
+    [ -n "$summe" ] || return 1
+    while IFS= read -r pfad; do
+        if [ "$pfad" != "$1" ] && [ -e "$pfad" ]; then return 1; fi
+    done < <(sed -n "s/^$summe"$'\t//p' "$ARBEIT/letzte")
+    echo "$summe"
 }
 
 # --- Senden und nur merken, was Paperless bestätigt ---
@@ -243,7 +269,7 @@ sende() {
     local zeile rest nummer pfad ausgang offen status=0
     eingelesen=0 vorhanden=0
     [ -s "$ARBEIT/unterwegs" ] || return 0
-    ARCHIV_CONTAINER=$CONTAINER "$HIER/importieren.sh" --server "$SERVER" "$ARBEIT/kopien" > "$ARBEIT/ausgabe" 2>&1 || status=$?
+    ARCHIV_CONTAINER=$CONTAINER ARCHIV_VORGAENGER=$ARBEIT/vorgaenger "$HIER/importieren.sh" --server "$SERVER" "$ARBEIT/kopien" > "$ARBEIT/ausgabe" 2>&1 || status=$?
     while IFS= read -r zeile; do
         ausgang=${zeile%%: *} rest=${zeile#*: }; nummer=${rest%%/*}
         pfad=$(awk -F '\t' -v n="$nummer" '$1 == n { print; exit }' "$ARBEIT/unterwegs" | cut -f 3- | cut -d ' ' -f 3-)
@@ -378,7 +404,7 @@ if [ "$1" = abschalten ]; then
 fi
 umask 077
 ARBEIT=$(mktemp -d)
-trap 'rm -rf "$ARBEIT"' EXIT; : > "$ARBEIT/unterwegs"; : > "$ARBEIT/erledigt"
+trap 'rm -rf "$ARBEIT"' EXIT; : > "$ARBEIT/unterwegs"; : > "$ARBEIT/erledigt"; : > "$ARBEIT/vorgaenger"
 if [ "$1" = dienst ]; then dienst; exit; fi
 lies_einstellungen
 case "$1" in
