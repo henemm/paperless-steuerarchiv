@@ -32,6 +32,8 @@ jobs:
         run: tests/test_ki_anmelden.sh
       - name: Test der Aufrufe beim Bankdienst
         run: tests/test_anbieter.sh
+      - name: Test der Bankverbindung
+        run: tests/test_bank.sh
       - name: Ganze Historie prüfen
         run: |
           touch /tmp/leer.txt
