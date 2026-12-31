@@ -12,14 +12,14 @@ archiv config --format json > "$ARBEIT/plan.json"
 pruefe() { jq -e "$2" "$ARBEIT/plan.json" >/dev/null || schlecht "$1"; gut "$1"; }
 pruefe "Ports nur auf 127.0.0.1" '[.services[].ports // [] | .[]] | length > 0 and all(.host_ip == "127.0.0.1")'
 pruefe "alle Daten im Datenordner, fehlende Ordner werden nicht angelegt" \
-    '[.services[].volumes[]] | length > 0 and all(.type == "bind" and .bind.create_host_path == false)'
+    '[.services[].volumes // [] | .[]] | length > 0 and all(.type == "bind" and .bind.create_host_path == false)'
 pruefe "Images mit fester Prüfsumme" '[.services[].image] | all(test("@sha256:[0-9a-f]{64}$"))'
 pruefe "keine Protokolle auf der Systemplatte" '[.services[].logging.driver] | all(. == "none")'
 
 # --- Betrieb ---
 starte
 gut "Archiv startet"
-[ "$(archiv ps -q | wc -l)" = 3 ] || schlecht "drei Container laufen"
+[ "$(archiv ps -q | wc -l)" = 5 ] || schlecht "fünf Container laufen"
 for c in $(archiv ps -q); do
     [ "$(docker exec "$c" cat /sys/fs/cgroup/memory.swap.max)" = 0 ] || schlecht "kein Auslagern in $c"
 done
@@ -75,6 +75,20 @@ archiv exec -T webserver curl -s -o /dev/null --max-time 6 https://1.1.1.1 || fe
 archiv exec -T webserver getent hosts db >/dev/null || schlecht "Archiv findet seine Datenbank"
 if archiv exec -T webserver getent hosts example.com >/dev/null; then schlecht "Archiv fragt keine Namen im Internet ab"; fi
 gut "Archiv erreicht das Internet nicht"
+
+# Die beiden lesen fremde Dateien. Aus ihrem Netz führt kein Weg hinaus und keiner zu Datenbank und Warteschlange.
+for dienst in tika gotenberg; do
+    [ "$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$(archiv ps -q "$dienst")")" = "${PROJEKT}_umwandlung " ] ||
+        schlecht "$dienst hängt nur im eigenen Netz"
+    for name in example.com db broker; do
+        if archiv exec -T "$dienst" getent hosts "$name" >/dev/null; then schlecht "$dienst findet $name nicht"; fi
+    done
+    archiv exec -T "$dienst" getent hosts webserver >/dev/null || schlecht "$dienst: die Namensprüfung taugt"
+    if archiv exec -T "$dienst" touch /probe 2>/dev/null; then schlecht "$dienst schreibt nur in den Arbeitsspeicher"; fi
+done
+jq -e '.[0] | .Internal and .Options["com.docker.network.bridge.gateway_mode_ipv4"] == "isolated"' <<< "$(docker network inspect "${PROJEKT}_umwandlung")" >/dev/null ||
+    schlecht "das Netz der Umwandlung ist abgeschottet"
+gut "die Umwandlung von Tabellen erreicht weder Internet noch Datenbank und schreibt nichts auf die Platte"
 
 # Das interne Netz hat keine IPv4-Adresse auf dem Server, sonst wären dessen Dienste darüber erreichbar.
 netz=$(docker network inspect "${PROJEKT}_intern" | jq -r '.[0].IPAM.Config[0].Subnet')
