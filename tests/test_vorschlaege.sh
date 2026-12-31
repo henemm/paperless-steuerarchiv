@@ -9,10 +9,7 @@ ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18777}
 
 export COMPOSE_FILE=compose.yaml:compose.vermittler.yaml:$ARBEIT/zusatz.yaml ARCHIV_KI=true
 api() { local pfad=$1; shift; curl -sS --fail-with-body -K "$ARBEIT/anmeldung" "$@" "$ADRESSE/api/$pfad"; }
-lege_ab() {
-    # shellcheck disable=SC2016
-    archiv exec -T webserver bash -c 'cat > "/tmp/$1.txt" && chown paperless: "/tmp/$1.txt" && mv "/tmp/$1.txt" /usr/src/paperless/consume/' - "$1"
-}
+lege_ab() { lege_ein "$1.txt"; }
 beleg() { api 'documents/?page_size=100' | jq --arg wort "$1" '.results[] | select(.content | contains($wort))'; }
 notiz() { beleg "$1" | jq -r '[.notes[].note | select(startswith("Claude, Steuerfelder: "))] | join(" / ")'; }
 # Betrag|Lohnanteil|Zahlungsdatum|Zahlungsart|Frist|Steuerjahr|Steuerkategorie|geprüft, „-“ für leer

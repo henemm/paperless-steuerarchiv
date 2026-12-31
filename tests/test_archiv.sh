@@ -62,8 +62,8 @@ if archiv exec -T webserver sh -c 'grep -qa "document_consume[r]" /proc/[0-9]*/c
 gut "der Eingangsordner wird nicht gelesen"
 
 # Ein Bild ohne Textebene, damit wirklich die Texterkennung arbeitet.
-archiv exec -T webserver python3 - <<'PY'
-import shutil
+archiv exec -T webserver python3 - <<'PY' | lege_ein beleg.png
+import sys
 from PIL import Image, ImageDraw, ImageFont
 bild = Image.new("L", (1654, 1100), 255)
 schrift = ImageFont.truetype("LiberationSans-Regular.ttf", 44)
@@ -71,9 +71,7 @@ zeilen = ["Musterfirma Wärmetechnik", "Rechnung über die Heizungswartung",
           "Invoice for annual maintenance", "Gesamtbetrag 238,00 EUR"]
 for nummer, zeile in enumerate(zeilen):
     ImageDraw.Draw(bild).text((120, 120 + nummer * 120), zeile, font=schrift, fill=0)
-bild.save("/tmp/beleg.png", dpi=(200, 200))
-shutil.chown("/tmp/beleg.png", "paperless", "paperless")
-shutil.move("/tmp/beleg.png", "/usr/src/paperless/consume/beleg.png")
+bild.save(sys.stdout.buffer, "PNG", dpi=(200, 200))
 PY
 finde Heizungswartung || schlecht "Scan wird eingelesen"
 for wort in Heizungswartung Wärmetechnik maintenance; do

@@ -23,10 +23,7 @@ verwalte() {
     # shellcheck disable=SC2016
     archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py "$@"' - "$@"
 }
-lege_ab() {
-    # shellcheck disable=SC2016
-    archiv exec -T webserver bash -c 'cat > "/tmp/$1.txt" && chown paperless: "/tmp/$1.txt" && mv "/tmp/$1.txt" /usr/src/paperless/consume/' - "$1"
-}
+lege_ab() { lege_ein "$1.txt"; }
 # Absender|Art|Schlagwörter|Titel|Datum des Belegs, in dem das Wort steht
 liste() { api "$1/?page_size=100" | jq '[.results[] | {(.id | tostring): .name}] | add // {}'; }
 beleg() {
