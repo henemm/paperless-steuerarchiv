@@ -89,6 +89,8 @@ lies_einstellungen() {
     MERKZETTEL=$MERKZETTEL-$CONTAINER
     # Was dieses Archiv ablehnte, mit Zeitpunkt.
     GESCHEITERT=$EIGEN/gescheitert-$CONTAINER
+    # Welche Tabelle eine neue Fassung wovon ist. Je Zeile: Prüfsumme, Tabulator, Prüfsumme der früheren Fassung.
+    FASSUNGEN=$EIGEN/fassungen-$CONTAINER
     [ -s "$ARBEIT/ordner" ] || fehler "In uebernahme.conf fehlt ORDNER"
 }
 
@@ -131,9 +133,10 @@ pruefe_ziel() {
 suche_dateien() {
     local ordner
     while IFS= read -r ordner; do
-        # Verstecktes wie .DS_Store ist kein Beleg, ein Ordner „.download“ ein halber Download von Safari.
+        # Verstecktes wie .DS_Store ist kein Beleg, ein Ordner „.download“ ein halber Download von Safari,
+        # „~$Name.xlsx“ legt Excel an, solange eine Tabelle offen ist.
         # Verweise könnten aus den genannten Ordnern hinausführen.
-        find "$ordner" -mindepth 1 \( -name '.*' ! -name '.*.icloud' -o -type d -name '*.download' \) -prune -o -type f -print0 || fehler "$ordner ist nicht vollständig lesbar"
+        find "$ordner" -mindepth 1 \( -name '.*' ! -name '.*.icloud' -o -name '~[$]*' -o -type d -name '*.download' \) -prune -o -type f -print0 || fehler "$ordner ist nicht vollständig lesbar"
         find "$ordner" -mindepth 1 -name '.*' -prune -o -type l -print | sed 's/^/Verweis, wird nicht gelesen: /' >&2
     done < "$ARBEIT/ordner" > "$ARBEIT/funde"
     [ "$(tr -dc '\n' < "$ARBEIT/funde" | wc -c)" -eq 0 ] || fehler "Ein Dateiname enthält einen Zeilenumbruch, bitte umbenennen"
@@ -209,7 +212,7 @@ warte() { frisch=$((frisch + 1)); echo "gerade erst geändert, kommt später: $1
 
 # $1 = Pfad, $2 = Name der Kopie, $3 = Größe, Änderungszeit und Kennzeichen
 kopiere() {
-    local ordner=$ARBEIT/kopien/$neu summe nummer frueher nachher='' status=0
+    local ordner=$ARBEIT/kopien/$neu summe nummer nachher='' status=0
     if nur_in_icloud "$3" && [ $haenger -ge 3 ]; then problem "nicht geladen, neuer Versuch beim nächsten Lauf: $1"; return; fi
     mkdir -p "$ordner"
     # Lesen lädt die Datei aus iCloud. „cp“ könnte sie als Verweis auf dieselben, noch fehlenden Daten anlegen.
@@ -238,30 +241,68 @@ kopiere() {
     [ -z "$nummer" ] || rm -rf "$ordner"
     printf '%s\t%s\t%s\n' "${nummer:-$neu}" "$summe" "${3% *} $1" >> "$ARBEIT/unterwegs"
     if ! grep -qxF -- "$1" "$ARBEIT/bekannte-pfade"; then return; fi
-    if [ -z "$nummer" ] && frueher=$(frueherer_inhalt "$1" "$2"); then
-        printf '%s\t%s\n' "$summe" "$frueher" >> "$ARBEIT/vorgaenger"
-        echo "geändert, kommt als neue Fassung: $1"
-    else
-        echo "geändert, kommt als neuer Beleg: $1"
-    fi
+    # Ob eine Tabelle eine neue Fassung wird, zeigt sich erst, wenn alle Dateien angesehen sind.
+    if [[ "$MIT_FASSUNGEN" = *" $(tr '[:upper:]' '[:lower:]' <<< "${2##*.}") "* ]]; then echo "$1" >> "$ARBEIT/geaendert"
+    else echo "geändert, kommt als neuer Beleg: $1"; fi
 }
 
-# Nennt die Prüfsumme, unter der $1 (Name $2) zuletzt übernommen wurde. Scheitert, wenn eine andere vorhandene Datei
-# zuletzt denselben Inhalt hatte: Dann ist eine der beiden eine Kopie als Vorlage, etwa fürs neue Jahr, und wird ein eigenes Dokument.
-frueherer_inhalt() {
-    local endung summe pfad
-    endung=$(tr '[:upper:]' '[:lower:]' <<< "${2##*.}")
-    [[ "$MIT_FASSUNGEN" = *" $endung "* ]] || return 1
-    # Der Pfad beginnt nach Größe und Änderungszeit; der letzte Eintrag je Pfad gilt.
-    awk -F '\t' '!/^-/ { pfad = $0; sub(/^[^\t]*\t[^ ]* [^ ]* /, "", pfad); summe[pfad] = $1 }
-        END { for (pfad in summe) print summe[pfad] "\t" pfad }' "$ARBEIT/merkzettel" > "$ARBEIT/letzte"
-    # Über die Umgebung, denn „-v“ deutete einen umgekehrten Schrägstrich im Namen um.
-    summe=$(PFAD=$1 awk '{ pfad = $0; sub(/^[^\t]*\t/, "", pfad) } pfad == ENVIRON["PFAD"] { print $1; exit }' "$ARBEIT/letzte")
-    [ -n "$summe" ] || return 1
-    while IFS= read -r pfad; do
-        if [ "$pfad" != "$1" ] && [ -e "$pfad" ]; then return 1; fi
-    done < <(sed -n "s/^$summe"$'\t//p' "$ARBEIT/letzte")
-    echo "$summe"
+# Entscheidet für jede geänderte Tabelle, ob sie die Fassung fortsetzt, die unter ihrem Pfad zuletzt übernommen wurde.
+# Das tut sie nur, wenn beides gilt, sonst wird sie ein eigenes Dokument (lieber eines zu viel als zwei Jahre in einem):
+# - Keine andere vorhandene Datei steht auf dieser Fassung oder einer späteren davon. Sonst ist eine der beiden eine Kopie
+#   als Vorlage, etwa fürs neue Jahr.
+# - Die Fassung kam zuerst unter diesem Pfad ins Archiv, oder den ersten Pfad gibt es nicht mehr (umbenannt, verschoben).
+ordne_fassungen() {
+    [ -s "$ARBEIT/geaendert" ] || return 0
+    [ -e "$FASSUNGEN" ] || : > "$FASSUNGEN"
+    perl -Mfeature=fc -MEncode -MUnicode::Normalize -e '
+        my ($merkzettel, $unterwegs, $pfade, $fassungen, $geaendert, $vorgaenger) = @ARGV;
+        sub zeilen { open my $datei, "<", $_[0] or die "$_[0]: $!"; chomp(my @zeilen = <$datei>); @zeilen }
+        sub form { fc NFC(decode("UTF-8", $_[0])) }
+        my (%da, %form, %stand, %erster, %davor, %frueher, %gruppe, %gilt);
+        for (zeilen($pfade)) { $da{$_} = $form{form($_)} = 1 }
+        # Nicht geladen heißt eine Datei womöglich „.Name.icloud“. Außerhalb der genannten Ordner zählt sie auch.
+        # Nur anders geschrieben, etwa groß statt klein, ist es dieselbe Datei: Der Mac unterscheidet das nicht.
+        sub vorhanden {
+            my $pfad = shift;
+            my $platzhalter = $pfad =~ s{([^/]*)\z}{.$1.icloud}r;
+            $da{$pfad} || $da{$platzhalter} || !$form{form($pfad)} && (-e $pfad || -e $platzhalter);
+        }
+        # Ist $neu die Fassung $alt oder aus ihr hervorgegangen?
+        sub stammt {
+            my ($neu, $alt, %gesehen) = @_;
+            while (defined $neu && !$gesehen{$neu}++) { return 1 if $neu eq $alt; $neu = $davor{$neu} }
+            0;
+        }
+        sub laenge { my ($summe, %gesehen) = @_; while (defined $summe && !$gesehen{$summe}++) { $summe = $davor{$summe} } scalar keys %gesehen }
+        for (zeilen($fassungen)) { my ($neu, $alt) = split /\t/; $davor{$neu} = $alt }
+        for (zeilen($merkzettel)) {
+            my ($summe, $pfad) = /^([^-\t][^\t]*)\t\S+ \S+ (.*)/ or next;
+            $stand{$pfad} = $summe;
+            $erster{$summe} //= $pfad;
+        }
+        $frueher{$_} = $stand{$_} for zeilen($geaendert);
+        my @unterwegs = map { /^\d+\t([^\t]+)\t\S+ \S+ (.*)/ or die; [$_, $1, $2] } zeilen($unterwegs);
+        $stand{$_->[2]} = $_->[1] for @unterwegs;
+        # Spätere Fassungen zuerst: Wer ein Dokument zuletzt fortsetzte, geht einem wiederhergestellten alten Stand vor.
+        my @geaendert = grep { defined $frueher{$_->[2]} } @unterwegs;
+        open my $aus, ">", $vorgaenger or die;
+        for (sort { laenge($frueher{$b->[2]}) <=> laenge($frueher{$a->[2]}) } @geaendert) {
+            my ($summe, $pfad) = @$_[1, 2];
+            my $alt = $frueher{$pfad};
+            next if $gruppe{$summe} || $erster{$alt} ne $pfad && vorhanden($erster{$alt});
+            next if grep { $_ ne $pfad && stammt($stand{$_}, $alt) && vorhanden($_) } keys %stand;
+            $davor{$summe} = $alt;
+            $gruppe{$summe} = $gilt{$pfad} = 1;
+            print $aus "$summe\t$alt\n";
+        }
+        close $aus or die;
+        print "geändert, kommt als ", ($gruppe{$_->[1]} ? "neue Fassung" : "neuer Beleg"), ": $_->[2]\n" for @geaendert;
+        # Liegt derselbe Inhalt unter mehreren Pfaden, gilt der fortgesetzte als erster.
+        open $aus, ">", $unterwegs or die;
+        print $aus "$_->[0]\n" for sort { ($gilt{$b->[2]} // 0) <=> ($gilt{$a->[2]} // 0) } @unterwegs;
+        close $aus or die;' \
+        "$MERKZETTEL" "$ARBEIT/unterwegs" "$ARBEIT/pfade" "$FASSUNGEN" "$ARBEIT/geaendert" "$ARBEIT/vorgaenger" ||
+        fehler "Es ließ sich nicht feststellen, welche geänderten Tabellen neue Fassungen sind"
 }
 
 # --- Senden und nur merken, was Paperless bestätigt ---
@@ -285,6 +326,7 @@ sende() {
             *) echo "$zeile"; continue ;;
         esac
         echo "$nummer" >> "$ARBEIT/erledigt"
+        awk -F '\t' -v n="$nummer" 'NR == FNR { if ($1 == n) summe = $2; next } $1 == summe' "$ARBEIT/unterwegs" "$ARBEIT/vorgaenger" >> "$FASSUNGEN"
         awk -F '\t' -v n="$nummer" '$1 == n' "$ARBEIT/unterwegs" | cut -f 2- >> "$MERKZETTEL"
     done < "$ARBEIT/ausgabe"
     offen=$(($(cut -f 1 "$ARBEIT/unterwegs" | sort -u | wc -l) - $(wc -l < "$ARBEIT/erledigt")))
@@ -404,7 +446,7 @@ if [ "$1" = abschalten ]; then
 fi
 umask 077
 ARBEIT=$(mktemp -d)
-trap 'rm -rf "$ARBEIT"' EXIT; : > "$ARBEIT/unterwegs"; : > "$ARBEIT/erledigt"; : > "$ARBEIT/vorgaenger"
+trap 'rm -rf "$ARBEIT"' EXIT; : > "$ARBEIT/unterwegs"; : > "$ARBEIT/erledigt"; : > "$ARBEIT/vorgaenger"; : > "$ARBEIT/geaendert"
 if [ "$1" = dienst ]; then dienst; exit; fi
 lies_einstellungen
 case "$1" in
@@ -418,6 +460,7 @@ case "$1" in
         pruefe_ziel
         suche_dateien
         gehe_durch lauf
+        ordne_fassungen
         sende
         echo "Ergebnis: $eingelesen eingelesen, $vorhanden schon vorhanden, $alt schon übernommen, $aus ausgelassen, $fremd Format nicht unterstützt, $frisch gerade erst geändert, $probleme Probleme"
         [ $probleme = 0 ] || exit 1

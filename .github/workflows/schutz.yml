@@ -24,6 +24,8 @@ jobs:
         run: tests/test_schutz.sh
       - name: Tests der Einrichtung
         run: tests/test_einrichtung.sh
+      - name: Tests zu den Fassungen von Tabellen
+        run: tests/test_fassungen.sh
       - name: Ganze Historie prüfen
         run: |
           touch /tmp/leer.txt

@@ -65,11 +65,9 @@ def empfange(ordner):
 
 def dokument_zu(summe):
     """Nummer des Dokuments, zu dem diese Fassung gehört. Unbekannt oder im Papierkorb: None, es wird ein eigenes."""
-    fassung = Document.objects.filter(checksum=summe).first()
-    if fassung is None:
-        return None
-    nummer = fassung.root_document_id or fassung.pk
-    return nummer if Document.objects.filter(pk=nummer).exists() else None
+    # Auch eine einzeln gelöschte Fassung nennt noch ihr Dokument.
+    nummern = [fassung.root_document_id or fassung.pk for fassung in Document.global_objects.filter(checksum=summe)]
+    return Document.objects.filter(pk__in=nummern).values_list("pk", flat=True).first()
 
 
 def stelle_an(ziel, vorgaenger):
