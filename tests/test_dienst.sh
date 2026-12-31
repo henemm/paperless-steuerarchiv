@@ -263,7 +263,7 @@ trenne_claude() {
     sed -i -e "s|^ARCHIV_CLAUDE_URL=.*|ARCHIV_CLAUDE_URL=|" -e "s|^ARCHIV_CLAUDE_PORT=.*|ARCHIV_CLAUDE_PORT=80O1|" "$DATEN/konfiguration/archiv.conf"
     sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten ohne die Verbindung für Claude"
     laeuft || schlecht "das Archiv läuft nach dem Abschalten weiter"
-    [ "$(docker ps -a --filter label=com.docker.compose.project=steuerarchiv --format '{{.Label "com.docker.compose.service"}}' | sort | xargs)" = "broker db webserver" ] ||
+    [ "$(docker ps -a --filter label=com.docker.compose.project=steuerarchiv --format '{{.Label "com.docker.compose.service"}}' | sort | xargs)" = "broker db gotenberg tika webserver" ] ||
         schlecht "nach dem Abschalten gibt es nur noch die Container des Archivs"
     gut "ohne Adresse verschwindet die Verbindung für Claude, das Archiv läuft weiter"
 }

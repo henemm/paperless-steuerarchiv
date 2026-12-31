@@ -1,6 +1,7 @@
 """Erfundene Tabelle mit mehreren Blättern, nur mit Bordmitteln von Python.
 
-tabellen.py <Zieldatei> [<Wort>]    schreibt sie; das Wort steht zusätzlich im ersten Blatt und macht eine neue Fassung daraus
+tabellen.py <Zieldatei> [<Wort> [<Zeilen>]]    schreibt sie; das Wort steht zusätzlich im ersten Blatt und macht eine neue
+Fassung daraus, die Zahl bestimmt die Länge des Blatts „Lang“
 Alle Namen, Nummern und Beträge sind ausgedacht.
 """
 
@@ -48,7 +49,7 @@ STILE = (
 )
 
 
-def blaetter(wort):
+def blaetter(wort, zeilen):
     return [
         ("Handwerker", "", [
             ["Firma", "Datum", "Betrag", "Lohnanteil"],
@@ -63,14 +64,14 @@ def blaetter(wort):
             [f"Woche{nummer:02}" for nummer in range(1, 61)] + ["Randspalte"],
             [(nummer * 10.5, EURO) for nummer in range(1, 61)] + ["Rechtsaußen"],
         ]),
-        ("Lang", "", [[f"Posten{nummer:04}", nummer] for nummer in range(1, 401)] + [["Schlusszeile", "Untenangekommen"]]),
+        ("Lang", "", [[f"Posten{nummer:04}", nummer] for nummer in range(1, zeilen + 1)] + [["Schlusszeile", "Untenangekommen"]]),
         ("Verborgen", ' state="hidden"', [["Nebenrechnung", "Versteckfund"]]),
         ("Letztes Blatt", "", [["Zählerstand", "Kellerablesung", 4711]]),
     ]
 
 
-def schreibe(ziel, wort=""):
-    alle = blaetter(wort)
+def schreibe(ziel, wort="", zeilen=400):
+    alle = blaetter(wort, int(zeilen))
     nummern = range(1, len(alle) + 1)
     teile = {
         "[Content_Types].xml": f'{KOPF}<Types xmlns="{FORMATE}/package/2006/content-types">'
