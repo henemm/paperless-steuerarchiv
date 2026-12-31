@@ -148,7 +148,7 @@ starte_ki() {
     "${compose[@]}" up -d --no-build --no-deps --force-recreate --wait --wait-timeout 90 vermittler
 }
 
-# Zuletzt, weil beim ersten Mal rund ein Gigabyte zu laden ist. Bis dahin und ohne sie scheitern nur Tabellen.
+# Zuletzt, weil beim ersten Mal gut 600 MB zu laden sind. Bis dahin und ohne sie scheitern nur Tabellen.
 starte_tabellen() { timeout 10m "${compose[@]}" up -d --no-deps --quiet-pull --wait --wait-timeout 60 tika gotenberg; }
 
 # Läuft nach jedem Anhalten und nach jedem gescheiterten Start.

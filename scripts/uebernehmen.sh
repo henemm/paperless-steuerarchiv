@@ -89,7 +89,7 @@ lies_einstellungen() {
     MERKZETTEL=$MERKZETTEL-$CONTAINER
     # Was dieses Archiv ablehnte, mit Zeitpunkt.
     GESCHEITERT=$EIGEN/gescheitert-$CONTAINER
-    # Welche Tabelle eine neue Fassung wovon ist. Je Zeile: Prüfsumme, Tabulator, Prüfsumme der früheren Fassung.
+    # Welche Tabelle eine neue Fassung wovon ist und welchem Pfad sie gehört, siehe ordne_fassungen.
     FASSUNGEN=$EIGEN/fassungen-$CONTAINER
     [ -s "$ARBEIT/ordner" ] || fehler "In uebernahme.conf fehlt ORDNER"
 }
@@ -248,17 +248,19 @@ kopiere() {
 
 # Entscheidet für jede geänderte Tabelle, ob sie die Fassung fortsetzt, die unter ihrem Pfad zuletzt übernommen wurde.
 # Das tut sie nur, wenn beides gilt, sonst wird sie ein eigenes Dokument (lieber eines zu viel als zwei Jahre in einem):
+# - Die Fassung gehört diesem Pfad: Er hat sie als erster und einziger gesendet, oder die Datei wurde seither umbenannt.
+#   Umbenannt heißt: neuer Pfad, gleicher Inhalt, der alte Pfad ist weg, und es ist dieselbe Datei (Inode), keine Kopie.
 # - Keine andere vorhandene Datei steht auf dieser Fassung oder einer späteren davon. Sonst ist eine der beiden eine Kopie
 #   als Vorlage, etwa fürs neue Jahr.
-# - Die Fassung kam zuerst unter diesem Pfad ins Archiv, oder den ersten Pfad gibt es nicht mehr (umbenannt, verschoben).
+# Festgehalten wird das vor dem Senden: Reißt die Verbindung danach ab, hat das Archiv die Fassung womöglich schon.
 ordne_fassungen() {
-    [ -s "$ARBEIT/geaendert" ] || return 0
+    [ -e "$MERKZETTEL" ] || : > "$MERKZETTEL"
     [ -e "$FASSUNGEN" ] || : > "$FASSUNGEN"
     perl -Mfeature=fc -MEncode -MUnicode::Normalize -e '
-        my ($merkzettel, $unterwegs, $pfade, $fassungen, $geaendert, $vorgaenger) = @ARGV;
+        my ($merkzettel, $unterwegs, $pfade, $fassungen, $geaendert, $vorgaenger, $bekannt, $arten) = @ARGV;
         sub zeilen { open my $datei, "<", $_[0] or die "$_[0]: $!"; chomp(my @zeilen = <$datei>); @zeilen }
         sub form { fc NFC(decode("UTF-8", $_[0])) }
-        my (%da, %form, %stand, %erster, %davor, %frueher, %gruppe, %gilt);
+        my (%da, %form, %stand, %davor, %besitzer, %inode, %frueher, %gruppe, %gilt, %anzahl, %fertig);
         for (zeilen($pfade)) { $da{$_} = $form{form($_)} = 1 }
         # Nicht geladen heißt eine Datei womöglich „.Name.icloud“. Außerhalb der genannten Ordner zählt sie auch.
         # Nur anders geschrieben, etwa groß statt klein, ist es dieselbe Datei: Der Mac unterscheidet das nicht.
@@ -267,41 +269,67 @@ ordne_fassungen() {
             my $platzhalter = $pfad =~ s{([^/]*)\z}{.$1.icloud}r;
             $da{$pfad} || $da{$platzhalter} || !$form{form($pfad)} && (-e $pfad || -e $platzhalter);
         }
-        # Ist $neu die Fassung $alt oder aus ihr hervorgegangen?
-        sub stammt {
-            my ($neu, $alt, %gesehen) = @_;
-            while (defined $neu && !$gesehen{$neu}++) { return 1 if $neu eq $alt; $neu = $davor{$neu} }
-            0;
+        # Die Fassung selbst und alle, aus denen sie hervorging, die älteste zuletzt.
+        sub kette { my ($summe, %gesehen, @kette) = @_; while (defined $summe && !$gesehen{$summe}++) { push @kette, $summe; $summe = $davor{$summe} } @kette }
+        # Je Zeile: Prüfsumme, frühere Fassung (- keine, = nur umbenannt), Inode, Pfad (leer: gehört keinem).
+        sub merke {
+            my ($summe, $alt, $inode, $pfad) = split /\t/, $_[0], 4;
+            if ($alt eq "=") {
+                my ($vorher, $anfang) = ($besitzer{$summe}, (kette($summe))[-1]);
+                for (keys %besitzer) { $besitzer{$_} = $pfad if $besitzer{$_} eq $vorher && (kette($_))[-1] eq $anfang }
+            }
+            elsif ($alt ne "-") { $davor{$summe} = $alt }
+            $besitzer{$summe} //= $pfad;
+            $inode{$summe} = $inode if $besitzer{$summe} eq $pfad;
         }
-        sub laenge { my ($summe, %gesehen) = @_; while (defined $summe && !$gesehen{$summe}++) { $summe = $davor{$summe} } scalar keys %gesehen }
-        for (zeilen($fassungen)) { my ($neu, $alt) = split /\t/; $davor{$neu} = $alt }
-        for (zeilen($merkzettel)) {
-            my ($summe, $pfad) = /^([^-\t][^\t]*)\t\S+ \S+ (.*)/ or next;
-            $stand{$pfad} = $summe;
-            $erster{$summe} //= $pfad;
-        }
+        my @buch = zeilen($fassungen);
+        my %steht = map { $_ => 1 } @buch;
+        merke($_) for @buch;
+        sub schreibe { my $zeile = join "\t", @_; return if $steht{$zeile}++; push @buch, $zeile; merke($zeile) }
+        sub inode { (stat $_[0])[1] // 0 }
+
+        for (zeilen($merkzettel)) { $stand{$2} = $1 if /^([^-\t][^\t]*)\t\S+ \S+ (.*)/ }
         $frueher{$_} = $stand{$_} for zeilen($geaendert);
         my @unterwegs = map { /^\d+\t([^\t]+)\t\S+ \S+ (.*)/ or die; [$_, $1, $2] } zeilen($unterwegs);
         $stand{$_->[2]} = $_->[1] for @unterwegs;
+        my %bekannt = map { $_ => 1 } zeilen($bekannt);
+        for my $pfad (grep { !$bekannt{$_} } sort keys %stand) {
+            my ($summe, $inode) = ($stand{$pfad}, inode($pfad));
+            my $vorher = $besitzer{$summe} // "";
+            next if $vorher eq "" || $vorher eq $pfad || !$inode || $inode{$summe} ne $inode || vorhanden($vorher);
+            schreibe($summe, "=", $inode, $pfad);
+        }
         # Spätere Fassungen zuerst: Wer ein Dokument zuletzt fortsetzte, geht einem wiederhergestellten alten Stand vor.
         my @geaendert = grep { defined $frueher{$_->[2]} } @unterwegs;
         open my $aus, ">", $vorgaenger or die;
-        for (sort { laenge($frueher{$b->[2]}) <=> laenge($frueher{$a->[2]}) } @geaendert) {
+        for (sort { kette($frueher{$b->[2]}) <=> kette($frueher{$a->[2]}) } @geaendert) {
             my ($summe, $pfad) = @$_[1, 2];
             my $alt = $frueher{$pfad};
-            next if $gruppe{$summe} || $erster{$alt} ne $pfad && vorhanden($erster{$alt});
-            next if grep { $_ ne $pfad && stammt($stand{$_}, $alt) && vorhanden($_) } keys %stand;
+            next if $gruppe{$summe} || ($besitzer{$alt} // "") ne $pfad;
+            next if grep { my $anderer = $_; $anderer ne $pfad && (grep { $_ eq $alt } kette($stand{$anderer})) && vorhanden($anderer) } keys %stand;
             $davor{$summe} = $alt;
             $gruppe{$summe} = $gilt{$pfad} = 1;
             print $aus "$summe\t$alt\n";
         }
         close $aus or die;
         print "geändert, kommt als ", ($gruppe{$_->[1]} ? "neue Fassung" : "neuer Beleg"), ": $_->[2]\n" for @geaendert;
-        # Liegt derselbe Inhalt unter mehreren Pfaden, gilt der fortgesetzte als erster.
+        # Liegt derselbe Inhalt unter mehreren Pfaden, gilt der fortgesetzte als erster. Gibt es keinen, gehört er keinem.
+        @unterwegs = sort { ($gilt{$b->[2]} // 0) <=> ($gilt{$a->[2]} // 0) } @unterwegs;
+        $anzahl{$_->[1]}++ for @unterwegs;
+        for (@unterwegs) {
+            my ($summe, $pfad) = @$_[1, 2];
+            next if index($arten, " " . lc(($pfad =~ /([^.]*)\z/)[0]) . " ") < 0 || $fertig{$summe}++;
+            schreibe($summe, $gruppe{$summe} ? $davor{$summe} : "-", inode($pfad), $gilt{$pfad} || $anzahl{$summe} == 1 ? $pfad : "");
+        }
+        # In einem Zug ersetzt, damit ein Abbruch keine halbe Zeile hinterlässt.
+        open $aus, ">", "$fassungen.neu" or die;
+        print $aus "$_\n" for @buch;
+        close $aus or die;
+        rename "$fassungen.neu", $fassungen or die;
         open $aus, ">", $unterwegs or die;
-        print $aus "$_->[0]\n" for sort { ($gilt{$b->[2]} // 0) <=> ($gilt{$a->[2]} // 0) } @unterwegs;
+        print $aus "$_->[0]\n" for @unterwegs;
         close $aus or die;' \
-        "$MERKZETTEL" "$ARBEIT/unterwegs" "$ARBEIT/pfade" "$FASSUNGEN" "$ARBEIT/geaendert" "$ARBEIT/vorgaenger" ||
+        "$MERKZETTEL" "$ARBEIT/unterwegs" "$ARBEIT/pfade" "$FASSUNGEN" "$ARBEIT/geaendert" "$ARBEIT/vorgaenger" "$ARBEIT/bekannte-pfade" "$MIT_FASSUNGEN" ||
         fehler "Es ließ sich nicht feststellen, welche geänderten Tabellen neue Fassungen sind"
 }
 
@@ -326,7 +354,6 @@ sende() {
             *) echo "$zeile"; continue ;;
         esac
         echo "$nummer" >> "$ARBEIT/erledigt"
-        awk -F '\t' -v n="$nummer" 'NR == FNR { if ($1 == n) summe = $2; next } $1 == summe' "$ARBEIT/unterwegs" "$ARBEIT/vorgaenger" >> "$FASSUNGEN"
         awk -F '\t' -v n="$nummer" '$1 == n' "$ARBEIT/unterwegs" | cut -f 2- >> "$MERKZETTEL"
     done < "$ARBEIT/ausgabe"
     offen=$(($(cut -f 1 "$ARBEIT/unterwegs" | sort -u | wc -l) - $(wc -l < "$ARBEIT/erledigt")))

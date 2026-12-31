@@ -32,10 +32,17 @@ schreibe() {
     for datei; do zeit=$((zeit + 1)); printf %s "$inhalt" > "$DOK/$datei"; touch -d "@$zeit" "$DOK/$datei"; done
 }
 lauf() { ausgabe=$(auf_dem_mac scripts/uebernehmen.sh lauf 2>&1) || schlecht "$ABLAUF: der Lauf gelingt ($ausgabe)"; }
+# Das Archiv nimmt alles an, aber die Bestätigung kommt nicht mehr an. $1 = danach im Archiv
+reisst_ab() {
+    : > "$NACHGESTELLT/abriss"
+    if ausgabe=$(auf_dem_mac scripts/uebernehmen.sh lauf 2>&1); then schlecht "$ABLAUF: der Abriss wird gemeldet ($ausgabe)"; fi
+    rm "$NACHGESTELLT/abriss"
+    im_archiv "$1"
+}
 # Je Dokument seine Fassungen in der Reihenfolge, in der sie kamen.
-erwarte() {
+erwarte() { lauf; im_archiv "$1"; }
+im_archiv() {
     local ist
-    lauf
     ist=$(jq -r 'map(join(" > ")) | join(" | ")' "$ARCHIV_ERSATZ")
     [ "$ist" = "$1" ] || schlecht "$ABLAUF: erwartet war „$1“, im Archiv steht „$ist“ ($ausgabe)"
 }
@@ -113,6 +120,50 @@ mv "$DOK/A.xlsx" "$DOK/C.xlsx"; erwarte "a1 > a2 > a3"
 schreibe x1 Alt.xlsx; schreibe a4 C.xlsx; erwarte "a1 > a2 > a3 > a4 | x1"
 schreibe a1 A.xlsx; erwarte "a1 > a2 > a3 > a4 | x1"
 schreibe y1 A.xlsx; erwarte "a1 > a2 > a3 > a4 | x1 | y1"
+gut "$ABLAUF: nie gemischt"
+
+ablauf "die Verbindung reißt ab, bevor das Archiv die neue Fassung bestätigt, dann wird kopiert"
+schreibe a1 X.xlsx; erwarte a1
+schreibe a2 X.xlsx; reisst_ab "a1 > a2"
+cp -p "$DOK/X.xlsx" "$DOK/Y.xlsx"; schreibe a3 X.xlsx; erwarte "a1 > a2 | a3"
+schreibe y1 Y.xlsx; erwarte "a1 > a2 | a3 | y1"
+gut "$ABLAUF: nie gemischt"
+
+ablauf "die Verbindung reißt ab, dann geht es weiter"
+schreibe a1 X.xlsx; reisst_ab a1
+schreibe a2 X.xlsx; reisst_ab "a1 | a2"
+erwarte "a1 | a2"
+schreibe a3 X.xlsx; reisst_ab "a1 | a2 > a3"
+erwarte "a1 | a2 > a3"
+schreibe a4 X.xlsx; erwarte "a1 | a2 > a3 > a4"
+gut "$ABLAUF"
+
+ablauf "altes Jahr umbenannt und nachgetragen, neues Jahr geändert"
+schreibe 24a 2024.xlsx; erwarte 24a
+cp -p "$DOK/2024.xlsx" "$DOK/2025.xlsx"; erwarte 24a
+mv "$DOK/2024.xlsx" "$DOK/2024 fertig.xlsx"; schreibe 24b "2024 fertig.xlsx"; schreibe 25a 2025.xlsx; erwarte "24a | 24b | 25a"
+schreibe 24c "2024 fertig.xlsx"; schreibe 25b 2025.xlsx; erwarte "24a | 24b > 24c | 25a > 25b"
+gut "$ABLAUF: nie gemischt"
+
+ablauf "altes Jahr in einen ausgelassenen Ordner verschoben, neues Jahr geändert"
+echo AUSLASSEN=erledigt >> "$EIGEN/uebernahme.conf"
+mkdir "$DOK/erledigt"
+schreibe 24a 2024.xlsx; erwarte 24a
+cp -p "$DOK/2024.xlsx" "$DOK/2025.xlsx"; mv "$DOK/2024.xlsx" "$DOK/erledigt/"; erwarte 24a
+schreibe 25a 2025.xlsx; erwarte "24a | 25a"
+gut "$ABLAUF: nie gemischt"
+
+ablauf "zwei gleiche Tabellen kommen zusammen neu an, dann werden beide geändert"
+schreibe 24a 2024.xlsx 2025.xlsx; erwarte 24a
+schreibe 24b 2024.xlsx; schreibe 25a 2025.xlsx; erwarte "24a | 24b | 25a"
+gut "$ABLAUF: nie gemischt"
+
+ablauf "umbenannt, und unter dem alten Namen taucht ein alter Stand wieder auf"
+schreibe a1 A.xlsx; erwarte a1
+schreibe a2 A.xlsx; erwarte "a1 > a2"
+mv "$DOK/A.xlsx" "$DOK/C.xlsx"; erwarte "a1 > a2"
+rm "$DOK/C.xlsx"; schreibe a1 A.xlsx; erwarte "a1 > a2"
+schreibe y1 A.xlsx; erwarte "a1 > a2 | y1"
 gut "$ABLAUF: nie gemischt"
 
 ablauf "früheren Stand wiederhergestellt und weitergearbeitet"
