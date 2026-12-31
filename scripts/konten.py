@@ -1,4 +1,4 @@
-"""Konten und Zugangsschlüssel für Claude, dazu das Alltagskonto. Läuft in Paperless selbst, aufgerufen von konten.sh.
+"""Konten und Zugangsschlüssel für Claude, dazu die Alltagskonten. Läuft in Paperless selbst, aufgerufen von konten.sh.
 
 Für Claude sind die Rechte hier die erste Schicht, die Sperre in sperre/apps.py die zweite.
 """
@@ -7,6 +7,7 @@ import os
 
 from django.apps import apps
 from django.contrib.auth.models import Group, Permission, User
+from django.core.exceptions import ValidationError
 from django.core.management.base import CommandError
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -22,7 +23,9 @@ RECHTE = {LESEN: [f"view_{art}" for art in ANSEHEN], PFLEGEN: ["change_document"
 GRUPPEN = {LESEN: [LESEN], PFLEGEN: [LESEN, PFLEGEN]}
 ABLAUF = "Neue Belege: für Claude sichtbar"
 
+# Die Gruppe aller Alltagskonten. Gibt es sie, bleibt Neues ohne Besitzer: sperre/apps.py.
 ALLTAG = "alltag"
+OHNE_BESITZER = "Neue Belege: für alle Alltagskonten"
 # Alles rund um Belege. Benutzer, Gruppen, Abläufe, Mail, Einstellungen und das Verwalten von Freigabelinks fehlen mit Absicht.
 BEARBEITEN = [*ANSEHEN, "savedview", "uisettings"]
 ALLTAGSRECHTE = Q(content_type__app_label="documents", codename__in=[
@@ -70,37 +73,54 @@ def einrichten():
 
 
 def alltag():
-    konto, neu = User.objects.get_or_create(username=ALLTAG)
+    name = os.environ["KONTO"]
+    try:
+        User.username_validator(name)
+    except ValidationError:
+        raise CommandError(f"„{name}“ geht nicht als Name: nur Buchstaben, Ziffern und @ . + - _")
+    if name.lower().startswith("claude-"):
+        raise CommandError("Namen mit „claude-“ sind den Zugängen für Claude vorbehalten.")
+    konto, neu = User.objects.get_or_create(username=name)
     if konto.is_superuser:
-        raise CommandError(f"Das Konto „{ALLTAG}“ ist ein Verwalterkonto und bleibt, wie es ist.")
+        raise CommandError(f"Das Konto „{name}“ ist ein Verwalterkonto und bleibt, wie es ist.")
     if neu:
         # Ein Kennwort setzt nur ein Mensch in der Oberfläche, hier entsteht keins.
         konto.set_unusable_password()
-        print(f"neu: {ALLTAG}")
+        print(f"neu: {name}")
     konto.is_staff = False
     konto.save()
     gruppe, _ = Group.objects.get_or_create(name=ALLTAG)
     gruppe.permissions.set(Permission.objects.filter(ALLTAGSRECHTE))
     konto.user_permissions.clear()
     konto.groups.set([gruppe])
-    uebernimm(konto)
+    ablauf_ohne_besitzer()
+    uebernimm()
     print("Das Alltagskonto ist eingerichtet.")
 
 
-def uebernimm(konto):
-    """Was Verwaltern gehört, gehört danach dem Konto: Löschen darf in Paperless nur, wem etwas gehört."""
-    belege = list(Document.global_objects.filter(owner__is_superuser=True).values_list("pk", flat=True))
-    Document.global_objects.filter(pk__in=belege).update(owner=konto)
+def ablauf_ohne_besitzer():
+    """Wer hochlädt, wird Besitzer, und dann sähen die anderen den Beleg nicht."""
+    if Workflow.objects.filter(name__iexact=OHNE_BESITZER).exists():
+        return
+    aktion = WorkflowAction.objects.create(type=WorkflowAction.WorkflowActionType.REMOVAL, remove_all_owners=True)
+    ablauf = Workflow.objects.create(name=OHNE_BESITZER, order=2, enabled=True)
+    ablauf.triggers.add(WorkflowTrigger.objects.create(type=WorkflowTrigger.WorkflowTriggerType.DOCUMENT_ADDED))
+    ablauf.actions.add(aktion)
+
+
+def uebernimm():
+    """Was Verwaltern gehört, ist danach ohne Besitzer: Nur das sehen, ändern und löschen alle Alltagskonten."""
+    Document.global_objects.filter(owner__is_superuser=True).update(owner=None)
     for modell in (Tag, DocumentType, Correspondent, StoragePath, SavedView):
         for eintrag in modell.objects.filter(owner__is_superuser=True):
             try:
                 with transaction.atomic():
-                    modell.objects.filter(pk=eintrag.pk).update(owner=konto)
+                    modell.objects.filter(pk=eintrag.pk).update(owner=None)
             except IntegrityError:
-                raise CommandError(f"„{eintrag.name}“ gibt es doppelt, bei Verwalterkonten oder bei „{ALLTAG}“. "
-                                   "Eines davon umbenennen, dann noch einmal. Es wurde nichts geändert.")
-    # Alle Belege des Kontos, nicht nur die eben übernommenen: So holt ein zweiter Lauf nach, was ein abgebrochener liegen ließ.
-    vorhanden = list(Document.objects.filter(owner=konto).values_list("pk", flat=True))
+                raise CommandError(f"„{eintrag.name}“ gibt es doppelt. Eines davon umbenennen, dann noch einmal. "
+                                   "Es wurde nichts geändert.")
+    # Alle ohne Besitzer, nicht nur die eben geänderten: So holt ein zweiter Lauf nach, was ein abgebrochener liegen ließ.
+    vorhanden = list(Document.objects.filter(owner__isnull=True).values_list("pk", flat=True))
     transaction.on_commit(lambda: suche_auffrischen(vorhanden))
 
 
