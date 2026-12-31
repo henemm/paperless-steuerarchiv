@@ -3,7 +3,7 @@
 #   test_dienst.sh anlegen   Ablehnungen, Abbruch, Start als Dienst, Anhalten, Notfall-Passwort
 #   test_dienst.sh ausfall   zweiter Rechner fehlt und kommt wieder
 #   test_dienst.sh docker    Docker startet neu, stürzt ab, hält an, startet
-#   test_dienst.sh netz      Container erreichen weder den Server noch andere Geräte, Verbindung für Claude an und aus
+#   test_dienst.sh netz      Container erreichen weder den Server noch andere Geräte, Verbindung für Claude und Vermittler an und aus
 #   test_dienst.sh sicherung nächtliche Sicherung als Dienst, Rückspielprobe mit root-Rechten
 #   test_dienst.sh umzug     Archiv aus der Sicherung auf einem neuen Laufwerk
 #   test_dienst.sh geteilt   ein anderer Dienst öffnet das Laufwerk, das Archiv benutzt nur seinen Bereich darauf
@@ -256,22 +256,43 @@ verbinde_claude() {
     verbunden || schlecht "die Anmeldung antwortet und verlangt einen Nachweis"
     gut "die Verbindung für Claude startet mit dem Dienst"
 }
+
+# Schaltet den Vermittler zu Claude ein, zuerst ohne seinen Schlüssel. Der hier ist erfunden, Claude wird nicht gefragt.
+schalte_vermittler_ein() {
+    sed -i "s|^ARCHIV_KI_MODELL=.*|ARCHIV_KI_MODELL=sonnet|" "$DATEN/konfiguration/archiv.conf"
+    scheitert_allein "Vermittler zu Claude startet nicht" "ein fehlender Schlüssel"
+    verbunden || schlecht "ohne den Vermittler läuft die Verbindung für Claude trotzdem"
+    (umask 077; echo schluessel-der-probe > "$DATEN/geheimnisse/ki")
+    sed -i.gut '$a RUN false' vermittler/Dockerfile
+    scheitert_allein "Vermittler zu Claude lässt sich nicht bauen" "ein gescheiterter Bau des Vermittlers"
+    mv vermittler/Dockerfile.gut vermittler/Dockerfile
+    sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten mit dem Vermittler"
+    vermittelt || schlecht "Paperless erreicht den Vermittler"
+    gut "der Vermittler startet mit dem Dienst, ohne ihn laufen das Archiv und die Verbindung für Claude weiter"
+}
+# 404 kommt vom Vermittler selbst: Er antwortet, ohne Claude zu fragen.
+vermittelt() { [ "$(docker exec "$(webserver)" curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST -d '{}' http://vermittler:8000/probe)" = 404 ]; }
+
 verbunden() { [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Host: archiv.example' http://127.0.0.1:8001/mein-archiv/lesen/mcp)" = 401 ]; }
 
 trenne_claude() {
+    sed -i "s|^ARCHIV_KI_MODELL=.*|ARCHIV_KI_MODELL=|" "$DATEN/konfiguration/archiv.conf"
+    sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten ohne den Vermittler"
+    [ -z "$(dienst vermittler)" ] || schlecht "ohne Modell verschwindet der Vermittler"
+    verbunden || schlecht "ohne den Vermittler bleibt die Verbindung für Claude"
     # Abgeschaltet stört auch ein unbrauchbarer Port nicht.
     sed -i -e "s|^ARCHIV_CLAUDE_URL=.*|ARCHIV_CLAUDE_URL=|" -e "s|^ARCHIV_CLAUDE_PORT=.*|ARCHIV_CLAUDE_PORT=80O1|" "$DATEN/konfiguration/archiv.conf"
     sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten ohne die Verbindung für Claude"
     laeuft || schlecht "das Archiv läuft nach dem Abschalten weiter"
     [ "$(docker ps -a --filter label=com.docker.compose.project=steuerarchiv --format '{{.Label "com.docker.compose.service"}}' | sort | xargs)" = "broker db gotenberg tika webserver" ] ||
         schlecht "nach dem Abschalten gibt es nur noch die Container des Archivs"
-    gut "ohne Adresse verschwindet die Verbindung für Claude, das Archiv läuft weiter"
+    gut "ohne Modell verschwindet der Vermittler, ohne Adresse die Verbindung für Claude, das Archiv läuft weiter"
 }
 
 # Ein Webserver auf allen Adressen des Rechners und ein nachgestelltes anderes Gerät, das zählt, was ankommt.
 # Eine Verbindung dorthin wäre das falsche Maß: Docker verwirft schon die Antworten, hinaus käme trotzdem alles.
 pruefe_netz() {
-    local intern beginn ziel
+    local intern beginn ziel paar wer aussen
     mkdir "$ARBEIT/seite"
     sudo ip netns add geraet
     sudo ip link add zum-geraet type veth peer name eth0 netns geraet
@@ -289,6 +310,7 @@ pruefe_netz() {
     sudo ip netns exec geraet nft -f - <<< 'table ip post { chain an { type filter hook input priority 0; meta l4proto { tcp, udp } th dport { 53, 443, 8798 } counter; }; }'
     warte 20 curl -fsS -o /dev/null http://10.99.0.1:8797 2>/dev/null || schlecht "Webserver des Rechners läuft"
     verbinde_claude
+    schalte_vermittler_ein
 
     dienst() { docker ps -q --filter label=com.docker.compose.project=steuerarchiv --filter "label=com.docker.compose.service=$1"; }
     netz() { docker network inspect "steuerarchiv_$1" | jq -r '.[0].IPAM.Config[0].Subnet' | sed 's|\.[0-9]*/.*||'; }
@@ -301,37 +323,37 @@ pruefe_netz() {
         sleep 1
         [ "$(angekommen)" -gt "$vorher" ]
     }
-    # Öffnet aus der Anmeldung für Claude eine Leitung: Ziel, Port. Gelingt auch, wenn das Ziel nur ablehnt.
+    # Öffnet aus einem Container eine Leitung: Container, Ziel, Port. Gelingt auch, wenn das Ziel nur ablehnt.
     leitung() {
-        docker exec "$(dienst anmeldung)" python -c 'import socket, sys
+        docker exec "$(dienst "$1")" python -c 'import socket, sys
 try: socket.create_connection((sys.argv[1], int(sys.argv[2])), 4)
 except ConnectionRefusedError: pass
-except OSError: sys.exit(1)' "$1" "$2"
+except OSError: sys.exit(1)' "$2" "$3"
     }
     GERAETE=(10.99.0.2 100.99.0.2 172.31.250.2 192.168.250.2)
-    # Versucht es unter dieser Adresse des anderen Geräts auch auf den Ports, die ins Internet offen sind.
-    anmeldung_schickt() {
+    # Container, Adresse des anderen Geräts: versucht es auch auf den Ports, die ins Internet offen sind.
+    schickt_aus() {
         local vorher
         vorher=$(angekommen)
-        docker exec "$(dienst anmeldung)" python -c 'import socket, sys
+        docker exec "$(dienst "$1")" python -c 'import socket, sys
 for port in 53, 8798: socket.socket(type=socket.SOCK_DGRAM).sendto(b"hallo", (sys.argv[1], port))
 for port in 53, 443:
     try: socket.create_connection((sys.argv[1], port), 1)
-    except OSError: pass' "$1" || schlecht "Nachrichten der Anmeldung gehen ab"
+    except OSError: pass' "$2" || schlecht "Nachrichten gehen ab ($1)"
         sleep 1
         [ "$(angekommen)" -gt "$vorher" ]
     }
-    anmeldung_begrenzt() {
+    # Zeitpunkt, Container, sein Netz nach außen, die eine Adresse, die er braucht.
+    begrenzt() {
         local ziel
-        for ziel in $(hostname -I | tr ' ' '\n' | grep -v :) "$(netz login).1"; do
-            if leitung "$ziel" 8797; then schlecht "$1: die Anmeldung erreicht $ziel nicht"; fi
+        for ziel in $(hostname -I | tr ' ' '\n' | grep -v :) "$(netz "$3").1"; do
+            if leitung "$2" "$ziel" 8797; then schlecht "$1: $2 erreicht $ziel nicht"; fi
         done
         for ziel in "${GERAETE[@]}"; do
-            if anmeldung_schickt "$ziel"; then schlecht "$1: die Anmeldung schickt nichts an $ziel"; fi
+            if schickt_aus "$2" "$ziel"; then schlecht "$1: $2 schickt nichts an $ziel"; fi
         done
-        if leitung github.com 80; then schlecht "$1: die Anmeldung kommt unverschlüsselt nicht ins Internet"; fi
-        leitung api.github.com 443 || schlecht "$1: die Anmeldung erreicht GitHub"
-        verbunden || schlecht "$1: die Anmeldung antwortet auf dem Server"
+        if leitung "$2" github.com 80; then schlecht "$1: $2 kommt unverschlüsselt nicht ins Internet"; fi
+        leitung "$2" "$4" 443 || schlecht "$1: $2 erreicht $4"
     }
     abgeschottet() {
         local ziel
@@ -340,18 +362,24 @@ for port in 53, 443:
         done
         if schickt; then schlecht "$1: Paperless schickt nichts an andere Geräte"; fi
         laeuft || schlecht "$1: das Archiv antwortet auf dem Server"
-        anmeldung_begrenzt "$1"
+        begrenzt "$1" anmeldung login api.github.com
+        verbunden || schlecht "$1: die Anmeldung antwortet auf dem Server"
+        begrenzt "$1" vermittler ki-aussen api.anthropic.com
+        vermittelt || schlecht "$1: Paperless erreicht den Vermittler"
     }
     abgeschottet "nach dem Start"
     # Gegenprobe: Ohne die Sperre gelingen dieselben Versuche, die Probe misst also etwas.
     sudo nft delete table inet steuerarchiv
     erreicht "$(netz zugang).1" || schlecht "Gegenprobe: ohne Sperre ist der Server erreichbar"
     schickt || schlecht "Gegenprobe: ohne Sperre kommt eine Nachricht beim anderen Gerät an"
-    leitung "$(netz login).1" 8797 || schlecht "Gegenprobe: ohne Sperre erreicht die Anmeldung den Server"
-    for ziel in "${GERAETE[@]}"; do
-        anmeldung_schickt "$ziel" || schlecht "Gegenprobe: ohne Sperre erreicht die Anmeldung $ziel"
+    for paar in "anmeldung login" "vermittler ki-aussen"; do
+        read -r wer aussen <<< "$paar"
+        leitung "$wer" "$(netz "$aussen").1" 8797 || schlecht "Gegenprobe: ohne Sperre erreicht $wer den Server"
+        for ziel in "${GERAETE[@]}"; do
+            schickt_aus "$wer" "$ziel" || schlecht "Gegenprobe: ohne Sperre erreicht $wer $ziel"
+        done
+        leitung "$wer" github.com 80 || schlecht "Gegenprobe: ohne Sperre kommt $wer unverschlüsselt ins Internet"
     done
-    leitung github.com 80 || schlecht "Gegenprobe: ohne Sperre kommt die Anmeldung unverschlüsselt ins Internet"
     # Das interne Netz ist auch ohne die Sperre dicht.
     intern=$(netz intern)
     if erreicht "$intern.1"; then schlecht "über das interne Netz ist der Server nicht erreichbar"; fi
@@ -359,7 +387,7 @@ for port in 53, 443:
     if docker exec "$(dienst db)" timeout 4 bash -c "</dev/tcp/$intern.1/8797" 2>/dev/null; then schlecht "die Datenbank erreicht den Server nicht"; fi
     if docker exec "$(dienst db)" timeout 4 bash -c "</dev/udp/10.99.0.2/8798" 2>/dev/null; then schlecht "die Datenbank hat keinen Weg zu anderen Geräten"; fi
     gut "die Container erreichen weder den Server noch andere Geräte, ohne die Sperre schon"
-    gut "die Anmeldung für Claude kommt nur verschlüsselt ins Internet"
+    gut "die Anmeldung für Claude und der Vermittler kommen nur verschlüsselt ins Internet"
 
     sudo systemctl reload steuerarchiv
     abgeschottet "nach dem Auffrischen"

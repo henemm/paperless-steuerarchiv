@@ -27,3 +27,7 @@ ARCHIV_CLAUDE_PORT=8001
 ARCHIV_CLAUDE_KONTO=
 # „Client ID“ der eigenen GitHub App
 ARCHIV_CLAUDE_APP=
+
+# Vermittler zu Claude, siehe README. Ohne Modell bleibt er aus.
+# haiku, sonnet, opus oder der volle Name eines Modells, etwa claude-sonnet-5-6
+ARCHIV_KI_MODELL=

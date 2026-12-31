@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe: [archiv, start, anhalten, laufwerk, ordnung, import, uebernahme, tabellen, konten, verbindung, zugang, dienst anlegen, dienst ausfall, dienst docker, dienst netz, dienst sicherung, dienst umzug, dienst geteilt,
+        probe: [archiv, start, vermittler, anhalten, laufwerk, ordnung, import, uebernahme, tabellen, konten, verbindung, zugang, dienst anlegen, dienst ausfall, dienst docker, dienst netz, dienst sicherung, dienst umzug, dienst geteilt,
                 sicherung sichern, sicherung beschaedigt, sicherung probe, sicherung ernstfall]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
