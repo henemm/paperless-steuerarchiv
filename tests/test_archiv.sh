@@ -47,6 +47,20 @@ grep -qi '^set-cookie: sessionid=' "$ARBEIT/antwort" || schlecht "Anmeldung übe
 if grep -Eqvi '; *secure' <<< "$(grep -hi '^set-cookie:' "$ARBEIT/seite" "$ARBEIT/antwort")"; then schlecht "Sitzung geht nur über https"; fi
 gut "Anmeldung über https gelingt, die Sitzung geht nur über https"
 
+grep -Eiq '^set-cookie: sessionid=.*; *max-age=1209600(;|$)' "$ARBEIT/antwort" || schlecht "Anmeldung im Browser gilt 14 Tage"
+gut "Anmeldung im Browser gilt 14 Tage"
+[ "$(curl -sS -K "$ARBEIT/anmeldung" "$ADRESSE/api/ui_settings/" | jq .settings.trash_delay)" = 365 ] || schlecht "Papierkorb hält 365 Tage"
+gut "Papierkorb hält 365 Tage"
+# Interne Wege: nur der zum Vermittler bleibt offen.
+# shellcheck disable=SC2016
+wege=$(archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py shell -c "$1"' - \
+    'from django.conf import settings as s; print("WEGE", s.WEBHOOKS_ALLOW_INTERNAL_REQUESTS, s.EMAIL_ALLOW_INTERNAL_HOSTS, s.REMOTE_OCR_ALLOW_INTERNAL_ENDPOINTS, s.LLM_ALLOW_INTERNAL_ENDPOINTS)' | grep '^WEGE')
+[ "$wege" = "WEGE False False False True" ] || schlecht "ungenutzte interne Wege sind zu ($wege)"
+gut "ungenutzte interne Wege sind zu"
+# shellcheck disable=SC2016
+if archiv exec -T webserver sh -c 'grep -qa "document_consume[r]" /proc/[0-9]*/cmdline 2>/dev/null'; then schlecht "der Eingangsordner wird nicht gelesen"; fi
+gut "der Eingangsordner wird nicht gelesen"
+
 # Ein Bild ohne Textebene, damit wirklich die Texterkennung arbeitet.
 archiv exec -T webserver python3 - <<'PY'
 import shutil
