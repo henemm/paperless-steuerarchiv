@@ -79,6 +79,13 @@ services:
       PAPERLESS_COOKIE_SECURE: "true"
       PAPERLESS_TIME_ZONE: ${ARCHIV_ZEITZONE:-Europe/Berlin}
       PAPERLESS_OCR_LANGUAGE: deu+eng
+      # Sonst entfällt die Texterkennung für das ganze PDF, sobald eine Seite echten Text hat, und gescannte Anlagen
+      # wären nicht auffindbar. Jeder Beleg bekommt eine zweite, durchsuchbare Fassung, das Original bleibt unverändert.
+      PAPERLESS_ARCHIVE_FILE_GENERATION: always
+      # Gilt auch für signierte PDFs: Nur die zweite Fassung verliert die Signatur.
+      PAPERLESS_OCR_USER_ARGS: '{"invalidate_digital_signatures": true}'
+      # Nicht PDF/A: Dabei wirft Ghostscript Formulare aus Büroprogrammen samt den eingetragenen Werten weg.
+      PAPERLESS_OCR_OUTPUT_TYPE: pdf
       # Dieselbe Datei ein zweites Mal ergäbe doppelte Beträge in der Jahresliste.
       PAPERLESS_CONSUMER_DELETE_DUPLICATES: "true"
       # scripts/dienst.sh setzt ARCHIV_KI, sobald ARCHIV_KI_MODELL in archiv.conf steht. Dann fragt Paperless den Vermittler
