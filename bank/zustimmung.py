@@ -17,6 +17,11 @@ URL = os.environ.get("BANK_URL", "").rstrip("/")
 BANK, LAND = (os.environ.get(name, "") for name in ("BANK_NAME", "BANK_LAND"))
 
 
+def taugt(kennung):
+    """Kennungen des Anbieters kommen später in die Adresse eines Aufrufs."""
+    return isinstance(kennung, str) and re.fullmatch(r"[\w-]{1,64}", kennung, re.ASCII)
+
+
 def marke_von(db):
     """Ändert sich mit jedem Widerruf. Was davor begonnen hat, darf danach nicht mehr verbinden."""
     return (lies(db, "widerrufe") or 0) + 1
@@ -72,7 +77,7 @@ def deute_sitzung(antwort):
         konten = [(k["identification_hash"], k.get("uid") or None, json.dumps(k, ensure_ascii=False)) for k in antwort["accounts"]]
         if bis <= time.time() or not isinstance(antwort["accounts"], list):
             raise ValueError
-        if not all(isinstance(kennung, str) and kennung and isinstance(uid, str | None) for kennung, uid, _ in konten):
+        if not all(isinstance(kennung, str) and kennung and (uid is None or taugt(uid)) for kennung, uid, _ in konten):
             raise ValueError
     except (KeyError, TypeError, ValueError):
         raise Stoerung("ANTWORT_UNBRAUCHBAR") from None
@@ -87,7 +92,7 @@ def verbinde(code, marke):
     """Löst den Code der Bank ein. Die neue Zustimmung ersetzt die alte, die Umsätze bleiben."""
     antwort = rufe("POST", "/sessions", None, {"code": code})
     neu, stoerung, bis, konten = antwort.get("session_id"), None, None, []
-    if not isinstance(neu, str) or not re.fullmatch(r"[\w-]{1,64}", neu, re.ASCII):
+    if not taugt(neu):
         raise Stoerung("ANTWORT_UNBRAUCHBAR")
     try:
         bis, konten = deute_sitzung(antwort)

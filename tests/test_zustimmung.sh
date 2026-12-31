@@ -170,7 +170,9 @@ pruefe(not zustand("schliessen"), "kommt dieselbe Zustimmung zurück, wird sie n
 
 for was, antwort, kennung in (("zwei gleiche Konten", sitzung("sitzung-9", ("giro", "a"), ("giro", "b")), "KONTO_DOPPELT"), ("kein Ende", sitzung("sitzung-9", access={}), "ANTWORT_UNBRAUCHBAR"),
                               ("Konto ohne Kennung", sitzung("sitzung-9", (None, "a")), "ANTWORT_UNBRAUCHBAR"), ("Konto mit leerer Kennung", sitzung("sitzung-9", ("", "a")), "ANTWORT_UNBRAUCHBAR"),
-                              ("Zugang als Zahl", sitzung("sitzung-9", ("giro", 5)), "ANTWORT_UNBRAUCHBAR"), ("Konten als Text", sitzung("sitzung-9", accounts=["giro"]), "ANTWORT_UNBRAUCHBAR"),
+                              ("Zugang als Zahl", sitzung("sitzung-9", ("giro", 5)), "ANTWORT_UNBRAUCHBAR"),
+                              *((f"Zugang {uid[:3]!r} mit {len(uid)} Zeichen", sitzung("sitzung-9", ("giro", "a"), ("zweites", uid)), "ANTWORT_UNBRAUCHBAR") for uid in ("a/b", "ü", "a" * 65, "a\n")),
+                              ("Konten als Text", sitzung("sitzung-9", accounts=["giro"]), "ANTWORT_UNBRAUCHBAR"),
                               ("Kontenliste fehlt", sitzung("sitzung-9", accounts=None), "ANTWORT_UNBRAUCHBAR"), ("Kontenliste ist keine", sitzung("sitzung-9", accounts={}), "ANTWORT_UNBRAUCHBAR"),
                               ("keine Konten", sitzung("sitzung-9"), "NO_ACCOUNTS_ADDED"), ("nur gesperrte Konten", sitzung("sitzung-9", ("giro", None)), "NO_ACCOUNTS_ADDED"),
                               ("schon abgelaufen", sitzung("sitzung-9", ("giro", "a"), access={"valid_until": "2020-01-01T00:00:00Z"}), "ANTWORT_UNBRAUCHBAR"),
