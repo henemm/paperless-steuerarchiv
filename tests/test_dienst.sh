@@ -3,7 +3,7 @@
 #   test_dienst.sh anlegen   Ablehnungen, Abbruch, Start als Dienst, Anhalten, Notfall-Passwort
 #   test_dienst.sh ausfall   zweiter Rechner fehlt und kommt wieder, Umwandlung von Tabellen fehlt
 #   test_dienst.sh docker    Docker startet neu, stürzt ab, hält an, startet
-#   test_dienst.sh netz      Container erreichen weder den Server noch andere Geräte, Verbindung für Claude und Vermittler an und aus
+#   test_dienst.sh netz      Container erreichen weder den Server noch andere Geräte, Verbindung für Claude, Vermittler und Bankverbindung an und aus
 #   test_dienst.sh sicherung nächtliche Sicherung als Dienst, Rückspielprobe mit root-Rechten
 #   test_dienst.sh umzug     Archiv aus der Sicherung auf einem neuen Laufwerk
 #   test_dienst.sh geteilt   ein anderer Dienst öffnet das Laufwerk, das Archiv benutzt nur seinen Bereich darauf
@@ -286,6 +286,28 @@ schalte_vermittler_ein() {
     [ "$(ki_schalter)" = true ] || schlecht "mit einem Modell fragt Paperless Claude"
     gut "der Vermittler startet mit dem Dienst, ohne ihn laufen das Archiv und die Verbindung für Claude weiter"
 }
+
+# Schaltet die Bankverbindung ein, zuerst ohne ihren Schlüssel. Mit einer Bank wird nichts verbunden.
+schalte_bank_ein() {
+    if systemctl is-enabled --quiet steuerarchiv-bank.timer; then schlecht "ohne Adresse ist der tägliche Abruf aus"; fi
+    sed -i -e "s|^ARCHIV_BANK_URL=.*|ARCHIV_BANK_URL=https://bank.example|" -e "s|^ARCHIV_BANK_APP=.*|ARCHIV_BANK_APP=11111111-2222-3333-4444-555555555555|" \
+        -e "s|^ARCHIV_BANK_NAME=.*|ARCHIV_BANK_NAME=Musterbank|" "$DATEN/konfiguration/archiv.conf"
+    scheitert_allein "Bankverbindung startet nicht" "ein fehlender Schlüssel der Bankverbindung"
+    vermittelt || schlecht "ohne die Bankverbindung läuft der Vermittler trotzdem"
+    scripts/bank.sh schluessel "$DATEN" >/dev/null || schlecht "Schlüssel der Bankverbindung anlegen"
+    sed -i.gut '$a RUN false' bank/Dockerfile
+    scheitert_allein "Bankverbindung lässt sich nicht bauen" "ein gescheiterter Bau der Bankverbindung"
+    mv bank/Dockerfile.gut bank/Dockerfile
+    sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten mit der Bankverbindung"
+    bank_antwortet || schlecht "die Seite zur Bankverbindung antwortet"
+    systemctl is-active --quiet steuerarchiv-bank.timer || schlecht "der tägliche Abruf ist eingeplant"
+    sudo systemctl start steuerarchiv-bank.service || schlecht "der tägliche Abruf läuft auch ohne verbundene Bank durch"
+    sudo journalctl -u steuerarchiv-bank.service --no-pager | grep -q "keine Bank verbunden" || schlecht "der Abruf fragt den Container"
+    [ ! -e /var/lib/steuerarchiv/bank-ok ] || schlecht "ohne verbundene Bank gibt es keinen Stempel"
+    gut "die Bankverbindung startet mit dem Dienst und ruft täglich ab, ohne sie läuft alles andere weiter"
+}
+bank_antwortet() { curl -fsS --max-time 10 -H 'Host: bank.example' http://127.0.0.1:8002/ | grep -q "Mit der Bank verbinden"; }
+
 # 404 kommt vom Vermittler selbst: Er antwortet, ohne Claude zu fragen.
 vermittelt() { [ "$(docker exec "$(webserver)" curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST -d '{}' http://vermittler:8000/probe)" = 404 ]; }
 
@@ -294,6 +316,11 @@ ki_schalter() { docker exec "$(webserver)" printenv PAPERLESS_AI_ENABLED; }
 verbunden() { [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Host: archiv.example' http://127.0.0.1:8001/mein-archiv/lesen/mcp)" = 401 ]; }
 
 trenne_claude() {
+    sed -i -e "s|^ARCHIV_BANK_URL=.*|ARCHIV_BANK_URL=|" -e "s|^ARCHIV_BANK_PORT=.*|ARCHIV_BANK_PORT=80O2|" "$DATEN/konfiguration/archiv.conf"
+    sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten ohne die Bankverbindung"
+    [ -z "$(dienst bank)" ] || schlecht "ohne Adresse verschwindet die Bankverbindung"
+    if systemctl is-enabled --quiet steuerarchiv-bank.timer || systemctl is-active --quiet steuerarchiv-bank.timer; then schlecht "ohne Adresse ist der tägliche Abruf wieder aus"; fi
+    vermittelt || schlecht "ohne die Bankverbindung bleibt der Vermittler"
     sed -i "s|^ARCHIV_KI_MODELL=.*|ARCHIV_KI_MODELL=|" "$DATEN/konfiguration/archiv.conf"
     sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten ohne den Vermittler"
     [ -z "$(dienst vermittler)" ] || schlecht "ohne Modell verschwindet der Vermittler"
@@ -305,7 +332,7 @@ trenne_claude() {
     laeuft || schlecht "das Archiv läuft nach dem Abschalten weiter"
     [ "$(docker ps -a --filter label=com.docker.compose.project=steuerarchiv --format '{{.Label "com.docker.compose.service"}}' | sort | xargs)" = "broker db gotenberg tika webserver" ] ||
         schlecht "nach dem Abschalten gibt es nur noch die Container des Archivs"
-    gut "ohne Modell verschwindet der Vermittler, ohne Adresse die Verbindung für Claude, das Archiv läuft weiter"
+    gut "ohne Modell verschwindet der Vermittler, ohne Adresse die Verbindung für Claude und die zur Bank, das Archiv läuft weiter"
 }
 
 # Ein Webserver auf allen Adressen des Rechners und ein nachgestelltes anderes Gerät, das zählt, was ankommt.
@@ -330,6 +357,7 @@ pruefe_netz() {
     warte 20 curl -fsS -o /dev/null http://10.99.0.1:8797 2>/dev/null || schlecht "Webserver des Rechners läuft"
     verbinde_claude
     schalte_vermittler_ein
+    schalte_bank_ein
 
     dienst() { docker ps -q --filter label=com.docker.compose.project=steuerarchiv --filter "label=com.docker.compose.service=$1"; }
     netz() { docker network inspect "steuerarchiv_$1" | jq -r '.[0].IPAM.Config[0].Subnet' | sed 's|\.[0-9]*/.*||'; }
@@ -385,13 +413,15 @@ for port in 53, 443:
         verbunden || schlecht "$1: die Anmeldung antwortet auf dem Server"
         begrenzt "$1" vermittler ki-aussen api.anthropic.com
         vermittelt || schlecht "$1: Paperless erreicht den Vermittler"
+        begrenzt "$1" bank bank-aussen api.enablebanking.com
+        bank_antwortet || schlecht "$1: die Seite zur Bankverbindung antwortet auf dem Server"
     }
     abgeschottet "nach dem Start"
     # Gegenprobe: Ohne die Sperre gelingen dieselben Versuche, die Probe misst also etwas.
     sudo nft delete table inet steuerarchiv
     erreicht "$(netz zugang).1" || schlecht "Gegenprobe: ohne Sperre ist der Server erreichbar"
     schickt || schlecht "Gegenprobe: ohne Sperre kommt eine Nachricht beim anderen Gerät an"
-    for paar in "anmeldung login" "vermittler ki-aussen"; do
+    for paar in "anmeldung login" "vermittler ki-aussen" "bank bank-aussen"; do
         read -r wer aussen <<< "$paar"
         leitung "$wer" "$(netz "$aussen").1" 8797 || schlecht "Gegenprobe: ohne Sperre erreicht $wer den Server"
         for ziel in "${GERAETE[@]}"; do
@@ -406,7 +436,7 @@ for port in 53, 443:
     if docker exec "$(dienst db)" timeout 4 bash -c "</dev/tcp/$intern.1/8797" 2>/dev/null; then schlecht "die Datenbank erreicht den Server nicht"; fi
     if docker exec "$(dienst db)" timeout 4 bash -c "</dev/udp/10.99.0.2/8798" 2>/dev/null; then schlecht "die Datenbank hat keinen Weg zu anderen Geräten"; fi
     gut "die Container erreichen weder den Server noch andere Geräte, ohne die Sperre schon"
-    gut "die Anmeldung für Claude und der Vermittler kommen nur verschlüsselt ins Internet"
+    gut "die Anmeldung für Claude, der Vermittler und die Bankverbindung kommen nur verschlüsselt ins Internet"
 
     sudo systemctl reload steuerarchiv
     abgeschottet "nach dem Auffrischen"

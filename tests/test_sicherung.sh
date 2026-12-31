@@ -56,7 +56,7 @@ hinterlasse_sperre() {
     if am_ziel cat config >/dev/null 2>&1; then schlecht "die Sperre ist liegen geblieben"; fi
 }
 # Legt am Ziel einen weiteren Stand aus dem Ordner $1 an und nennt seine Kennung.
-lege_stand_an() { (cd "$1"; am_ziel backup --json --host archiv export sicherung/datenbank.sql konfiguration geheimnisse) | jq -r 'select(.message_type == "summary").snapshot_id'; }
+lege_stand_an() { (cd "$1"; am_ziel backup --json --host archiv export sicherung/datenbank.sql konfiguration geheimnisse bank) | jq -r 'select(.message_type == "summary").snapshot_id'; }
 staende() { am_ziel snapshots --json | jq length; }
 api() { curl -fsS -K "$ARBEIT/anmeldung" -H 'Content-Type: application/json' -X "$1" "$ADRESSE/api/$2/" -d "$3"; }
 vergleiche() {
@@ -95,6 +95,10 @@ BELEG=$(frage Heizungswartung | jq '.results[0].id')
 TAG=$(api POST tags '{"name":"Steuer 2025"}' | jq .id)
 FELD=$(api POST custom_fields '{"name":"Betrag","data_type":"monetary"}' | jq .id)
 api PATCH "documents/$BELEG" "{\"title\":\"Wartung\",\"tags\":[$TAG],\"custom_fields\":[{\"field\":$FELD,\"value\":\"EUR238.00\"}]}" >/dev/null
+
+# Umsätze von der Bank: die fertige Kopie und daneben die Hauptdatei.
+mkdir -p "$DATEN/bank"
+echo "erfundene Umsätze" | tee "$DATEN/bank/kopie.sqlite" > "$DATEN/bank/umsaetze.sqlite"
 
 # Ein beschädigtes Original wird einmal gemeldet, die gute Kopie in der Sicherung bleibt.
 pruefe_meldung() {
@@ -143,6 +147,8 @@ pruefe_sichern() {
     [ "$(staende)" = 1 ] || schlecht "am Ziel liegt ein Stand"
     am_ziel ls latest > "$ARBEIT/inhalt"
     grep -q '^/export/manifest.json$' "$ARBEIT/inhalt" || schlecht "der Export ist gesichert"
+    grep -q '^/bank/kopie.sqlite$' "$ARBEIT/inhalt" || schlecht "die Kopie der Umsätze ist gesichert"
+    if grep -q umsaetze.sqlite "$ARBEIT/inhalt"; then schlecht "die Hauptdatei der Umsätze, die sich gerade ändern kann, bleibt draußen"; fi
     if grep -q '^/geheimnisse/sicherung$' "$ARBEIT/inhalt"; then schlecht "das Sicherungs-Passwort liegt nicht in der Sicherung"; fi
     if docker exec "$PROJEKT-ziel" grep -rqa Heizungswartung /data; then schlecht "am Ziel ist nichts lesbar"; fi
     gut "die Sicherung ist vollständig und verschlüsselt, der Stempel stimmt"
@@ -277,6 +283,7 @@ pruefe_ernstfall() {
     finde Heizungswartung || schlecht "zurückgespielter Beleg ist auffindbar"
     frage Heizungswartung | jq -e --argjson tag "$TAG" '.results[0] | .tags == [$tag] and .custom_fields[0].value == "EUR238.00"' >/dev/null ||
         schlecht "Schlagwort und Betrag sind zurück"
+    [ "$(cat "$DATEN/bank/kopie.sqlite")" = "erfundene Umsätze" ] || schlecht "die Umsätze sind zurück"
     gut "nach dem Verlust läuft das Archiv aus der Sicherung weiter, mit demselben Konto, Schlagwort und Betrag"
     gut "ein älterer Stand lässt sich wählen, auch bei gesperrtem Ziel"
 }
