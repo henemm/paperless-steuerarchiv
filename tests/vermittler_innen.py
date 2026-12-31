@@ -76,7 +76,7 @@ def ablehnen():
 
 def stoerungen():
     for fall, soll in {"anmeldung": 503, "kontingent": 503, "modell": 503, "absturz": 503, "haengt": 503,
-                       "zu_lang": 422, "schema": 422, "ohne_ergebnis": 422}.items():
+                       "zu_lang": 422, "form_verfehlt": 422, "schema": 422, "ohne_ergebnis": 422}.items():
         status, antwort = frage(f"Geheimer Inhalt STÖRUNG {fall}")
         pruefe(status == soll, f"{fall}: {status} statt {soll}")
         pruefe(antwort["error"]["message"] and "Geheimer Inhalt" not in antwort["error"]["message"], f"{fall}: Grund ohne Inhalt")
