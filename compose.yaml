@@ -84,6 +84,8 @@ services:
       PAPERLESS_ARCHIVE_FILE_GENERATION: always
       # Gilt auch für signierte PDFs: Nur die zweite Fassung verliert die Signatur.
       PAPERLESS_OCR_USER_ARGS: '{"invalidate_digital_signatures": true}'
+      # Nicht PDF/A: Dabei wirft Ghostscript Formulare aus Büroprogrammen samt den eingetragenen Werten weg.
+      PAPERLESS_OCR_OUTPUT_TYPE: pdf
       # Dieselbe Datei ein zweites Mal ergäbe doppelte Beträge in der Jahresliste.
       PAPERLESS_CONSUMER_DELETE_DUPLICATES: "true"
       # scripts/dienst.sh setzt ARCHIV_KI, sobald ARCHIV_KI_MODELL in archiv.conf steht. Dann fragt Paperless den Vermittler
