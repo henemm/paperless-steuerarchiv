@@ -7,19 +7,25 @@ aus Ungeprüftem lernen. Die geprüfte Version von Paperless steht in sperre/app
 Der erste Durchgang sieht die Werte der Regeln nicht. Stimmt er mit ihnen überein, ist der Beleg fertig. Sonst prüft ein
 zweiter mit Blick auf die Regeln, und sein Ergebnis gilt. Nur was der erste bestätigt, verlässt den Eingang: Paperless
 lernt aus allen Belegen ohne Eingangs-Schlagwort.
+
+Was noch offen ist, steht am Beleg selbst und nicht in der Warteschlange, die ein Absturz leeren kann: Er liegt im Eingang
+und trägt keine Notiz von Claude. Solche Belege holt ein regelmäßiger Lauf nach.
 """
 
 import json
+import logging
 import os
 import re
 from datetime import date
 
+from celery import shared_task
 from django.apps import AppConfig
 
-# Sekunden bis zum nächsten Versuch, wenn Claude nicht erreichbar ist. Unter einer Stunde bleiben: Danach hielte die
-# Warteschlange die Aufgabe für verloren und vergäbe sie doppelt.
+# Sekunden zwischen zwei Läufen, die Offenes nachholen.
 WARTEN = int(os.environ.get("EINORDNEN_WARTEN", "900"))
-SEHR_OFT = 1_000_000
+# Je Lauf, damit neue Belege nicht lange auf den einzigen Arbeiter von Paperless warten.
+HOECHSTENS = 10
+NOTIZ = "Claude: "
 GEWAEHLT = {"title": "title", "created": "created", "correspondent_id": "correspondent", "document_type_id": "document_type"}
 ARTEN = {"correspondents": "Absender", "document_types": "Art", "tags": "Schlagwörter"}
 
@@ -151,29 +157,29 @@ def unterschiede(gilt, statt):
 
 
 def geht_spaeter(fehler):
-    """Netz, Anmeldung und Kontingent erholen sich, 400 steht für eine falsche Einstellung, etwa ein vertipptes Modell.
-
-    Alles andere scheitert sichtbar, der Beleg bleibt im Eingang.
-    """
+    """Netz, Anmeldung, Kontingent und Datenbank erholen sich, 400 steht für eine falsche Einstellung, etwa ein vertipptes Modell."""
+    from django.db import InterfaceError, OperationalError
     from httpx import TransportError
     from openai import APIConnectionError
     from paperless_ai.exceptions import LLMTimeoutError
 
     status = getattr(fehler.__cause__, "status_code", None) or 0
-    return isinstance(fehler, LLMTimeoutError | APIConnectionError | TransportError) or status in (400, 429) or status >= 500
+    return isinstance(fehler, LLMTimeoutError | APIConnectionError | TransportError | OperationalError | InterfaceError) or status in (400, 429) or status >= 500
 
 
 def von_hand_geaendert(beleg):
+    """Welche der Angaben ein Mensch laut Verlauf geändert oder geleert hat."""
     from auditlog.models import LogEntry
 
-    return LogEntry.objects.get_for_object(beleg).filter(action=LogEntry.Action.UPDATE, actor__isnull=False).exists()
+    eintraege = LogEntry.objects.get_for_object(beleg).filter(action=LogEntry.Action.UPDATE, actor__isnull=False)
+    return {feld for eintrag in eintraege for feld in eintrag.changes or {}} & {*GEWAEHLT.values(), "tags"}
 
 
-def von_menschen(beleg):
+def von_menschen(beleg, von_hand):
     """Angaben, die bleiben: nach einer Änderung von Hand alle, sonst was beim Hochladen mitkam (Felder, Nummern der Schlagwörter)."""
     from documents.models import PaperlessTask
 
-    if von_hand_geaendert(beleg):
+    if von_hand:
         return set(GEWAEHLT.values()), None
     # Im Verlauf steht das nicht. Der Eintrag der Aufgabe hält fest, was mitgeschickt war, bevor die Regeln etwas dazutaten.
     einlesen = PaperlessTask.objects.filter(task_type=PaperlessTask.TaskType.CONSUME_FILE, result_data__document_id=beleg.pk)
@@ -182,14 +188,19 @@ def von_menschen(beleg):
 
 
 def trage_ein(aktion, beleg, lesung, listen):
-    """Gibt die geänderten Angaben zurück. Was ein Mensch inzwischen geändert hat, bleibt; nur Leeres wird gefüllt."""
+    """Gibt die geänderten Angaben zurück und ob ein Mensch welche gemacht hat.
+
+    Was er geändert hat, bleibt, auch leer. Sonst wird Leeres gefüllt.
+    """
     from documents.models import Correspondent
 
-    fest, feste_tags = von_menschen(beleg)
+    von_hand = von_hand_geaendert(beleg)
+    fest, feste_tags = von_menschen(beleg, von_hand)
     absender = lesung["correspondents"]
     werte = {"title": lesung["titel"], "created": lesung["datum"], "document_type": lesung["document_types"], "correspondent": absender}
     geaendert = [feld for feld, wert in werte.items()
-                 if wert and feld in aktion.ai_suggestion_fields and (not getattr(beleg, feld) or aktion.ai_overwrite_existing and feld not in fest) and getattr(beleg, feld) != wert]
+                 if wert and feld in aktion.ai_suggestion_fields and feld not in von_hand
+                 and (not getattr(beleg, feld) or aktion.ai_overwrite_existing and feld not in fest) and getattr(beleg, feld) != wert]
     if "correspondent" in geaendert and isinstance(absender, str):
         if aktion.ai_create_missing:
             # Ohne diese Einstellung lernte Paperless den neuen Absender nie.
@@ -210,32 +221,44 @@ def trage_ein(aktion, beleg, lesung, listen):
             beleg.tags.remove(*(bisher - soll))
             beleg.tags.add(*(soll - bisher))
             geaendert.append("tags")
-    return geaendert
+    return geaendert, bool(von_hand or fest or feste_tags)
 
 
 def ordne_ein(aktion, beleg, logging_group=None):
-    from celery import current_task
-    from django.db import transaction
-    from documents.models import Document, Note
+    from documents.models import Note
     from paperless.config import AIConfig
 
     if not AIConfig().ai_enabled or not aktion.ai_suggestion_fields or not (beleg.get_effective_content() or "").strip():
         # Fragt in diesen Fällen niemanden, sondern vermerkt nur den Grund.
         return EINGEBAUT(aktion, beleg, logging_group)
+    if beleg.notes.filter(note__startswith=NOTIZ).exists():
+        return []
+    try:
+        return lies_und_trage_ein(aktion, beleg)
+    except Exception as fehler:
+        # Ohne Notiz bleibt der Beleg offen und wird nachgeholt.
+        if not geht_spaeter(fehler):
+            Note.objects.create(document=beleg, note=NOTIZ + "Nicht gelesen, die Antwort war nicht zu verwenden. "
+                                "Löschst du diese Notiz, versucht Claude es noch einmal.")
+        raise
+
+
+def lies_und_trage_ein(aktion, beleg):
+    from django.db import transaction
+    from documents.models import Document, Note
+
     listen = vorhandene(beleg.owner)
     regeln = eingetragen(beleg, listen)
-    try:
-        erste = lesung = frage(beleg, listen)
-        if not einig(erste, regeln):
-            lesung = frage(beleg, listen, regeln)
-    except Exception as fehler:
-        if geht_spaeter(fehler):
-            raise current_task.retry(exc=fehler, countdown=WARTEN, max_retries=SEHR_OFT) from None
-        raise
+    erste = lesung = frage(beleg, listen)
+    if not einig(erste, regeln):
+        lesung = frage(beleg, listen, regeln)
 
     with transaction.atomic():
         beleg = Document.objects.select_for_update(of=("self",)).get(pk=beleg.pk)
-        geaendert = trage_ein(aktion, beleg, lesung, listen)
+        if beleg.notes.filter(note__startswith=NOTIZ).exists():
+            # Ein anderer Lauf war schneller.
+            return []
+        geaendert, von_menschen_dabei = trage_ein(aktion, beleg, lesung, listen)
         stand = eingetragen(beleg, listen)
         if "correspondent" in geaendert:
             stand["correspondents"] = lesung["correspondents"]
@@ -243,7 +266,7 @@ def ordne_ein(aktion, beleg, logging_group=None):
         if any(regeln.values()) and (anders := unterschiede(stand, regeln)):
             vermerk.append(f"Geändert: {anders}.")
         if anders := unterschiede(lesung, stand):
-            vermerk.append(f"Claude liest: {anders}. Von Hand Eingetragenes bleibt.")
+            vermerk.append(f"Claude liest: {anders}." + " Deine Angaben bleiben." * von_menschen_dabei)
         if eingang := list(beleg.tags.filter(is_inbox_tag=True)):
             if not (stand["correspondents"] and stand["document_types"]):
                 vermerk.append("Nicht zum Lernen freigegeben: Absender oder Art fehlt.")
@@ -253,18 +276,49 @@ def ordne_ein(aktion, beleg, logging_group=None):
                 beleg.tags.remove(*eingang)
                 geaendert.append("tags")
                 vermerk.append("Zum Lernen freigegeben.")
-        if vermerk:
-            Note.objects.create(document=beleg, note="Claude: " + " ".join(vermerk))
+        # Jeder gelesene Beleg bekommt eine Notiz, sie zeigt auch anderen Erweiterungen, was noch offen ist.
+        Note.objects.create(document=beleg, note=NOTIZ + (" ".join(vermerk) or "Gelesen, nichts zu ändern."))
     return geaendert
+
+
+@shared_task(name="steuerarchiv_einordnen.nachholen")
+def nachholen():
+    from documents.matching import document_matches_workflow
+    from documents.models import Document, Note, WorkflowAction, WorkflowTrigger
+    from documents.tasks import apply_ai_suggestions
+    from documents.workflows.utils import get_workflows_for_trigger
+    from paperless.config import AIConfig
+
+    if not AIConfig().ai_enabled:
+        return
+    neu, ki = WorkflowTrigger.WorkflowTriggerType.DOCUMENT_ADDED, WorkflowAction.WorkflowActionType.APPLY_AI_SUGGESTIONS
+    aktionen = [(ablauf, aktion) for ablauf in get_workflows_for_trigger(neu) for aktion in ablauf.actions.all() if aktion.type == ki]
+    # Neue Fassungen einer Datei sind eigene Belege, für sie laufen keine Abläufe. Die Reihenfolge ist zufällig, damit
+    # ein einzelner Beleg, an dem es immer scheitert, die anderen nicht aufhält.
+    eingang = Document.objects.filter(tags__is_inbox_tag=True, root_document=None).exclude(content="")
+    offen = Document.objects.filter(pk__in=eingang.values("pk")).exclude(pk__in=Note.objects.filter(note__startswith=NOTIZ).values("document"))
+    for beleg in offen.order_by("?")[:HOECHSTENS]:
+        for aktion in [aktion for ablauf, aktion in aktionen if document_matches_workflow(beleg, ablauf, neu)]:
+            try:
+                apply_ai_suggestions(aktion.pk, beleg.pk)
+            except Exception as fehler:
+                logging.getLogger("paperless.workflows.ai").warning("Beleg %s nicht eingeordnet: %s", beleg.pk, fehler)
+                if geht_spaeter(fehler):
+                    # Den anderen ginge es ebenso.
+                    return
 
 
 class Einordnen(AppConfig):
     name = "steuerarchiv_einordnen"
 
     def ready(self):
+        from django.conf import settings
         from documents.workflows import ai
         from paperless_ai import ai_classifier
 
         global EINGEBAUT
         EINGEBAUT, ai.apply_ai_suggestions_to_document = ai.apply_ai_suggestions_to_document, ordne_ein
         ai_classifier.get_taxonomy_context = nur_dieser_beleg
+        # Verfällt, bevor der nächste Lauf ansteht, damit sich in einer langen Warteschlange nichts stapelt.
+        settings.CELERY_BEAT_SCHEDULE["Offene Belege von Claude einordnen lassen"] = {
+            "task": nachholen.name, "schedule": WARTEN, "options": {"expires": WARTEN}}

@@ -2,7 +2,7 @@
 # Neue Belege im Wegwerf-Archiv: Die Regeln von Paperless ordnen ein, Claude prüft und ergänzt. Statt claude antwortet ein Ersatzprogramm.
 # Zwei unabhängige Teile:
 #   test_einordnen.sh pruefen   Einordnen, Freigabe, Gewähltes und Grenzen
-#   test_einordnen.sh ausfall   Nachholen nach einem Ausfall, Änderungen von Hand, Lernen
+#   test_einordnen.sh ausfall   Nachholen nach Ausfall und Absturz, Änderungen von Hand, Lernen
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -135,14 +135,38 @@ if [ "$TEIL" = pruefen ]; then
     gut "was beim Hochladen gewählt war, bleibt"
     gut "neu entsteht nur ein Absender; „für Steuerberater“ vergibt Claude nie"
 
-    for _ in $(seq 30); do
-        gescheitert=$(api 'tasks/?task_type=apply_ai_suggestions&status=failure' | jq .count)
-        [ "$gescheitert" = 1 ] && break
-        sleep 2
-    done
-    [ "$gescheitert" = 1 ] || schlecht "eine unbrauchbare Antwort ist als gescheiterte Aufgabe sichtbar ($gescheitert)"
+    # Verlässlich ist die Notiz: Eine gescheiterte Aufgabe gibt es nur, wenn das Nachholen nicht schneller war.
+    for _ in $(seq 30); do [ -z "$(notiz KENNWORTKAPUTT)" ] || break; sleep 2; done
     [ "$(beleg KENNWORTKAPUTT)" = "Musterfirma Dachbau|Rechnung|Eingang|kaputt|$HEUTE" ] || schlecht "nach einer unbrauchbaren Antwort bleibt der Beleg, wie er war ($(beleg KENNWORTKAPUTT))"
+    [ "$(notiz KENNWORTKAPUTT)" = "Claude: Nicht gelesen, die Antwort war nicht zu verwenden. Löschst du diese Notiz, versucht Claude es noch einmal." ] ||
+        schlecht "eine unbrauchbare Antwort steht am Beleg ($(notiz KENNWORTKAPUTT))"
     gut "eine unbrauchbare Antwort kostet keinen Beleg und ist sichtbar"
+    # Was jetzt noch offen wäre, fragte Claude beim Nachholen gleich mit.
+    lege_ab kontingent <<< "KENNWORTKONTINGENT Dachrinne verlängert"
+    erwarte KENNWORTKONTINGENT "Musterfirma Dachbau|Rechnung||Titel KENNWORTKONTINGENT|2025-03-14" "nach aufgebrauchtem Kontingent wird nachgeholt"
+    gut "ist das Kontingent aufgebraucht, wird die Auswertung nachgeholt"
+    verwalte shell -c "
+from documents.models import WorkflowAction
+from documents.tasks import apply_ai_suggestions
+apply_ai_suggestions(WorkflowAction.objects.get(type=WorkflowAction.WorkflowActionType.APPLY_AI_SUGGESTIONS).pk, $(nummer KENNWORTFREMD))" >/dev/null 2>&1 || schlecht "eine doppelte Aufgabe scheitert"
+    [ "$(gefragt KENNWORTKAPUTT)/$(gefragt KENNWORTFREMD)" = false/false,true ] || schlecht "Beantwortetes wird noch einmal gefragt ($(gefragt KENNWORTKAPUTT)/$(gefragt KENNWORTFREMD))"
+    gut "was beantwortet ist, wird nicht noch einmal gefragt"
+    # Dieser Beleg liegt nicht mehr im Eingang. Während der erste Lauf auf die Antwort wartet, wird ein zweiter fertig.
+    verwalte shell -c "
+import steuerarchiv_einordnen.apps as e
+from documents.models import Document, WorkflowAction
+aktion = WorkflowAction.objects.get(type=WorkflowAction.WorkflowActionType.APPLY_AI_SUGGESTIONS)
+beleg = Document.objects.get(pk=$(nummer KENNWORTEINIG))
+beleg.notes.all().delete()
+echt = e.frage
+def zwischendurch(*was):
+    e.frage = echt
+    e.ordne_ein(aktion, beleg)
+    return echt(*was)
+e.frage = zwischendurch
+e.ordne_ein(aktion, beleg)" >/dev/null 2>&1 || schlecht "zwei Läufe zugleich scheitern"
+    [ "$(notiz KENNWORTEINIG)" = "Claude: Gelesen, nichts zu ändern." ] || schlecht "jeder gelesene Beleg trägt genau eine Notiz ($(notiz KENNWORTEINIG))"
+    gut "jeder gelesene Beleg trägt genau eine Notiz, auch bei zwei Läufen zugleich"
 
     # Zwei Schreibweisen eines neuen Absenders sind derselbe, zwei ähnliche Namen nicht.
     [ "$(verwalte shell -c '
@@ -151,10 +175,7 @@ lesung = lambda name: {"correspondents": name, "document_types": None, "tags": s
 for a, b in ("Kanzlei Probe", "Kanzlei Probe GmbH"), ("Gemeinde Probe, Steueramt", "Gemeinde Probe"), ("Praxis Dr. Meier", "Praxis Dr. Maier"), ("Probe AG", "Kanzlei Probe"):
     print("einig" if einig(lesung(a), lesung(b)) else "uneinig")' 2>/dev/null | grep einig | paste -sd,)" = einig,einig,uneinig,uneinig ] || schlecht "Vergleich neuer Absender"
     gut "ähnliche Namen gelten nicht als derselbe Absender"
-    # Länger als EINORDNEN_WARTEN, damit eine Wiederholung auffiele.
-    sleep 12
-    [ "$(gefragt KENNWORTKAPUTT)" = false ] || schlecht "eine unbrauchbare Antwort wird nicht endlos wiederholt"
-    ungeprueft 7
+    ungeprueft 8
     exit
 fi
 
@@ -165,20 +186,29 @@ erwarte KENNWORTFALSCH "Stadtwerke Probe|Bescheid|Haus,Steuer|Titel KENNWORTFALS
 archiv stop vermittler 2>/dev/null
 lege_ab spaet <<< "KENNWORTSPAET Dachrinne abgedichtet"
 lege_ab hand <<< "KENNWORTHAND Gebühren der Gemeinde"
-if ! finde KENNWORTSPAET || ! finde KENNWORTHAND; then schlecht "ohne Vermittler kommen Belege ins Archiv"; fi
+lege_ab leer <<< "KENNWORTLEER Dachrinne ausgetauscht"
+if ! finde KENNWORTSPAET || ! finde KENNWORTHAND || ! finde KENNWORTLEER; then schlecht "ohne Vermittler kommen Belege ins Archiv"; fi
 selbst=$(sende POST correspondents/ '{"name":"Selbst Gewählt"}' | jq .id)
 sende PATCH "documents/$(nummer KENNWORTHAND)/" "{\"correspondent\":$selbst}" >/dev/null
-sleep 12
-archiv stop --timeout 120 webserver broker db 2>/dev/null
+sende PATCH "documents/$(nummer KENNWORTLEER)/" '{"correspondent":null}' >/dev/null
+# Wie bei einem Stromausfall, und die Warteschlange ist danach leer.
+archiv kill webserver broker db 2>/dev/null
+archiv rm -f -v broker >/dev/null 2>&1
+docker run --rm --network none --entrypoint sh -v "$DATEN:/daten" "$DB_IMAGE" -c 'rm -rf /daten/warteschlange/*'
 archiv up -d --wait --wait-timeout 150 webserver 2>/dev/null || schlecht "das Archiv startet ohne Vermittler"
 [ "$(beleg KENNWORTSPAET)" = "Musterfirma Dachbau|Rechnung|Eingang|spaet|$HEUTE" ] || schlecht "ohne Vermittler gelten die Regeln ($(beleg KENNWORTSPAET))"
+[ -z "$(notiz KENNWORTSPAET)" ] || schlecht "ein Ausfall gilt nicht als Antwort ($(notiz KENNWORTSPAET))"
 gut "ohne Vermittler kommen Belege ins Archiv und tragen, was die Regeln wissen"
 archiv up -d --no-build --no-deps --wait --wait-timeout 60 vermittler 2>/dev/null || schlecht "der Vermittler startet"
-erwarte KENNWORTSPAET "Musterfirma Dachbau|Rechnung||Titel KENNWORTSPAET|2025-03-14" "die Auswertung wird nachgeholt, auch nach einem Neustart"
-gut "die Auswertung wird nachgeholt, auch nach einem Neustart"
+erwarte KENNWORTSPAET "Musterfirma Dachbau|Rechnung||Titel KENNWORTSPAET|2025-03-14" "die Auswertung wird nachgeholt, auch nach einem Absturz mit leerer Warteschlange"
+gut "die Auswertung wird nachgeholt, auch nach einem Absturz mit leerer Warteschlange"
 erwarte KENNWORTHAND "Selbst Gewählt|Bescheid|Eingang|hand|$HEUTE" "von Hand Eingetragenes bleibt, Leeres wird gefüllt"
-[[ "$(notiz KENNWORTHAND)" == *"Claude liest: Absender „Stadtwerke Probe“ statt „Selbst Gewählt“"*"Von Hand Eingetragenes bleibt."* ]] || schlecht "Claude nennt seine Lesart ($(notiz KENNWORTHAND))"
-gut "was ein Mensch inzwischen geändert hat, bleibt"
+[[ "$(notiz KENNWORTHAND)" == *"Claude liest: Absender „Stadtwerke Probe“ statt „Selbst Gewählt“"*"Deine Angaben bleiben."* ]] || schlecht "Claude nennt seine Lesart ($(notiz KENNWORTHAND))"
+erwarte KENNWORTLEER "-|Rechnung|Eingang|leer|$HEUTE" "von Hand Geleertes bleibt leer"
+for _ in $(seq 30); do [ -z "$(notiz KENNWORTLEER)" ] || break; sleep 2; done
+[[ "$(notiz KENNWORTLEER)" == *"Claude liest: Absender „Musterfirma Dachbau“ statt nichts. Deine Angaben bleiben."* && "$(beleg KENNWORTLEER)" == "-|"* ]] ||
+    schlecht "von Hand Geleertes füllt Claude nicht wieder ($(beleg KENNWORTLEER), $(notiz KENNWORTLEER))"
+gut "was ein Mensch inzwischen geändert oder geleert hat, bleibt"
 
 # --- Lernen ---
 archiv stop vermittler 2>/dev/null
@@ -188,5 +218,6 @@ erwarte KENNWORTLERNT "Stadtwerke Probe|Bescheid|Eingang,Haus,Steuer|lernt|$HEUT
 gut "aus freigegebenen Belegen lernen die Regeln, auch den neuen Absender"
 archiv up -d --no-build --no-deps --wait --wait-timeout 60 vermittler 2>/dev/null || schlecht "der Vermittler startet"
 erwarte KENNWORTLERNT "Stadtwerke Probe|Bescheid|Eingang,Haus,Steuer|Titel KENNWORTLERNT|2025-03-14" "erkennt Claude nichts, bleiben die Regelwerte"
+[[ "$(notiz KENNWORTLERNT)" == *"Claude liest: Absender nichts statt „Stadtwerke Probe“"* && "$(notiz KENNWORTLERNT)" != *"Deine Angaben"* ]] || schlecht "ohne Angaben von Hand nennt die Notiz keine ($(notiz KENNWORTLERNT))"
 gut "erkennt Claude nichts, bleiben die Regelwerte, und der Beleg bleibt im Eingang"
-ungeprueft 5
+ungeprueft 6

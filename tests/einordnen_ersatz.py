@@ -23,18 +23,26 @@ ANTWORTEN = {
     # In unbrauchbarer Form.
     "KENNWORTKAPUTT": [None],
     "KENNWORTSPAET": [RECHNUNG],
+    # Beim ersten Mal ist das Kontingent aufgebraucht.
+    "KENNWORTKONTINGENT": [RECHNUNG],
     # Beim Hochladen war schon anderes gewählt.
     "KENNWORTWAHL": [("Stadtwerke Probe", "Bescheid", ["Steuer"])] * 2,
     "KENNWORTGLEICH": [("Stadtwerke Probe", "Bescheid", ["Steuer"])] * 2,
     # Nichts erkannt.
     "KENNWORTLERNT": [(None, None, [])] * 2,
     "KENNWORTHAND": [("Stadtwerke Probe", "Bescheid", ["Steuer"])] * 2,
+    "KENNWORTLEER": [RECHNUNG] * 2,
 }
 
 text = sys.stdin.read()
 kennwort = re.search("KENNWORT[A-Z]+", text)[0]
 mit_regeln = "Already filed by simple rules" in text
-with open(Path("/protokoll", kennwort), "a") as datei:
+protokoll = Path("/protokoll", kennwort)
+if kennwort == "KENNWORTKONTINGENT" and not protokoll.exists():
+    protokoll.touch()
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "api_error_status": 429, "result": "Limit reached"}))
+    sys.exit(1)
+with open(protokoll, "a") as datei:
     datei.write(json.dumps({"regeln": mit_regeln, "text": text}, ensure_ascii=False) + "\n")
 antwort = ANTWORTEN[kennwort][int(mit_regeln)]
 ergebnis = {"type": "result", "subtype": "success", "is_error": False, "result": ""}
