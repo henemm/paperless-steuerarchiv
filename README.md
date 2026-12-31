@@ -157,7 +157,7 @@ Am besten vor den ersten echten Unterlagen, denn Hochgeladenes gehört dem Konto
 2. **Kennwort setzen:** Das Konto hat zunächst keines. Als Verwalter in der Oberfläche unter „Benutzer & Gruppen“ das Konto „alltag“ bearbeiten.
 3. **Zweiter Faktor,** für beide Konten: angemeldet im jeweiligen Konto oben rechts „Mein Profil“, dort die Zwei-Faktor-Authentifizierung mit einer Code-App oder dem Passwortmanager einrichten. Die zehn Wiederherstellungscodes in den Passwortmanager legen; sie werden nur dabei gezeigt. Sie gelten bei der Anmeldung im Browser; Apps wie die am Telefon verlangen den Code aus der Code-App.
 4. **Geräte umstellen:** am Telefon neu mit „alltag“ anmelden ([Anleitung](ANLEITUNG-TELEFON.md)). Danach als Verwalter unter „Mein Profil“ einen neuen API-Schlüssel erzeugen, damit der alte auf dem Telefon nicht mehr gilt.
-5. **Noch einmal** `sudo scripts/konten.sh alltag`, falls zwischendurch mit dem Verwalterkonto hochgeladen wurde. Das Kennwort bleibt dabei.
+5. **Noch einmal** `sudo scripts/konten.sh alltag`, falls zwischendurch mit dem Verwalterkonto etwas hochgeladen oder ein Tag, Absender oder Dokumenttyp angelegt wurde; bis dahin sieht „alltag“ das nicht. Das Kennwort bleibt dabei.
 
 Der Code wird nur bei der Anmeldung verlangt. Schon angemeldete Geräte und Zugangsschlüssel, auch die für Claude, gelten weiter; bei einem verlorenen Gerät hilft deshalb [Telefon verloren](ANLEITUNG-TELEFON.md#telefon-verloren). Sind Code-App und Wiederherstellungscodes weg, schaltet der Verwalter den zweiten Faktor eines Kontos unter „Benutzer & Gruppen“ ab. Trifft es den Verwalter selbst, mit `createsuperuser` wie bei der Einrichtung ein zweites Verwalterkonto anlegen, damit abschalten und es danach löschen.
 

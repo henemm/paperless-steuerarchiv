@@ -23,7 +23,7 @@ GRUPPEN = {LESEN: [LESEN], PFLEGEN: [LESEN, PFLEGEN]}
 ABLAUF = "Neue Belege: für Claude sichtbar"
 
 ALLTAG = "alltag"
-# Alles rund um Belege. Benutzer, Gruppen, Abläufe, Mail, Einstellungen und Freigabelinks fehlen mit Absicht.
+# Alles rund um Belege. Benutzer, Gruppen, Abläufe, Mail, Einstellungen und das Verwalten von Freigabelinks fehlen mit Absicht.
 BEARBEITEN = [*ANSEHEN, "savedview", "uisettings"]
 ALLTAGSRECHTE = Q(content_type__app_label="documents", codename__in=[
     *(f"{was}_{art}" for was in ("view", "add", "change", "delete") for art in BEARBEITEN),
@@ -97,9 +97,10 @@ def uebernimm(konto):
                 with transaction.atomic():
                     modell.objects.filter(pk=eintrag.pk).update(owner=konto)
             except IntegrityError:
-                raise CommandError(f"„{eintrag.name}“ gibt es doppelt, bei „{ALLTAG}“ und bei einem Verwalter. "
+                raise CommandError(f"„{eintrag.name}“ gibt es doppelt, bei Verwalterkonten oder bei „{ALLTAG}“. "
                                    "Eines davon umbenennen, dann noch einmal. Es wurde nichts geändert.")
-    vorhanden = list(Document.objects.filter(pk__in=belege).values_list("pk", flat=True))
+    # Alle Belege des Kontos, nicht nur die eben übernommenen: So holt ein zweiter Lauf nach, was ein abgebrochener liegen ließ.
+    vorhanden = list(Document.objects.filter(owner=konto).values_list("pk", flat=True))
     transaction.on_commit(lambda: suche_auffrischen(vorhanden))
 
 

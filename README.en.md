@@ -159,7 +159,7 @@ Best done before the first real documents, because an upload belongs to the acco
 2. **Set a password:** the account has none at first. Signed in as admin, edit “alltag” under “Users & Groups”.
 3. **Second factor,** for both accounts: signed in to each account, open “My Profile” at the top right and set up two-factor authentication with a code app or your password manager. Put the ten recovery codes in the password manager; they are shown only then. They work when signing in with a browser; apps such as the one on the phone ask for the code from the code app.
 4. **Move your devices:** sign in again on the phone as “alltag” ([guide, in German](ANLEITUNG-TELEFON.md)). Then, as admin, generate a new API token under “My Profile” so the old one on the phone stops working.
-5. Run `sudo scripts/konten.sh alltag` **once more** if anything was uploaded with the admin account in the meantime. The password stays.
+5. Run `sudo scripts/konten.sh alltag` **once more** if the admin account uploaded anything or created a tag, correspondent or document type in the meantime; until then “alltag” does not see it. The password stays.
 
 The code is only asked for when signing in. Devices that are already signed in and access tokens, including those for Claude, keep working; for a lost device, remove it from your Tailscale network and generate a new token. If both the code app and the recovery codes are gone, the admin can turn off an account's second factor under “Users & Groups”. If it is the admin who is locked out, create a second admin account with `createsuperuser` as during setup, use it to turn the factor off, then delete it.
 
