@@ -2,7 +2,8 @@
 
 Wer in Paperless Belege ändern darf, darf dort auch den erkannten Text überschreiben, Seiten entfernen und neue
 Fassungen hochladen. Deshalb gilt für diese Konten zusätzlich eine feste Liste: Was nicht darauf steht, ist verboten.
-Andere Konten sind nicht betroffen. Hängt an Innereien von Paperless und startet deshalb nur mit der geprüften Version.
+Andere Konten sind nicht betroffen.
+Daneben, für alle: datum_aus_dem_inhalt(). Hängt an Innereien von Paperless und startet deshalb nur mit der geprüften Version.
 """
 
 import re
@@ -139,6 +140,22 @@ def pruefe(request):
         raise PermissionDenied("Gesperrt, solange ein Arbeitsablauf auf geänderte Belege reagiert oder nach Zeitplan läuft.")
 
 
+def datum_aus_dem_inhalt():
+    """Bei Tabellen und Office-Dateien nähme Paperless das Erstelldatum der Datei, das eine kopierte Vorlage behält.
+    Deshalb zählt zuerst ein Datum aus Name oder Text, wie bei allen anderen Belegen. Nur ohne Fund gilt das der Datei."""
+    from documents.plugins.date_parsing import get_date_parser
+    from paperless.parsers.tika import TikaDocumentParser
+
+    lesen = TikaDocumentParser.parse
+
+    def parse(self, document_path, mime_type, **kwargs):
+        lesen(self, document_path, mime_type, **kwargs)
+        with get_date_parser() as suche:
+            self._date = next(suche.parse(document_path.name, self.get_text()), None) or self._date
+
+    TikaDocumentParser.parse = parse
+
+
 class Sperre(AppConfig):
     name = "steuerarchiv_sperre"
 
@@ -172,3 +189,5 @@ class Sperre(AppConfig):
             pruefe(request)
 
         APIView.initial = initial
+
+        datum_aus_dem_inhalt()
