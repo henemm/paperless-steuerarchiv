@@ -113,7 +113,7 @@ gut "was beim Hochladen gewählt war, bleibt"
 gut "neu entsteht nur ein Absender; „für Steuerberater“ vergibt Claude nie"
 
 for _ in $(seq 30); do
-    gescheitert=$(api 'tasks/?status=failure' | jq '[(.results? // .)[] | select(.task_type == "apply_ai_suggestions")] | length')
+    gescheitert=$(api 'tasks/?task_type=apply_ai_suggestions&status=failure' | jq .count)
     [ "$gescheitert" = 1 ] && break
     sleep 2
 done
