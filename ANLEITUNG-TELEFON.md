@@ -8,7 +8,7 @@ Belege suchen, ansehen und hochladen geht mit der App [Swift Paperless](https://
 2. **Swift Paperless** aus dem App Store laden und öffnen.
 3. Unter „Anonyme Nutzungsdaten teilen“ **„Nicht teilen“** wählen, dann „Los geht’s“.
 4. **Adresse** eingeben: dieselbe, unter der du das Archiv im Browser öffnest. `https://` steht schon davor. Dann „Weiter“.
-5. **Benutzername und Kennwort** wie im Browser eingeben, dann „Einloggen“. Das Kennwort speichert die App nicht. Verlangt dein Konto einen zweiten Code, fragt sie danach.
+5. **Benutzername und Kennwort** wie im Browser eingeben, dann „Einloggen“. Das Kennwort speichert die App nicht. Nimm das Alltagskonto, nicht das Verwalterkonto. Verlangt dein Konto einen zweiten Code, fragt sie danach.
 
 ## Suchen und ansehen
 

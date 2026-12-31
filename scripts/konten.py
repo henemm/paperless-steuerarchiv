@@ -1,16 +1,18 @@
-"""Konten und Zugangsschlüssel für Claude. Läuft in Paperless selbst, aufgerufen von konten.sh.
+"""Konten und Zugangsschlüssel für Claude, dazu die Alltagskonten. Läuft in Paperless selbst, aufgerufen von konten.sh.
 
-Die Rechte hier sind die erste Schicht, die Sperre in sperre/apps.py die zweite.
+Für Claude sind die Rechte hier die erste Schicht, die Sperre in sperre/apps.py die zweite.
 """
 
 import os
 
 from django.apps import apps
 from django.contrib.auth.models import Group, Permission, User
+from django.core.exceptions import ValidationError
 from django.core.management.base import CommandError
-from django.db import transaction
+from django.db import IntegrityError, transaction
+from django.db.models import Q
 
-from documents.models import Correspondent, Document, DocumentType, StoragePath, Tag, Workflow, WorkflowAction, WorkflowTrigger
+from documents.models import Correspondent, Document, DocumentType, SavedView, StoragePath, Tag, Workflow, WorkflowAction, WorkflowTrigger
 from documents.permissions import set_permissions_for_objects
 from documents.search import get_backend
 from rest_framework.authtoken.models import Token
@@ -20,6 +22,16 @@ ANSEHEN = ["document", "note", "tag", "documenttype", "correspondent", "storagep
 RECHTE = {LESEN: [f"view_{art}" for art in ANSEHEN], PFLEGEN: ["change_document"]}
 GRUPPEN = {LESEN: [LESEN], PFLEGEN: [LESEN, PFLEGEN]}
 ABLAUF = "Neue Belege: für Claude sichtbar"
+
+# Die Gruppe aller Alltagskonten. Gibt es sie, bleibt Neues ohne Besitzer: sperre/apps.py.
+ALLTAG = "alltag"
+OHNE_BESITZER = "Neue Belege: für alle Alltagskonten"
+# Alles rund um Belege. Benutzer, Gruppen, Abläufe, Mail, Einstellungen und das Verwalten von Freigabelinks fehlen mit Absicht.
+BEARBEITEN = [*ANSEHEN, "savedview", "uisettings"]
+ALLTAGSRECHTE = Q(content_type__app_label="documents", codename__in=[
+    *(f"{was}_{art}" for was in ("view", "add", "change", "delete") for art in BEARBEITEN),
+    "view_paperlesstask", "change_paperlesstask",
+]) | Q(content_type__app_label="auditlog", codename="view_logentry")
 
 
 def einrichten():
@@ -60,6 +72,62 @@ def einrichten():
     print("Die Konten sind eingerichtet.")
 
 
+def alltag():
+    name = os.environ["KONTO"]
+    try:
+        User.username_validator(name)
+    except ValidationError:
+        raise CommandError(f"„{name}“ geht nicht als Name: nur Buchstaben, Ziffern und @ . + - _")
+    if name.lower().startswith("claude-"):
+        raise CommandError("Namen mit „claude-“ sind den Zugängen für Claude vorbehalten.")
+    anders = User.objects.filter(username__iexact=name).exclude(username=name).first()
+    if anders:
+        raise CommandError(f"Es gibt schon das Konto „{anders.username}“. Genau so schreiben oder einen anderen Namen wählen.")
+    konto, neu = User.objects.get_or_create(username=name)
+    if konto.is_superuser:
+        raise CommandError(f"Das Konto „{name}“ ist ein Verwalterkonto und bleibt, wie es ist.")
+    if neu:
+        # Ein Kennwort setzt nur ein Mensch in der Oberfläche, hier entsteht keins.
+        konto.set_unusable_password()
+        print(f"neu: {name}")
+    konto.is_staff = False
+    konto.save()
+    gruppe, _ = Group.objects.get_or_create(name=ALLTAG)
+    gruppe.permissions.set(Permission.objects.filter(ALLTAGSRECHTE))
+    konto.user_permissions.clear()
+    konto.groups.set([gruppe])
+    ablauf_ohne_besitzer()
+    uebernimm()
+    print("Das Alltagskonto ist eingerichtet.")
+
+
+def ablauf_ohne_besitzer():
+    """Wer hochlädt, wird Besitzer, und dann sähen die anderen den Beleg nicht."""
+    if Workflow.objects.filter(name__iexact=OHNE_BESITZER).exists():
+        return
+    aktion = WorkflowAction.objects.create(type=WorkflowAction.WorkflowActionType.REMOVAL, remove_all_owners=True)
+    ablauf = Workflow.objects.create(name=OHNE_BESITZER, order=2, enabled=True)
+    ablauf.triggers.add(WorkflowTrigger.objects.create(type=WorkflowTrigger.WorkflowTriggerType.DOCUMENT_ADDED))
+    ablauf.actions.add(aktion)
+
+
+def uebernimm():
+    """Was Verwaltern oder einzelnen Alltagskonten gehört, ist danach ohne Besitzer: Nur das haben alle."""
+    bisher = User.objects.filter(Q(is_superuser=True) | Q(groups__name=ALLTAG))
+    Document.global_objects.filter(owner__in=bisher).update(owner=None)
+    for modell in (Tag, DocumentType, Correspondent, StoragePath, SavedView):
+        for eintrag in modell.objects.filter(owner__in=bisher):
+            try:
+                with transaction.atomic():
+                    modell.objects.filter(pk=eintrag.pk).update(owner=None)
+            except IntegrityError:
+                raise CommandError(f"„{eintrag.name}“ gibt es doppelt. Eines davon umbenennen, dann noch einmal. "
+                                   "Es wurde nichts geändert.")
+    # Alle ohne Besitzer, nicht nur die eben geänderten: So holt ein zweiter Lauf nach, was ein abgebrochener liegen ließ.
+    vorhanden = list(Document.objects.filter(owner__isnull=True).values_list("pk", flat=True))
+    transaction.on_commit(lambda: suche_auffrischen(vorhanden))
+
+
 def suche_auffrischen(belege):
     with get_backend().batch_update() as suche:
         suche.add_or_update_ids(belege)
@@ -85,4 +153,4 @@ def widerrufen():
 if not apps.is_installed("steuerarchiv_sperre"):
     raise CommandError("Paperless läuft ohne die Sperre für diese Konten, zuerst: sudo scripts/dienst.sh einrichten")
 with transaction.atomic():
-    {"einrichten": einrichten, "schluessel": schluessel, "widerrufen": widerrufen}[os.environ["BEFEHL"]]()
+    {"einrichten": einrichten, "alltag": alltag, "schluessel": schluessel, "widerrufen": widerrufen}[os.environ["BEFEHL"]]()

@@ -3,7 +3,7 @@
 Wer in Paperless Belege ändern darf, darf dort auch den erkannten Text überschreiben, Seiten entfernen und neue
 Fassungen hochladen. Deshalb gilt für diese Konten zusätzlich eine feste Liste: Was nicht darauf steht, ist verboten.
 Andere Konten sind nicht betroffen.
-Daneben, für alle: datum_aus_dem_inhalt(). Hängt an Innereien von Paperless und startet deshalb nur mit der geprüften Version.
+Daneben, für alle: datum_aus_dem_inhalt() und gemeinsam_anlegen(). Beide hängen an Innereien von Paperless, es startet deshalb nur mit der geprüften Version.
 """
 
 import re
@@ -15,6 +15,8 @@ from django.core.exceptions import ImproperlyConfigured
 # Gilt auch für einordnen/apps.py. Vor dem Ändern: tests/test_konten.sh und tests/test_einordnen.sh mit der neuen Version bestehen.
 VERSION = "3.6.3"
 LESEN, PFLEGEN = "claude-lesen", "claude-pflegen"
+# Die Gruppe der Alltagskonten, angelegt von scripts/konten.py.
+ALLTAG = "alltag"
 
 # Nur GET. Bewusst ohne Verlauf, Freigabelinks, Papierkorb, Profil (nennt den Zugangsschlüssel) und Einstellungen.
 LESBAR = re.compile(
@@ -156,6 +158,25 @@ def datum_aus_dem_inhalt():
     TikaDocumentParser.parse = parse
 
 
+def gemeinsam_anlegen():
+    """Gibt es Alltagskonten, bleiben neue Tags, Absender, Dokumenttypen, Speicherpfade und Ansichten ohne Besitzer:
+    Sonst sähe sie nur, wer sie angelegt hat. Um die Belege selbst kümmert sich ein Arbeitsablauf."""
+    from django.contrib.auth.models import Group
+    from documents.models import Correspondent, DocumentType, SavedView, StoragePath, Tag
+    from documents.serialisers import OwnedObjectSerializer
+
+    pruefen = OwnedObjectSerializer.validate_unique_together
+
+    def validate_unique_together(self, validated_data, instance=None):
+        arten = (Correspondent, DocumentType, SavedView, StoragePath, Tag)
+        if instance is None and self.Meta.model in arten and Group.objects.filter(name=ALLTAG).exists():
+            # Dasselbe Verzeichnis, das danach gespeichert wird. Vor der Prüfung, damit ein doppelter Name eine Meldung gibt.
+            validated_data["owner"] = None
+        pruefen(self, validated_data, instance)
+
+    OwnedObjectSerializer.validate_unique_together = validate_unique_together
+
+
 class Sperre(AppConfig):
     name = "steuerarchiv_sperre"
 
@@ -191,3 +212,4 @@ class Sperre(AppConfig):
         APIView.initial = initial
 
         datum_aus_dem_inhalt()
+        gemeinsam_anlegen()
