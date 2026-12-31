@@ -222,7 +222,11 @@ einrichten() {
     systemctl reload-or-restart steuerarchiv.service || fehler "Start gescheitert, Grund: journalctl -u steuerarchiv"
     echo "Archiv läuft und startet künftig von selbst."
     if bank_eingerichtet; then systemctl enable --quiet --now steuerarchiv-bank.timer
-    else systemctl disable --quiet --now steuerarchiv-bank.timer; fi
+    else
+        systemctl disable --quiet --now steuerarchiv-bank.timer
+        # Sonst hielte eine Überwachung den letzten Abruf für überfällig.
+        rm -f /var/lib/steuerarchiv/bank-*
+    fi
     [ -n "$claude" ] || [ ! -e "$OHNE_CLAUDE" ] || claude="Die Verbindung für Claude startet nicht, Grund: journalctl -u steuerarchiv"
     [ -n "$ki" ] || [ ! -e "$OHNE_KI" ] || ki="Der Vermittler zu Claude startet nicht, Grund: journalctl -u steuerarchiv"
     [ -n "$bank" ] || [ ! -e "$OHNE_BANK" ] || bank="Die Bankverbindung startet nicht, Grund: journalctl -u steuerarchiv"

@@ -13,7 +13,7 @@ mkdir "$ARBEIT/bin"
 cat > "$ARBEIT/bin/docker" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
-    "ps -q --filter label=com.docker.compose.project=steuerarchiv --filter label=com.docker.compose.service=bank") cat "$ARBEIT/container" ;;
+    "ps -q --filter label=com.docker.compose.project=steuerarchiv --filter label=com.docker.compose.service=bank") [ ! -e "$ARBEIT/ohne-docker" ] && cat "$ARBEIT/container" ;;
     "exec probe printenv BANK_URL") echo https://archiv.example:8443 ;;
     "exec probe python /app/bank.py abrufen") cat "$ARBEIT/antwort"; grep -q '^OK ' "$ARBEIT/antwort" ;;
     *) echo "unerwartet: docker $*" >&2; exit 1 ;;
@@ -41,11 +41,7 @@ ruft_ab() {
 gemeldet() { [ "$(wc -l < "$MELDUNGEN")" = "$1" ] || schlecht "$2, Meldungen: $(cat "$MELDUNGEN")"; }
 nennt() { tail -n 1 "$MELDUNGEN" | grep -qF "$1" || schlecht "die Meldung nennt „$1“: $(tail -n 1 "$MELDUNGEN")"; }
 # Lässt die laufende Störung vor so vielen Stunden begonnen haben.
-seit_stunden() {
-    local art
-    read -r art _ < "$STAND/bank-stoerung"
-    echo "$art $((EPOCHSECONDS - $1 * 3600))" > "$STAND/bank-stoerung"
-}
+seit_stunden() { echo $((EPOCHSECONDS - $1 * 3600)) > "$STAND/bank-stoerung"; }
 SPAETER=$((EPOCHSECONDS + 100 * 86400))
 BALD=$((EPOCHSECONDS + 13 * 86400))
 
@@ -91,6 +87,12 @@ for kennung in CLOSED_SESSION REVOKED_SESSION SESSION_DOES_NOT_EXIST; do
     nennt "ist beendet"
 done
 gemeldet 6 "jedes Ende der Zustimmung wird gemeldet"
+ruft_ab gestoert ''
+ruft_ab gestoert "ASPSP_ERROR $SPAETER -"
+ruft_ab gestoert "EXPIRED_SESSION $SPAETER -"
+gemeldet 6 "dasselbe Ende wird nach einer anderen Störung nicht noch einmal gemeldet"
+ruft_ab gestoert "EXPIRED_SESSION $((SPAETER + 60)) -"
+gemeldet 7 "endet auch die nächste Zustimmung, bevor ein Abruf gelang, wird das gemeldet"
 gut "eine beendete Zustimmung wird sofort gemeldet, einmal"
 
 : > "$MELDUNGEN"
@@ -98,6 +100,12 @@ ruft_ab gut "NICHT_VERBUNDEN 0 -"
 [ -z "$(find "$STAND" -type f)" ] || schlecht "ohne Verbindung bleibt nichts zu überwachen: $(find "$STAND" -type f)"
 ruft_ab gut "NICHT_VERBUNDEN 0 ABGEBROCHEN"
 grep -q ABGEBROCHEN "$ARBEIT/ausgabe" || schlecht "das Protokoll nennt das gescheiterte Verbinden"
+ruft_ab gut "OK $SPAETER -"
+ruft_ab gestoert "WIDERRUF_OFFEN 0 -"
+[ ! -e "$STAND/bank-ok" ] || schlecht "getrennt gibt es keinen Stempel, auch wenn der Widerruf noch aussteht"
+ruft_ab gut "OK $SPAETER -"
+ruft_ab gut "OK 0 -"
+[ -z "$(find "$STAND" -type f)" ] || schlecht "während des Abrufs getrennt: $(find "$STAND" -type f)"
 gemeldet 0 "ohne Verbindung gibt es keine Meldung"
 gut "ohne Verbindung ist Ruhe, auch für eine Überwachung"
 
@@ -117,15 +125,30 @@ gut "an jede Zustimmung wird vor ihrem Ende einmal erinnert"
 
 : > "$MELDUNGEN"
 ruft_ab gut "OK $SPAETER -"
-for antwort in '' 'Traceback (most recent call last):' 'OK bald -'; do
+for antwort in '' 'Traceback (most recent call last):' 'OK bald -' "OK $SPAETER" "OK $SPAETER - mehr" "OK $SPAETER <b>"; do
     ruft_ab gestoert "$antwort"
     grep -q ABRUF_GESCHEITERT "$ARBEIT/ausgabe" || schlecht "„$antwort“ gilt als gescheitert: $(cat "$ARBEIT/ausgabe")"
+    if grep -q Verbinden "$ARBEIT/ausgabe"; then schlecht "„$antwort“ ist kein gescheitertes Verbinden: $(cat "$ARBEIT/ausgabe")"; fi
 done
 : > "$ARBEIT/container"
 seit_stunden 47
 ruft_ab gestoert "OK $SPAETER -"
 gemeldet 1 "ein fehlender Container wird am dritten Tag gemeldet"
 nennt ABRUF_GESCHEITERT
+rm "$STAND/bank-stoerung" "$STAND/bank-stoerung.gemeldet"
+touch "$ARBEIT/ohne-docker"
+ruft_ab gestoert "OK $SPAETER -"
+rm "$ARBEIT/ohne-docker"
+[ -s "$STAND/bank-stoerung" ] || schlecht "auch ohne Docker beginnt die Frist"
+for merker in 'gestoert 17' 'abc def' ''; do
+    printf %s "$merker" > "$STAND/bank-stoerung"
+    ruft_ab gestoert "ASPSP_ERROR $SPAETER -"
+    [[ "$(cat "$STAND/bank-stoerung")" =~ ^[0-9]+$ ]] || schlecht "ein beschädigter Merker „$merker“ wird ersetzt: $(cat "$STAND/bank-stoerung")"
+done
+gemeldet 1 "ein beschädigter Merker meldet nichts zu früh"
+seit_stunden 47
+ruft_ab gestoert "ASPSP_ERROR $SPAETER -"
+gemeldet 2 "danach kommt die Meldung wieder"
 gut "fehlt der Container oder ist seine Antwort unbrauchbar, gilt das als Störung"
 
 rm "$ARCHIV_MELDEN" "$STAND/bank-stoerung.gemeldet"

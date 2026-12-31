@@ -317,7 +317,9 @@ verbunden() { [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Host: arch
 
 trenne_claude() {
     sed -i -e "s|^ARCHIV_BANK_URL=.*|ARCHIV_BANK_URL=|" -e "s|^ARCHIV_BANK_PORT=.*|ARCHIV_BANK_PORT=80O2|" "$DATEN/konfiguration/archiv.conf"
+    echo 1 | sudo tee /var/lib/steuerarchiv/bank-ok /var/lib/steuerarchiv/bank-stoerung.gemeldet >/dev/null
     sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten ohne die Bankverbindung"
+    [ -z "$(sudo find /var/lib/steuerarchiv -name 'bank-*')" ] || schlecht "abgeschaltet bleibt für eine Überwachung nichts liegen"
     [ -z "$(dienst bank)" ] || schlecht "ohne Adresse verschwindet die Bankverbindung"
     if systemctl is-enabled --quiet steuerarchiv-bank.timer || systemctl is-active --quiet steuerarchiv-bank.timer; then schlecht "ohne Adresse ist der tägliche Abruf wieder aus"; fi
     vermittelt || schlecht "ohne die Bankverbindung bleibt der Vermittler"
