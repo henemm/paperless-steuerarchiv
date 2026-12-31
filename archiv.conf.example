@@ -32,3 +32,9 @@ ARCHIV_CLAUDE_APP=
 # Empfohlen: sonnet. haiku trug in der Messung einzelne falsche Steuerwerte ein.
 # Möglich: haiku, sonnet, opus oder der volle Name eines Modells, etwa claude-sonnet-5-6
 ARCHIV_KI_MODELL=
+
+# Belegdatum, siehe README.
+# Daten, die nie das Datum eines Belegs sind, etwa Geburtstage: TT.MM.JJJJ, mit Komma getrennt. Nur hier eintragen.
+ARCHIV_IGNORIERTE_DATEN=
+# YMD nimmt ein Datum JJJJ-MM-TT aus dem Dateinamen. Leer zählt nur der Inhalt.
+ARCHIV_DATEINAME_DATUM=

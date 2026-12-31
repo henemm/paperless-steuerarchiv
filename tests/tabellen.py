@@ -1,7 +1,7 @@
 """Erfundene Tabelle mit mehreren Blättern, nur mit Bordmitteln von Python.
 
-tabellen.py <Zieldatei> [<Wort> [<Zeilen>]]    schreibt sie; das Wort steht zusätzlich im ersten Blatt und macht eine neue
-Fassung daraus, die Zahl bestimmt die Länge des Blatts „Lang“
+tabellen.py <Zieldatei> [<Wort> [<Zeilen> [<Erstellt>]]]    schreibt sie; das Wort steht zusätzlich im ersten Blatt und macht eine neue
+Fassung daraus, die Zahl bestimmt die Länge des Blatts „Lang“, das Datum (JJJJ-MM-TT) steht als Erstelldatum in der Datei
 Alle Namen, Nummern und Beträge sind ausgedacht.
 """
 
@@ -70,7 +70,7 @@ def blaetter(wort, zeilen):
     ]
 
 
-def schreibe(ziel, wort="", zeilen=400):
+def schreibe(ziel, wort="", zeilen=400, erstellt=""):
     alle = blaetter(wort, int(zeilen))
     nummern = range(1, len(alle) + 1)
     teile = {
@@ -92,6 +92,22 @@ def schreibe(ziel, wort="", zeilen=400):
         "xl/styles.xml": STILE,
         **{f"xl/worksheets/sheet{n}.xml": blatt(zeilen) for n, (_, _, zeilen) in zip(nummern, alle)},
     }
+    if erstellt:
+        # So trägt eine kopierte Vorlage das Datum ihres Vorbilds mit sich.
+        teile["docProps/core.xml"] = (
+            f'{KOPF}<cp:coreProperties xmlns:cp="{FORMATE}/package/2006/metadata/core-properties" '
+            'xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
+            f'<dcterms:created xsi:type="dcterms:W3CDTF">{erstellt}T12:00:00Z</dcterms:created></cp:coreProperties>'
+        )
+        teile["_rels/.rels"] = teile["_rels/.rels"].replace(
+            "</Relationships>",
+            f'<Relationship Id="rId2" Type="{FORMATE}/package/2006/relationships/metadata/core-properties" '
+            'Target="docProps/core.xml"/></Relationships>',
+        )
+        teile["[Content_Types].xml"] = teile["[Content_Types].xml"].replace(
+            "</Types>",
+            '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>',
+        )
     with zipfile.ZipFile(ziel, "w", zipfile.ZIP_DEFLATED) as datei:
         for name, inhalt in teile.items():
             # Fester Zeitpunkt, damit dieselbe Tabelle immer dieselbe Prüfsumme hat.
