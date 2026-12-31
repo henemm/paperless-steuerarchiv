@@ -167,6 +167,39 @@ e.frage = zwischendurch
 e.ordne_ein(aktion, beleg)" >/dev/null 2>&1 || schlecht "zwei Läufe zugleich scheitern"
     [ "$(notiz KENNWORTEINIG)" = "Claude: Gelesen, nichts zu ändern." ] || schlecht "jeder gelesene Beleg trägt genau eine Notiz ($(notiz KENNWORTEINIG))"
     gut "jeder gelesene Beleg trägt genau eine Notiz, auch bei zwei Läufen zugleich"
+    verwalte shell -c "
+import steuerarchiv_einordnen.apps as e
+from documents.models import Correspondent, Document, WorkflowAction
+aktion = WorkflowAction.objects.get(type=WorkflowAction.WorkflowActionType.APPLY_AI_SUGGESTIONS)
+echt = e.frage
+def ordne_ein(nummer, inzwischen):
+    beleg = Document.objects.get(pk=nummer)
+    beleg.notes.all().delete()
+    def zwischendurch(*was):
+        e.frage = echt
+        inzwischen(Document.objects.filter(pk=nummer))
+        return echt(*was)
+    e.frage = zwischendurch
+    e.ordne_ein(aktion, beleg)
+ordne_ein($(nummer KENNWORTFALSCH), lambda beleg: beleg.update(correspondent=$dachbau))
+ordne_ein($(nummer KENNWORTGLEICH), lambda beleg: beleg.get().delete())" >/dev/null 2>"$ARBEIT/fehler" || { tail -n 3 "$ARBEIT/fehler" >&2; schlecht "ein Beleg, der während der Frage in den Papierkorb kommt, scheitert"; }
+    [ "$(notiz KENNWORTFALSCH)" = 'Claude: Geändert: Absender „Stadtwerke Probe“ statt „Musterfirma Dachbau“.' ] ||
+        schlecht "die Notiz nennt nur, was Claude selbst geändert hat ($(notiz KENNWORTFALSCH))"
+    gut "die Notiz vergleicht mit dem Stand unmittelbar vor dem Eintragen"
+    geloescht=$(api trash/ | jq '.results[0].id')
+    sende POST trash/ "{\"action\":\"restore\",\"documents\":[$geloescht]}" >/dev/null
+    for _ in $(seq 30); do [ -z "$(notiz KENNWORTGLEICH)" ] || break; sleep 2; done
+    [[ "$(notiz KENNWORTGLEICH)" == *"Claude liest: Absender „Stadtwerke Probe“"* ]] || schlecht "nach dem Wiederherstellen wird nachgeholt ($(notiz KENNWORTGLEICH))"
+    gut "kommt ein Beleg während der Frage in den Papierkorb, liest Claude ihn nach dem Wiederherstellen"
+
+    # So steht es in der README: Notiz löschen und „Eingang“ setzen. Einmal am Beleg, einmal über die Sammelbearbeitung.
+    kaputt=$(nummer KENNWORTKAPUTT)
+    eingang=$(api tags/ | jq '.results[] | select(.is_inbox_tag) | .id')
+    sende PATCH "documents/$kaputt/" '{"tags":[]}' >/dev/null
+    api "documents/$kaputt/notes/?id=$(api "documents/$kaputt/notes/" | jq '.[0].id')" -X DELETE >/dev/null || schlecht "Notiz löschen"
+    sende POST documents/bulk_edit/ "{\"documents\":[$kaputt],\"method\":\"add_tag\",\"parameters\":{\"tag\":$eingang}}" >/dev/null
+    erwarte KENNWORTKAPUTT "Stadtwerke Probe|Bescheid|Haus,Steuer|Titel KENNWORTKAPUTT|2025-03-14" "wer „Eingang“ setzt, hat nichts am Beleg geändert"
+    gut "ohne die Notiz liest Claude noch einmal und berichtigt auch dann falsche Regelwerte"
 
     # Zwei Schreibweisen eines neuen Absenders sind derselbe, zwei ähnliche Namen nicht.
     [ "$(verwalte shell -c '
@@ -187,10 +220,12 @@ archiv stop vermittler 2>/dev/null
 lege_ab spaet <<< "KENNWORTSPAET Dachrinne abgedichtet"
 lege_ab hand <<< "KENNWORTHAND Gebühren der Gemeinde"
 lege_ab leer <<< "KENNWORTLEER Dachrinne ausgetauscht"
-if ! finde KENNWORTSPAET || ! finde KENNWORTHAND || ! finde KENNWORTLEER; then schlecht "ohne Vermittler kommen Belege ins Archiv"; fi
+lege_ab tag <<< "KENNWORTTAG Abschlag für Wasser, Zähler neben der Dachrinne"
+if ! finde KENNWORTSPAET || ! finde KENNWORTHAND || ! finde KENNWORTLEER || ! finde KENNWORTTAG; then schlecht "ohne Vermittler kommen Belege ins Archiv"; fi
 selbst=$(sende POST correspondents/ '{"name":"Selbst Gewählt"}' | jq .id)
 sende PATCH "documents/$(nummer KENNWORTHAND)/" "{\"correspondent\":$selbst}" >/dev/null
 sende PATCH "documents/$(nummer KENNWORTLEER)/" '{"correspondent":null}' >/dev/null
+sende PATCH "documents/$(nummer KENNWORTTAG)/" "$(api 'tags/?page_size=100' | jq -c '{tags: [.results[] | select(.name == "Haus" or .name == "Eingang") | .id]}')" >/dev/null
 # Wie bei einem Stromausfall, und die Warteschlange ist danach leer.
 archiv kill webserver broker db 2>/dev/null
 archiv rm -f -v broker >/dev/null 2>&1
@@ -208,6 +243,7 @@ erwarte KENNWORTLEER "-|Rechnung|Eingang|leer|$HEUTE" "von Hand Geleertes bleibt
 for _ in $(seq 30); do [ -z "$(notiz KENNWORTLEER)" ] || break; sleep 2; done
 [[ "$(notiz KENNWORTLEER)" == *"Claude liest: Absender „Musterfirma Dachbau“ statt nichts. Deine Angaben bleiben."* && "$(beleg KENNWORTLEER)" == "-|"* ]] ||
     schlecht "von Hand Geleertes füllt Claude nicht wieder ($(beleg KENNWORTLEER), $(notiz KENNWORTLEER))"
+erwarte KENNWORTTAG "Stadtwerke Probe|Bescheid|Eingang,Haus|Titel KENNWORTTAG|2025-03-14" "ein Schlagwort von Hand hält nur die Schlagwörter fest"
 gut "was ein Mensch inzwischen geändert oder geleert hat, bleibt"
 
 # --- Lernen ---
@@ -220,4 +256,4 @@ archiv up -d --no-build --no-deps --wait --wait-timeout 60 vermittler 2>/dev/nul
 erwarte KENNWORTLERNT "Stadtwerke Probe|Bescheid|Eingang,Haus,Steuer|Titel KENNWORTLERNT|2025-03-14" "erkennt Claude nichts, bleiben die Regelwerte"
 [[ "$(notiz KENNWORTLERNT)" == *"Claude liest: Absender nichts statt „Stadtwerke Probe“"* && "$(notiz KENNWORTLERNT)" != *"Deine Angaben"* ]] || schlecht "ohne Angaben von Hand nennt die Notiz keine ($(notiz KENNWORTLERNT))"
 gut "erkennt Claude nichts, bleiben die Regelwerte, und der Beleg bleibt im Eingang"
-ungeprueft 6
+ungeprueft 7

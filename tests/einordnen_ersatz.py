@@ -20,8 +20,8 @@ ANTWORTEN = {
     "KENNWORTUNSICHER": [("Erfundene Quelle", "Vertrag", []), RECHNUNG],
     # Nichts davon darf entstehen oder vergeben werden, außer dem Absender.
     "KENNWORTFREMD": [("Neue Kanzlei", "Quittung", ["für Steuerberater", "Eingang", "Ausgedacht"])] * 2,
-    # In unbrauchbarer Form.
-    "KENNWORTKAPUTT": [None],
+    # Beim ersten Mal in unbrauchbarer Form.
+    "KENNWORTKAPUTT": [("Stadtwerke Probe", "Bescheid", ["Haus", "Steuer"])] * 2,
     "KENNWORTSPAET": [RECHNUNG],
     # Beim ersten Mal ist das Kontingent aufgebraucht.
     "KENNWORTKONTINGENT": [RECHNUNG],
@@ -32,6 +32,7 @@ ANTWORTEN = {
     "KENNWORTLERNT": [(None, None, [])] * 2,
     "KENNWORTHAND": [("Stadtwerke Probe", "Bescheid", ["Steuer"])] * 2,
     "KENNWORTLEER": [RECHNUNG] * 2,
+    "KENNWORTTAG": [("Stadtwerke Probe", "Bescheid", ["Steuer"])] * 2,
 }
 
 text = sys.stdin.read()
@@ -42,9 +43,9 @@ if kennwort == "KENNWORTKONTINGENT" and not protokoll.exists():
     protokoll.touch()
     print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "api_error_status": 429, "result": "Limit reached"}))
     sys.exit(1)
+antwort = None if kennwort == "KENNWORTKAPUTT" and not protokoll.exists() else ANTWORTEN[kennwort][int(mit_regeln)]
 with open(protokoll, "a") as datei:
     datei.write(json.dumps({"regeln": mit_regeln, "text": text}, ensure_ascii=False) + "\n")
-antwort = ANTWORTEN[kennwort][int(mit_regeln)]
 ergebnis = {"type": "result", "subtype": "success", "is_error": False, "result": ""}
 if antwort:
     absender, art, tags = antwort

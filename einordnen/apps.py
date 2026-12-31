@@ -23,8 +23,9 @@ from django.apps import AppConfig
 
 # Sekunden zwischen zwei Läufen, die Offenes nachholen.
 WARTEN = int(os.environ.get("EINORDNEN_WARTEN", "900"))
-# Je Lauf, damit neue Belege nicht lange auf den einzigen Arbeiter von Paperless warten.
-HOECHSTENS = 10
+# Je Lauf, damit neue Belege nicht lange auf den einzigen Arbeiter von Paperless warten. Paperless bricht Aufgaben nach
+# 30 Minuten ab: Fünf Belege mit je zwei Fragen von höchstens zwei Minuten bleiben darunter.
+HOECHSTENS = 5
 NOTIZ = "Claude: "
 GEWAEHLT = {"title": "title", "created": "created", "correspondent_id": "correspondent", "document_type_id": "document_type"}
 ARTEN = {"correspondents": "Absender", "document_types": "Art", "tags": "Schlagwörter"}
@@ -168,23 +169,36 @@ def geht_spaeter(fehler):
 
 
 def von_hand_geaendert(beleg):
-    """Welche der Angaben ein Mensch laut Verlauf geändert oder geleert hat."""
+    """Welche der Angaben ein Mensch laut Verlauf geändert oder geleert hat. „Eingang“ ist keine Angabe zum Beleg."""
     from auditlog.models import LogEntry
+    from documents.models import Tag
+
+    eingang = {kennung for tag in Tag.objects.filter(is_inbox_tag=True) for kennung in (tag.pk, tag.name)}
+
+    def zaehlt(feld, wert):
+        if feld != "tags":
+            return feld in GEWAEHLT.values()
+        # Einzeln geändert stehen die Namen im Verlauf, über die Sammelbearbeitung alle Nummern vorher und nachher.
+        betroffen = wert["objects"] if isinstance(wert, dict) else {*wert[0]} ^ {*wert[1]}
+        return not eingang.issuperset(betroffen)
 
     eintraege = LogEntry.objects.get_for_object(beleg).filter(action=LogEntry.Action.UPDATE, actor__isnull=False)
-    return {feld for eintrag in eintraege for feld in eintrag.changes or {}} & {*GEWAEHLT.values(), "tags"}
+    return {feld for eintrag in eintraege for feld, wert in (eintrag.changes or {}).items() if zaehlt(feld, wert)}
 
 
 def von_menschen(beleg, von_hand):
-    """Angaben, die bleiben: nach einer Änderung von Hand alle, sonst was beim Hochladen mitkam (Felder, Nummern der Schlagwörter)."""
+    """Angaben, die bleiben (Felder, Nummern der Schlagwörter, None für alle).
+
+    Nach einer Änderung von Hand sind das alle, nach einer nur an Schlagwörtern diese, sonst was beim Hochladen mitkam.
+    """
     from documents.models import PaperlessTask
 
-    if von_hand:
+    if von_hand - {"tags"}:
         return set(GEWAEHLT.values()), None
     # Im Verlauf steht das nicht. Der Eintrag der Aufgabe hält fest, was mitgeschickt war, bevor die Regeln etwas dazutaten.
     einlesen = PaperlessTask.objects.filter(task_type=PaperlessTask.TaskType.CONSUME_FILE, result_data__document_id=beleg.pk)
     angaben = next((e.input_data.get("overrides") or {} for e in einlesen.order_by("date_created")[:1]), {})
-    return {feld for angabe, feld in GEWAEHLT.items() if angaben.get(angabe)}, set(angaben.get("tag_ids") or [])
+    return {feld for angabe, feld in GEWAEHLT.items() if angaben.get(angabe)}, None if von_hand else set(angaben.get("tag_ids") or [])
 
 
 def trage_ein(aktion, beleg, lesung, listen):
@@ -254,16 +268,17 @@ def lies_und_trage_ein(aktion, beleg):
         lesung = frage(beleg, listen, regeln)
 
     with transaction.atomic():
-        beleg = Document.objects.select_for_update(of=("self",)).get(pk=beleg.pk)
-        if beleg.notes.filter(note__startswith=NOTIZ).exists():
-            # Ein anderer Lauf war schneller.
+        beleg = Document.objects.select_for_update(of=("self",)).filter(pk=beleg.pk).first()
+        if not beleg or beleg.notes.filter(note__startswith=NOTIZ).exists():
+            # Inzwischen im Papierkorb, oder ein anderer Lauf war schneller.
             return []
+        vorher = eingetragen(beleg, listen)
         geaendert, von_menschen_dabei = trage_ein(aktion, beleg, lesung, listen)
         stand = eingetragen(beleg, listen)
         if "correspondent" in geaendert:
             stand["correspondents"] = lesung["correspondents"]
         vermerk = []
-        if any(regeln.values()) and (anders := unterschiede(stand, regeln)):
+        if any(vorher.values()) and (anders := unterschiede(stand, vorher)):
             vermerk.append(f"Geändert: {anders}.")
         if anders := unterschiede(lesung, stand):
             vermerk.append(f"Claude liest: {anders}." + " Deine Angaben bleiben." * von_menschen_dabei)
