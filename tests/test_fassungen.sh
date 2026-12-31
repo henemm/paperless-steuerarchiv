@@ -89,6 +89,14 @@ erwarte "a1 > a2"
 schreibe a3 Neu.xlsx; erwarte "a1 > a2 > a3"
 gut "$ABLAUF"
 
+ablauf "umbenannt, geändert und wieder zurückbenannt"
+schreibe a1 A.xlsx; erwarte a1
+mv "$DOK/A.xlsx" "$DOK/B.xlsx"; erwarte a1
+schreibe a2 B.xlsx; erwarte "a1 > a2"
+mv "$DOK/B.xlsx" "$DOK/A.xlsx"; erwarte "a1 > a2"
+schreibe a3 A.xlsx; erwarte "a1 > a2 > a3"
+gut "$ABLAUF"
+
 ablauf "der geänderte Stand liegt gleich auch als Duplikat da"
 schreibe a1 Liste.xlsx; erwarte a1
 schreibe a2 Liste.xlsx "Liste Kopie.xlsx"; erwarte "a1 > a2"
@@ -164,7 +172,7 @@ ablauf "umbenannt, und unter dem alten Namen taucht ein alter Stand wieder auf"
 schreibe a1 A.xlsx; erwarte a1
 schreibe a2 A.xlsx; erwarte "a1 > a2"
 mv "$DOK/A.xlsx" "$DOK/C.xlsx"; erwarte "a1 > a2"
-rm "$DOK/C.xlsx"; schreibe a1 A.xlsx; erwarte "a1 > a2"
+schreibe a1 A.xlsx; rm "$DOK/C.xlsx"; erwarte "a1 > a2"
 schreibe y1 A.xlsx; erwarte "a1 > a2 | y1"
 gut "$ABLAUF: nie gemischt"
 

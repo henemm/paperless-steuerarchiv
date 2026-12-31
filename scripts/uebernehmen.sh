@@ -249,7 +249,7 @@ kopiere() {
 # Entscheidet für jede geänderte Tabelle, ob sie die Fassung fortsetzt, die unter ihrem Pfad zuletzt übernommen wurde.
 # Das tut sie nur, wenn beides gilt, sonst wird sie ein eigenes Dokument (lieber eines zu viel als zwei Jahre in einem):
 # - Die Fassung gehört diesem Pfad: Er hat sie als erster und einziger gesendet, oder die Datei wurde seither umbenannt.
-#   Umbenannt heißt: neuer Pfad, gleicher Inhalt, der alte Pfad ist weg, und es ist dieselbe Datei (Inode), keine Kopie.
+#   Umbenannt heißt: gleicher Inhalt, der alte Pfad ist weg, und es ist dieselbe Datei (Inode), keine Kopie.
 # - Keine andere vorhandene Datei steht auf dieser Fassung oder einer späteren davon. Sonst ist eine der beiden eine Kopie
 #   als Vorlage, etwa fürs neue Jahr.
 # Festgehalten wird das vor dem Senden: Reißt die Verbindung danach ab, hat das Archiv die Fassung womöglich schon.
@@ -257,7 +257,7 @@ ordne_fassungen() {
     [ -e "$MERKZETTEL" ] || : > "$MERKZETTEL"
     [ -e "$FASSUNGEN" ] || : > "$FASSUNGEN"
     perl -Mfeature=fc -MEncode -MUnicode::Normalize -e '
-        my ($merkzettel, $unterwegs, $pfade, $fassungen, $geaendert, $vorgaenger, $bekannt, $arten) = @ARGV;
+        my ($merkzettel, $unterwegs, $pfade, $fassungen, $geaendert, $vorgaenger, $arten) = @ARGV;
         sub zeilen { open my $datei, "<", $_[0] or die "$_[0]: $!"; chomp(my @zeilen = <$datei>); @zeilen }
         sub form { fc NFC(decode("UTF-8", $_[0])) }
         my (%da, %form, %stand, %davor, %besitzer, %inode, %frueher, %gruppe, %gilt, %anzahl, %fertig);
@@ -292,8 +292,7 @@ ordne_fassungen() {
         $frueher{$_} = $stand{$_} for zeilen($geaendert);
         my @unterwegs = map { /^\d+\t([^\t]+)\t\S+ \S+ (.*)/ or die; [$_, $1, $2] } zeilen($unterwegs);
         $stand{$_->[2]} = $_->[1] for @unterwegs;
-        my %bekannt = map { $_ => 1 } zeilen($bekannt);
-        for my $pfad (grep { !$bekannt{$_} } sort keys %stand) {
+        for my $pfad (sort keys %stand) {
             my ($summe, $inode) = ($stand{$pfad}, inode($pfad));
             my $vorher = $besitzer{$summe} // "";
             next if $vorher eq "" || $vorher eq $pfad || !$inode || $inode{$summe} ne $inode || vorhanden($vorher);
@@ -329,7 +328,7 @@ ordne_fassungen() {
         open $aus, ">", $unterwegs or die;
         print $aus "$_->[0]\n" for @unterwegs;
         close $aus or die;' \
-        "$MERKZETTEL" "$ARBEIT/unterwegs" "$ARBEIT/pfade" "$FASSUNGEN" "$ARBEIT/geaendert" "$ARBEIT/vorgaenger" "$ARBEIT/bekannte-pfade" "$MIT_FASSUNGEN" ||
+        "$MERKZETTEL" "$ARBEIT/unterwegs" "$ARBEIT/pfade" "$FASSUNGEN" "$ARBEIT/geaendert" "$ARBEIT/vorgaenger" "$MIT_FASSUNGEN" ||
         fehler "Es ließ sich nicht feststellen, welche geänderten Tabellen neue Fassungen sind"
 }
 
