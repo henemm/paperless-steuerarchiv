@@ -189,6 +189,35 @@ for art in tags document_types correspondents storage_paths saved_views; do
 done
 gut "was Anna hochlädt oder anlegt, sieht, sucht, ändert und löscht Bert, ohne erneuten Aufruf"
 
+# --- Feste Ansichten ---
+namen_zu() { lies "$1" 'saved_views/?page_size=100' "[.results[] | {(.id | tostring): .name}] | add"; }
+# Die Namen auf der Startseite oder in der Seitenleiste eines Kontos, in ihrer Reihenfolge.
+sichtbar() {
+    local namen; namen=$(namen_zu "$1")
+    lies "$1" ui_settings/ ".settings.saved_views.$2_views_visible_ids // [] | .[]" |
+        jq -rn --argjson n "$namen" '[inputs | $n[tostring]] | join(",")'
+}
+start="Fristen – nächste 60 Tage,Eingang – bitte prüfen"
+alle="$start,Steuer 2026,Für den Steuerberater,Ohne Absender oder Art"
+# anna hat ihre Einstellungen oben selbst gespeichert, sie bleiben dabei stehen.
+scripts/ordnung.sh einrichten >/dev/null || schlecht "Ordnung noch einmal"
+for person in anna bert; do
+    [ "$(sichtbar $person dashboard)" = "$start" ] || schlecht "$person: Startseite ($(sichtbar $person dashboard))"
+    [ "$(sichtbar $person sidebar)" = "$alle" ] || schlecht "$person: Seitenleiste ($(sichtbar $person sidebar))"
+done
+[ "$(lies anna ui_settings/ .settings.language)" = de-de ] || schlecht "eigene Einstellungen bleiben"
+konten alltag carla >/dev/null || schlecht "späteres Alltagskonto"
+kennwort_setzen carla
+[ "$(sichtbar carla dashboard)" = "$start" ] || schlecht "ein später angelegtes Konto hat die Startseite"
+[ "$(sichtbar carla sidebar)" = "$alle" ] || schlecht "ein später angelegtes Konto hat die Seitenleiste"
+# So speichert die Oberfläche, wenn jemand etwas ausblendet: alle Einstellungen zurück, eine Liste gekürzt.
+klappt json anna POST ui_settings/ "$(lies anna ui_settings/ '.settings.saved_views.dashboard_views_visible_ids |= .[1:] | {settings} | tostring')"
+scripts/ordnung.sh einrichten >/dev/null || schlecht "Ordnung nach dem Ausblenden"
+konten alltag anna >/dev/null || schlecht "Konto nach dem Ausblenden"
+[ "$(sichtbar anna dashboard)" = "Eingang – bitte prüfen" ] || schlecht "Ausgeblendetes bleibt weg ($(sichtbar anna dashboard))"
+[ "$(sichtbar bert dashboard)" = "$start" ] || schlecht "bert behält seine Startseite"
+gut "jedes Alltagskonto hat Startseite und Seitenleiste, auch ein späteres; Ausgeblendetes bleibt weg"
+
 # --- Ein Konto sperren ---
 anzahl=$(lies bert documents/ .count)
 klappt json test PATCH "users/$konto/" '{"is_active":false}'

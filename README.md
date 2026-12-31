@@ -102,9 +102,12 @@ Suchen, Ansehen und Hochladen am iPhone, ohne eigene App: [Anleitung](ANLEITUNG-
 
 `sudo scripts/ordnung.sh einrichten` legt im laufenden Archiv eine Ordnung für Haus und Steuer an:
 
-- **Tags:** „Haus“ und „Steuer“ für den Bereich, beide zugleich sind möglich, etwa bei einer Handwerkerrechnung. „für Steuerberater“ vergibst du nur von Hand.
+- **Tags:** „Haus“ und „Steuer“ für den Bereich, beide zugleich sind möglich, etwa bei einer Handwerkerrechnung. „für Steuerberater“ und „erledigt“ vergibst du nur von Hand.
 - **Dokumenttypen:** Rechnung, Vertrag, Bescheid, Bescheinigung, Steuererklärung, Wartungsprotokoll, Sonstiges.
 - **Felder:** Steuerjahr, Steuerkategorie, Betrag, Lohnanteil, Zahlungsdatum, Zahlungsart, Frist, geprüft. Jeder neue Beleg bekommt sie leer und mit „geprüft: nein“. Auf Wunsch schlägt [Claude](#steuerfelder-neuer-belege) die Werte vor.
+- **Ansichten:** fertige Suchen. „Fristen – nächste 60 Tage“ zeigt Belege mit einer Frist bis in 60 Tagen, auch Überfälliges, bis sie das Tag „erledigt“ tragen. „Eingang – bitte prüfen“ zeigt Neues. Dazu „Steuer 2026“, „Für den Steuerberater“ und „Ohne Absender oder Art“. Jedes [Alltagskonto](#alltagskonto-und-zweiter-faktor) sieht die ersten beiden auf der Startseite und alle fünf in der Seitenleiste. Was du dort ausblendest, bleibt ausgeblendet.
+
+Das Steuerjahr in der Ansicht ist fest: Umgestellt wird es, wenn die Erklärung abgegeben ist, in der Oberfläche über den Filter der Ansicht.
 
 Bereich und Dokumenttyp schlägt Paperless mit der Zeit selbst vor. Es lernt dabei nur aus deinen eingeordneten Belegen, auf dem Server und ohne KI-Dienst. Bis genug davon da sind, ordnest du von Hand ein oder überlässt es [Claude](#vermittler-zu-claude). Die Steuerkategorien sind Sortierfächer und sagen nichts darüber, wie etwas steuerlich zu behandeln ist.
 

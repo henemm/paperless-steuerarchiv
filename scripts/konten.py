@@ -98,6 +98,7 @@ def alltag():
     konto.groups.set([gruppe])
     ablauf_ohne_besitzer()
     uebernimm()
+    zeige_ansichten([konto])
     print("Das Alltagskonto ist eingerichtet.")
 
 
