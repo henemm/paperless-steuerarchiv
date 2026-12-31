@@ -34,7 +34,7 @@ beleg() {
         .results[] | select(.content | contains($wort)) |
         [$a[.correspondent | tostring] // "-", $d[.document_type | tostring] // "-", ([.tags[] | $t[tostring]] | sort | join(",")), .title, .created] | join("|")'
 }
-notiz() { api 'documents/?page_size=100' | jq -r --arg wort "$1" '.results[] | select(.content | contains($wort)) | [.notes[].note] | join(" / ")'; }
+notiz() { api 'documents/?page_size=100' | jq -r --arg wort "$1" '.results[] | select(.content | contains($wort)) | [.notes[].note | select(startswith("Claude: "))] | join(" / ")'; }
 nummer() { api 'documents/?page_size=100' | jq --arg wort "$1" '.results[] | select(.content | contains($wort)) | .id'; }
 # Wartet bis zu zwei Minuten auf diesen Stand.
 erwarte() {

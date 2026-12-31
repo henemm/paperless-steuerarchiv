@@ -37,6 +37,12 @@ ANTWORTEN = {
 
 text = sys.stdin.read()
 kennwort = re.search("KENNWORT[A-Z]+", text)[0]
+if '"Steuerjahr"' in " ".join(sys.argv):
+    # Die Frage nach den Steuerfeldern kommt danach, siehe tests/vorschlaege_ersatz.py. Hier bestätigt sie nur die Regeln.
+    regeln = json.loads((re.search("^Values found by simple rules.*?: ({.*})$", text, re.M) or [0, "{}"])[1])
+    felder = {f: {"wert": regeln.get(f), "sicher": True} for f in json.loads(sys.argv[sys.argv.index("--json-schema") + 1])["properties"]}
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "", "structured_output": felder}))
+    sys.exit()
 mit_regeln = "Already filed by simple rules" in text
 protokoll = Path("/protokoll", kennwort)
 if kennwort == "KENNWORTKONTINGENT" and not protokoll.exists():
