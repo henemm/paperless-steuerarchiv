@@ -16,8 +16,15 @@ stand() {
     done
 }
 einrichten() { ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/ordnung.sh einrichten; }
+lege_ab() {
+    # shellcheck disable=SC2016
+    archiv exec -T webserver bash -c 'cat > "/tmp/$1.txt" && chown paperless: "/tmp/$1.txt" && mv "/tmp/$1.txt" /usr/src/paperless/consume/' - "$1"
+}
 namen() { api "$1/?page_size=100" | jq -r '[.results[].name] | sort | join(",")'; }
 
+# Zuerst wie vor der Erweiterung, mit der Claude neue Belege einordnet.
+echo '{"services": {"webserver": {"environment": {"PAPERLESS_APPS": "steuerarchiv_sperre"}}}}' > "$ARBEIT/ohne-erweiterung.yaml"
+export COMPOSE_FILE=compose.yaml:$ARBEIT/ohne-erweiterung.yaml
 starte
 lege_konto_an
 
@@ -52,13 +59,7 @@ stand | diff "$ARBEIT/vorher" - >&2 || schlecht "zweites Einrichten ändert nich
 gut "zweites Einrichten ändert nichts, eigene Tags und Fächer bleiben"
 
 # --- Neuer Beleg ---
-archiv exec -T webserver python3 - <<'PY' || schlecht "Beleg ablegen"
-import pathlib, shutil
-beleg = pathlib.Path("/tmp/beleg.txt")
-beleg.write_text("Musterfirma Dachdeckerei, Rechnung über Reparatur\n")
-shutil.chown(beleg, "paperless", "paperless")
-shutil.move(beleg, "/usr/src/paperless/consume/beleg.txt")
-PY
+lege_ab beleg <<< "Musterfirma Dachdeckerei, Rechnung über Reparatur"
 finde Dachdeckerei || schlecht "Beleg wird eingelesen"
 offen='["geprüft","exact",false]'
 for _ in $(seq 15); do
@@ -70,4 +71,29 @@ done
 felder=$(frage Dachdeckerei | jq -c '.results[0].custom_fields | [length, (map(select(.value != null)) | length)]')
 [ "$felder" = "[8,1]" ] || schlecht "neuer Beleg trägt alle Felder leer ($felder)"
 gut "neuer Beleg trägt alle Felder leer und ist als ungeprüft auffindbar"
+
+# --- Die Erweiterung kommt dazu, ein Modell ist nicht eingetragen ---
+belege() { api 'documents/?page_size=100' | jq -S '[.results[] | del(.__search_hit__)] | sort_by(.id)'; }
+{ stand; belege; } > "$ARBEIT/vorher"
+export COMPOSE_FILE=compose.yaml
+starte
+[ "$(archiv exec -T webserver printenv PAPERLESS_APPS PAPERLESS_AI_ENABLED | paste -sd' ')" = "steuerarchiv_sperre,steuerarchiv_einordnen false" ] || schlecht "die Erweiterung ist da und abgeschaltet"
+einrichten >/dev/null || schlecht "Einrichten mit der Erweiterung"
+{ stand; belege; } | diff "$ARBEIT/vorher" - >&2 || schlecht "ohne Modell bleibt alles, wie es war"
+gut "ohne Modell ändert die Erweiterung weder Ordnung noch vorhandene Belege"
+lege_ab danach <<< "Musterfirma Dachdeckerei, Zweitschrift"
+finde Zweitschrift || schlecht "Beleg wird mit der Erweiterung eingelesen"
+# Was sonst alle 15 Minuten läuft, sofort.
+# shellcheck disable=SC2016
+archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py shell -c "from steuerarchiv_einordnen.apps import nachholen; nachholen()"' >/dev/null 2>&1 || schlecht "Nachholen ohne Modell"
+wesentlich='{tags, notes, correspondent, document_type, felder: [.custom_fields[] | {field, value}] | sort_by(.field)}'
+erster=$(belege | jq -c ".[0] | $wesentlich")
+for _ in $(seq 15); do
+    zweiter=$(belege | jq -c ".[1] | $wesentlich")
+    [ "$zweiter" = "$erster" ] && break
+    sleep 2
+done
+[ "$zweiter" = "$erster" ] || schlecht "ein neuer Beleg sieht aus wie zuvor ($zweiter statt $erster)"
+[ "$(jq -c '[.tags, .notes]' <<< "$zweiter")" = '[[],[]]' ] || schlecht "ohne Modell kein „Eingang“ und keine Notiz ($zweiter)"
+gut "ohne Modell bekommt ein neuer Beleg weder „Eingang“ noch eine Notiz"
 echo "Alle Prüfungen bestanden."
