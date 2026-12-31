@@ -135,6 +135,8 @@ If the documents are on another computer, including a Mac, clone the project the
 - **Result per file,** in German: "eingelesen" (imported), "schon vorhanden" (already there) or "gescheitert" (failed) with the reason. Damaged files and formats Paperless does not know fail, for example. You can repeat the import as often as you like.
 - **Scanned pages** are read even if the same PDF also contains real text, such as an attachment behind a digital cover letter, a filled-in form, or a document that is signed or protected against changes. For this every document gets a second, searchable version, which takes additional space. The original stays untouched; a signature is only valid there. If a scanned page already carries some real text, such as a stamped page number, its image is not read.
 - **Duplicates** are recognised by content, not by name: the same file never enters the archive twice, not even if it is in the bin there. A new scan of the same paper, however, is a different file.
+- **The bin** keeps deleted documents for 365 days. For that long the same file counts as present; to get it back, restore it from the bin.
+- **Signing in with a browser** lasts 14 days; the app on the phone is not affected. There is no drop folder: files put into `eingang` in the data folder are not read.
 - **Skipped** are hidden files and links to other places.
 
 ### Copy folders from a Mac regularly

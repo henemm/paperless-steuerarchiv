@@ -87,8 +87,8 @@ stelle_ziel_nach "$PROJEKT-ziel" "$((PORT + 1))" "$ARBEIT/ziel" "$ARCHIV_ZUGANG"
 # --- Archiv mit erfundenen Belegen, Schlagwort und Zusatzfeld ---
 starte
 lege_konto_an
-printf 'Musterfirma Wärmetechnik\nRechnung über die Heizungswartung\nGesamtbetrag 238,00 EUR\n' > "$DATEN/eingang/heizung.txt"
-printf 'Erfundene Versicherung\nBeitragsrechnung Gebäudeversicherung\n' > "$DATEN/eingang/versicherung.txt"
+printf 'Musterfirma Wärmetechnik\nRechnung über die Heizungswartung\nGesamtbetrag 238,00 EUR\n' | lege_ein heizung.txt
+printf 'Erfundene Versicherung\nBeitragsrechnung Gebäudeversicherung\n' | lege_ein versicherung.txt
 finde Heizungswartung || schlecht "erster Beleg wird eingelesen"
 finde Gebäudeversicherung || schlecht "zweiter Beleg wird eingelesen"
 BELEG=$(frage Heizungswartung | jq '.results[0].id')
@@ -125,7 +125,7 @@ pruefe_meldung() {
 
     # Kommt zu einem gemeldeten Schaden ein zweiter, wird erneut gemeldet.
     printf 'Zweiter Beleg Dachrinne\n' > "$ARBEIT/zweiter.txt"
-    cp "$ARBEIT/zweiter.txt" "$DATEN/eingang/dach.txt"
+    lege_ein dach.txt < "$ARBEIT/zweiter.txt"
     finde Dachrinne || schlecht "dritter Beleg wird eingelesen"
     zweiter=$(grep -rl Dachrinne "$DATEN/dokumente/documents/originals")
     cp -p "$zweiter" "$ARBEIT/original2"
@@ -213,7 +213,7 @@ pruefe_probe() {
     finde Rechnungsberichtigung || schlecht "berichtigte Fassung wird eingelesen"
     # Eine Tabelle: Die Kopie wandelt nichts um, Text und Ansicht müssen aus dem Export kommen.
     python3 tests/tabellen.py "$ARBEIT/tabelle.xlsx"
-    mv "$ARBEIT/tabelle.xlsx" "$DATEN/eingang/"
+    lege_ein tabelle.xlsx < "$ARBEIT/tabelle.xlsx"
     finde Untenangekommen || schlecht "Tabelle wird eingelesen"
     # In der ersten Tausendstelsekunde: der Export schreibt „.000Z“, nach dem Einlesen nur noch „Z“.
     setze_zeit 00.000500

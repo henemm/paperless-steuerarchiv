@@ -61,6 +61,15 @@ lege_konto_an() {
 }
 frage() { curl -sS -G -K "$ARBEIT/anmeldung" "$ADRESSE/api/documents/" --data-urlencode "query=$1"; }
 
+# Liest die Eingabe als Beleg dieses Namens ein, auf demselben Weg wie scripts/importieren.sh.
+lege_ein() {
+    local ordner ausgabe
+    ordner=$(mktemp -d "$ARBEIT/einzeln.XXXXXX")
+    cat > "$ordner/$1"
+    ausgabe=$(ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/importieren.sh "$ordner" 2>&1) || schlecht "Beleg $1 einlesen ($ausgabe)"
+    rm -rf "$ordner"
+}
+
 # Wartet bis zu drei Minuten, bis das Wort in genau einem Beleg steht.
 finde() {
     for _ in $(seq 90); do

@@ -30,13 +30,12 @@ in_paperless() {
     archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py "$@"' - "$@"
 }
 stapel() { jq -r --arg s "$1" 'to_entries[] | select(.value.stapel == $s) | .key' "$BELEGE/sollwerte.json"; }
-# Legt einen Stapel in den Eingang und wartet, bis Claude jeden Beleg gelesen hat.
+# Liest einen Stapel ein und wartet, bis Claude jeden Beleg gelesen hat.
 lies_ein() {
-    local datei fertig=0 bisher=0 ziel ruhig=0
-    while read -r datei; do
-        # shellcheck disable=SC2016
-        archiv exec -T webserver bash -c 'cat > "/tmp/$1" && chown paperless: "/tmp/$1" && mv "/tmp/$1" /usr/src/paperless/consume/' - "$datei" < "$BELEGE/$datei"
-    done < <(stapel "$1")
+    local datei ordner fertig=0 bisher=0 ziel ruhig=0
+    ordner=$(mktemp -d "$ARBEIT/stapel.XXXXXX")
+    while read -r datei; do cp "$BELEGE/$datei" "$ordner/"; done < <(stapel "$1")
+    ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/importieren.sh "$ordner" >/dev/null || schlecht "Stapel $1 einlesen"
     ziel=$2
     # Die Liste der Aufgaben kommt seitenweise, die Anzahl steht daneben. Abbruch nach drei Minuten ohne Fortschritt.
     while [ "$ruhig" -lt 90 ]; do
