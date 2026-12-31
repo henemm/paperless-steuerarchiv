@@ -8,7 +8,7 @@ Privates Dokumentenarchiv für Haus und Steuer auf Basis von [Paperless-ngx](htt
 
 ## Einrichten
 
-Voraussetzung: Linux-Server mit systemd, nftables, Docker ab Version 28 und aktuellem Docker Compose, angemeldet in deinem Tailscale-Netz, rund 7 GB Platz für die Programme und bis zu 4,4 GB Arbeitsspeicher. Dazu ein leeres Laufwerk für die Daten (etwa ein Zusatzlaufwerk des Anbieters) und ein zweiter Rechner im eigenen Netz, der beim Aufschließen hilft.
+Voraussetzung: Linux-Server mit systemd, nftables, Docker ab Version 28 und aktuellem Docker Compose, angemeldet in deinem Tailscale-Netz, rund 7 GB Platz für die Programme und bis zu 4,4 GB Arbeitsspeicher (beim Einlesen von 50 Belegen auf einmal waren es rund 2,3 GB). Dazu ein leeres Laufwerk für die Daten (etwa ein Zusatzlaufwerk des Anbieters) und ein zweiter Rechner im eigenen Netz, der beim Aufschließen hilft.
 
 Alle Befehle laufen im Projektordner: `git clone https://github.com/henemm/paperless-steuerarchiv.git && cd paperless-steuerarchiv`
 

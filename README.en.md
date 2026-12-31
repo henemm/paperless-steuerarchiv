@@ -10,7 +10,7 @@ The scripts print their messages in German. Text recognition is set to German an
 
 ## Setup
 
-Requirements: a Linux server with systemd, nftables, Docker 28 or later and a current Docker Compose, signed in to your Tailscale network, about 7 GB of space for the programs and up to 4.4 GB of memory. You also need an empty drive for the data (such as an extra volume from your provider) and a second computer in your own network that helps with unlocking.
+Requirements: a Linux server with systemd, nftables, Docker 28 or later and a current Docker Compose, signed in to your Tailscale network, about 7 GB of space for the programs and up to 4.4 GB of memory (importing 50 documents at once used about 2.3 GB). You also need an empty drive for the data (such as an extra volume from your provider) and a second computer in your own network that helps with unlocking.
 
 Run all commands in the project folder: `git clone https://github.com/henemm/paperless-steuerarchiv.git && cd paperless-steuerarchiv`
 
