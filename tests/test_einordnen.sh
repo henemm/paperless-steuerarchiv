@@ -98,6 +98,11 @@ erwarte KENNWORTUNSICHER "Musterfirma Dachbau|Rechnung|Eingang|Titel KENNWORTUNS
 [[ "$(notiz KENNWORTUNSICHER)" == *"Nicht zum Lernen freigegeben, der erste Durchgang las: Absender „Erfundene Quelle“"* ]] || schlecht "Grund steht am Beleg ($(notiz KENNWORTUNSICHER))"
 gut "ein falscher Vorschlag wird nicht zum Lernen freigegeben"
 
+vertrag=$(api 'document_types/?page_size=100' | jq '.results[] | select(.name == "Vertrag") | .id')
+[ "$(api "documents/$(nummer KENNWORTUNSICHER)/ai_suggestions/" | jq -c .document_types)" = "[$vertrag]" ] || schlecht "Vorschläge beim Öffnen eines Belegs"
+[ "$(grep -o 'KENNWORT[A-Z]*' "$ARBEIT/protokoll/KENNWORTUNSICHER" | sort -u)" = KENNWORTUNSICHER ] || schlecht "Vorschläge beim Öffnen verraten andere Belege"
+gut "beim Öffnen schlägt Claude Vorhandenes vor und sieht nur diesen Beleg"
+
 erwarte KENNWORTFREMD "Neue Kanzlei|-|Eingang|Titel KENNWORTFREMD|2025-03-14" "nur ein Absender darf neu entstehen"
 [ "$(liste correspondents | jq -r '[.[]] | sort | join(",")')" = "Beim Hochladen Gewählt,Musterfirma Dachbau,Neue Kanzlei,Stadtwerke Probe" ] || schlecht "Absender ($(liste correspondents))"
 [ "$(liste tags | jq -r '[.[]] | sort | join(",")')" = "Eingang,Haus,Steuer,für Steuerberater" ] || schlecht "keine neuen Schlagwörter ($(liste tags))"

@@ -1,6 +1,6 @@
 """Lässt Claude prüfen und ergänzen, was die Regeln von Paperless eingetragen haben. Läuft in Paperless selbst.
 
-Ersetzt nur, was die eingebaute Aktion „KI-Vorschläge anwenden“ mit einem Beleg macht. Von Haus aus kennt sie weder die
+Ersetzt, was die eingebaute Aktion „KI-Vorschläge anwenden“ mit einem Beleg macht. Von Haus aus kennt sie weder die
 Werte der Regeln noch alle vorhandenen Arten, zeigt Abweichungen nicht an, gibt nach drei Versuchen auf und lässt Paperless
 aus Ungeprüftem lernen. Die geprüfte Version von Paperless steht in sperre/apps.py, ohne sie startet Paperless nicht.
 
@@ -41,18 +41,18 @@ def einheitlich(name):
     return " ".join(name.lower().split())
 
 
-def vorhandene(beleg):
+def vorhandene(konto):
     """Womit Claude einordnen darf. Nur lernende Schlagwörter: Alle anderen, etwa „für Steuerberater“, vergibt ein Mensch.
 
-    Hat der Beleg keinen Besitzer, zählt wie bei den Regeln alles Vorhandene, auch was einem Konto gehört.
+    Ohne Konto, also bei einem Beleg ohne Besitzer, zählt wie bei den Regeln alles Vorhandene, auch was einem Konto gehört.
     """
     from documents.models import Correspondent, DocumentType, Tag
     from documents.permissions import restrict_queryset_to_visible as sichtbar
 
     return {
-        "correspondents": list(sichtbar(Correspondent.objects.all(), beleg.owner, "view_correspondent")),
-        "document_types": list(sichtbar(DocumentType.objects.all(), beleg.owner, "view_documenttype")),
-        "tags": list(sichtbar(Tag.objects.filter(matching_algorithm=Tag.MATCH_AUTO, is_inbox_tag=False), beleg.owner, "view_tag")),
+        "correspondents": list(sichtbar(Correspondent.objects.all(), konto, "view_correspondent")),
+        "document_types": list(sichtbar(DocumentType.objects.all(), konto, "view_documenttype")),
+        "tags": list(sichtbar(Tag.objects.filter(matching_algorithm=Tag.MATCH_AUTO, is_inbox_tag=False), konto, "view_tag")),
     }
 
 
@@ -64,14 +64,25 @@ def eingetragen(beleg, listen):
     }
 
 
+def zur_auswahl(listen):
+    return {art: [{"id": e.pk, "name": e.name, "weight": 1.0} for e in liste] for art, liste in listen.items()} | {"storage_paths": []}
+
+
+def nur_dieser_beleg(document, user=None, max_docs=0):
+    """Für die Vorschläge, die die Oberfläche beim Öffnen eines Belegs im Eingang von selbst holt.
+
+    Von Haus aus gehen dabei Auszüge aus bis zu fünf ähnlichen Belegen mit hinaus.
+    """
+    return zur_auswahl(vorhandene(user)), ""
+
+
 def frage(beleg, listen, regeln=None):
     from paperless.config import AIConfig
     from paperless_ai.ai_classifier import build_prompt_without_rag
     from paperless_ai.client import AIClient
     from paperless_ai.db import db_connection_released
 
-    auswahl = {art: [{"id": e.pk, "name": e.name, "weight": 1.0} for e in liste] for art, liste in listen.items()}
-    text = build_prompt_without_rag(beleg, AIConfig(), auswahl | {"storage_paths": []}) + VORGABEN
+    text = build_prompt_without_rag(beleg, AIConfig(), zur_auswahl(listen)) + VORGABEN
     if regeln:
         text += PRUEFEN.format(json.dumps({art: namen(wert) for art, wert in regeln.items()}, ensure_ascii=False))
     with db_connection_released():
@@ -211,7 +222,7 @@ def ordne_ein(aktion, beleg, logging_group=None):
     if not AIConfig().ai_enabled or not aktion.ai_suggestion_fields or not (beleg.get_effective_content() or "").strip():
         # Fragt in diesen Fällen niemanden, sondern vermerkt nur den Grund.
         return EINGEBAUT(aktion, beleg, logging_group)
-    listen = vorhandene(beleg)
+    listen = vorhandene(beleg.owner)
     regeln = eingetragen(beleg, listen)
     try:
         erste = lesung = frage(beleg, listen)
@@ -252,6 +263,8 @@ class Einordnen(AppConfig):
 
     def ready(self):
         from documents.workflows import ai
+        from paperless_ai import ai_classifier
 
         global EINGEBAUT
         EINGEBAUT, ai.apply_ai_suggestions_to_document = ai.apply_ai_suggestions_to_document, ordne_ein
+        ai_classifier.get_taxonomy_context = nur_dieser_beleg

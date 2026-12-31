@@ -201,7 +201,7 @@ A small add-on next to the archive takes questions from Paperless and has the Cl
 - **Limits:** Claude can only create new correspondents. It never sets "geprüft" (checked) or "für Steuerberater" (for the tax adviser). Whatever you chose when uploading or have changed yourself in the meantime stays.
 - **Outage:** If Claude cannot be reached, the document is still in the archive. Paperless asks again every 15 minutes.
 
-**Know this first:** The text of every new document is sent to Anthropic. The relay only runs on x86-64 servers and needs up to 768 MB of memory.
+**Know this first:** The text of every new document is sent to Anthropic, along with the names of your correspondents, document types and areas. When you open a document that is still in the inbox, the interface fetches suggestions once more by itself, again with the text of that document only. Paperless does not answer questions about the whole archive ("chat") this way. The relay only runs on x86-64 servers and needs up to 768 MB of memory.
 
 1. **Create the key:** On a computer with Claude Code, run `claude setup-token` and confirm in the browser. The key is valid for one year and goes into the file `/srv/archiv/geheimnisse/ki`, readable only by you (`install -m 600 /dev/null /srv/archiv/geheimnisse/ki`, then paste it with an editor).
 2. **Fill in** `/srv/archiv/konfiguration/archiv.conf`: `ARCHIV_KI_MODELL`, for example `sonnet`. If the line is missing, copy it from [archiv.conf.example](archiv.conf.example).

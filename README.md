@@ -199,7 +199,7 @@ Ein kleiner Zusatz neben dem Archiv nimmt Fragen von Paperless entgegen und läs
 - **Grenzen:** Neu anlegen kann Claude nur Absender. „geprüft“ und „für Steuerberater“ setzt es nie. Was du beim Hochladen gewählt oder inzwischen selbst geändert hast, bleibt.
 - **Ausfall:** Ist Claude nicht erreichbar, liegt der Beleg trotzdem im Archiv. Paperless fragt alle 15 Minuten wieder.
 
-**Vorher wissen:** Der Text jedes neuen Belegs geht an Anthropic. Der Vermittler läuft nur auf Servern mit x86-64 und braucht bis zu 768 MB Arbeitsspeicher.
+**Vorher wissen:** Der Text jedes neuen Belegs geht an Anthropic, dazu die Namen deiner Absender, Dokumenttypen und Bereiche. Öffnest du einen Beleg, der noch im Eingang liegt, holt die Oberfläche von selbst noch einmal Vorschläge, auch dann nur mit dem Text dieses Belegs. Fragen an das ganze Archiv („Chat“) beantwortet Paperless damit nicht. Der Vermittler läuft nur auf Servern mit x86-64 und braucht bis zu 768 MB Arbeitsspeicher.
 
 1. **Schlüssel erzeugen:** Auf einem Rechner mit Claude Code `claude setup-token` ausführen und im Browser bestätigen. Der Schlüssel gilt ein Jahr und kommt in die Datei `/srv/archiv/geheimnisse/ki`, nur für dich lesbar (`install -m 600 /dev/null /srv/archiv/geheimnisse/ki`, dann mit einem Editor einfügen).
 2. **Eintragen** in `/srv/archiv/konfiguration/archiv.conf`: `ARCHIV_KI_MODELL`, zum Beispiel `sonnet`. Fehlt die Zeile, steht sie samt Erklärung in [archiv.conf.example](archiv.conf.example).
