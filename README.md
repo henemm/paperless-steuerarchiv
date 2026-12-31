@@ -226,6 +226,7 @@ Gut zu wissen:
 - Der Export verdoppelt den Platz, den die Dokumente auf dem Laufwerk brauchen. Gesichert wird nur, wenn daneben noch einmal so viel frei ist wie die Dokumente belegen, denn umbenannte Belege liegen zeitweise doppelt im Export. Die Probe braucht etwa das Doppelte.
 - Alte Stände bleiben alle erhalten, nichts wird von selbst aufgeräumt. Unveränderte Dateien belegen am Ziel nur einmal Platz.
 - Scheitert die nächtliche Sicherung, bekommt `/etc/steuerarchiv/melden` das als Satz. Den Grund nennt `journalctl -u steuerarchiv-sicherung`, die Einzelheiten `/srv/archiv/sicherung/protokoll`; sie stehen nicht im Systemprotokoll, weil sie Dateinamen nennen können.
+- Vor jedem Export vergleicht die Sicherung jede Datei mit ihrer Prüfsumme. Ist eine beschädigt oder fehlt sie, bekommt `/etc/steuerarchiv/melden` einmal Anzahl und Nummern der Dokumente, keine Titel, und erneut, wenn ein weiteres dazukommt. Fehlt eine Datei, scheitert außerdem jede Nacht die Sicherung, bis sie wieder da ist. Solange die Störung dauert, stehen sie auch in `/var/lib/steuerarchiv/beschaedigt`. Die frühere, heile Fassung steckt in den alten Ständen (`--stand`).
 - Läuft gar keine Sicherung, meldet sich auch nichts. Eine Überwachung prüft deshalb `/var/lib/steuerarchiv/sicherung-ok`: Dort steht der Zeitpunkt der letzten vollständigen Sicherung in Sekunden seit 1970.
 
 ### Ernstfall: Server oder Laufwerk verloren
