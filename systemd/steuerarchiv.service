@@ -23,7 +23,7 @@ ExecStopPost=/usr/local/lib/steuerarchiv/dienst.sh stop
 Restart=on-failure
 RestartSec=60
 # Muss über den Fristen in dienst.sh liegen (20 Minuten Herunterladen, 20 Minuten bis Paperless
-# antwortet, 5 für die Zugänge von Claude, 11 für die Umwandlung von Tabellen).
+# antwortet, 7 für die Zugänge von Claude und die Bankverbindung, 11 für die Umwandlung von Tabellen).
 TimeoutStartSec=60min
 # Muss über LESEFRIST in dienst.sh liegen (5 Minuten), sonst geht ein gerade gelesener Beleg verloren.
 TimeoutStopSec=8min

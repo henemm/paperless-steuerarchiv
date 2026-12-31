@@ -447,8 +447,20 @@ def befehl():
         return ausgabe.getvalue(), int(ende.code)
 
 
-pruefe(befehl() == ("OK\n", 0), "der Befehl nennt nur das Ergebnis")
+def merke(**werte):
+    with ablage.ablage() as db:
+        ablage.merke(db, **werte)
+        return ablage.lies(db, "sitzung")
+
+
+ende = int(merke()["bis"])
+pruefe(befehl() == (f"OK {ende} -\n", 0), "der Befehl nennt nur das Ergebnis und das Ende der Zustimmung")
+merke(anmeldefehler={"kennung": "BANK_UNBEKANNT", "bis": time.time() - 22 * 3600})
+pruefe(befehl() == (f"OK {ende} BANK_UNBEKANNT\n", 0), "ein gescheitertes Verbinden nennt er einen Tag lang")
+merke(anmeldefehler={"kennung": "BANK_UNBEKANNT", "bis": time.time() - 24 * 3600})
 ersatz.leere()
 ersatz.stoerungen = {1: (400, {"error": "Konto DE00 gesperrt", "message": "DE00 geheim"}, {})}
-pruefe(befehl() == ("HTTP_400\n", 1), "Texte des Anbieters bleiben draußen, der Befehl endet mit Fehler")
+pruefe(befehl() == (f"HTTP_400 {ende} -\n", 1), "Texte des Anbieters bleiben draußen, der Befehl endet mit Fehler")
+merke(sitzung=None)
+pruefe(befehl() == ("NICHT_VERBUNDEN 0 -\n", 1), "ohne Verbindung sagt er das")
 PY

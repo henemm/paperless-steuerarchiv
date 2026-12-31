@@ -9,16 +9,18 @@ KONF=/etc/steuerarchiv/laufwerk.conf
 # Eigenes Programm des Betreibers, bekommt die Störung als Satz. Fehlt es, steht sie nur im Systemprotokoll.
 MELDEN=/etc/steuerarchiv/melden
 STOERUNG=/run/steuerarchiv-stoerung
-# Gibt es eine dieser Dateien, läuft das Archiv, aber die Verbindung für Claude, der Vermittler zu Claude oder die
-# Umwandlung von Tabellen nicht.
+# Gibt es eine dieser Dateien, läuft das Archiv, aber die Verbindung für Claude, der Vermittler zu Claude, die
+# Bankverbindung oder die Umwandlung von Tabellen nicht.
 OHNE_CLAUDE=/run/steuerarchiv-ohne-claude
 OHNE_KI=/run/steuerarchiv-ohne-ki
+OHNE_BANK=/run/steuerarchiv-ohne-bank
 OHNE_TABELLEN=/run/steuerarchiv-ohne-tabellen
 # So viele Sekunden darf Paperless beim geordneten Anhalten einen Beleg noch fertig lesen.
 LESEFRIST=300
-# Netzbrücken, über die Paperless, die Anmeldung und der Vermittler den Server erreichen. Haben Vorrang vor
-# archiv.conf, damit die Sperre immer passt.
+# Netzbrücken, über die Paperless, die Anmeldung, der Vermittler und die Bankverbindung den Server erreichen.
+# Haben Vorrang vor archiv.conf, damit die Sperre immer passt.
 export ARCHIV_BRUECKE=br-steuerarchiv ARCHIV_BRUECKE_LOGIN=br-archiv-login ARCHIV_BRUECKE_KI=br-archiv-ki
+export ARCHIV_BRUECKE_BANK=br-archiv-bank
 # compose.yaml allein kennt die Container für Claude nicht und soll sie nicht als Reste melden.
 export COMPOSE_IGNORE_ORPHANS=true
 
@@ -80,10 +82,10 @@ haenge_ein() {
 unser_laufwerk() { [ "$(findmnt -n -v -o SOURCE --mountpoint "$ARCHIV_DATEN")" = "$OFFEN" ]; }
 
 # Paperless darf nur antworten, aber keine Verbindung aufbauen: weder zum Server (input) noch zu
-# anderen Geräten (forward). Die Anmeldung für Claude und der Vermittler dürfen zusätzlich verschlüsselt ins Internet und
-# dort Namen nachschlagen, aber nicht ins eigene Netz. Eigene Tabelle, damit Docker und ufw sie nicht anfassen; ersetzt in einem Zug.
+# anderen Geräten (forward). Die Anmeldung für Claude, der Vermittler und die Bankverbindung dürfen zusätzlich verschlüsselt
+# ins Internet und dort Namen nachschlagen, aber nicht ins eigene Netz. Eigene Tabelle, damit Docker und ufw sie nicht anfassen; ersetzt in einem Zug.
 sperre() {
-    local aussen="\"$ARCHIV_BRUECKE_LOGIN\", \"$ARCHIV_BRUECKE_KI\""
+    local aussen="\"$ARCHIV_BRUECKE_LOGIN\", \"$ARCHIV_BRUECKE_KI\", \"$ARCHIV_BRUECKE_BANK\""
     nft -f - <<EOF
 table inet steuerarchiv
 delete table inet steuerarchiv
@@ -125,14 +127,16 @@ start() {
         [ $SECONDS -lt $ende ] || scheitert "Paperless wird nicht gesund"
         sleep 10
     done
-    rm -f "$STOERUNG" "$STOERUNG.gemeldet" "$OHNE_CLAUDE" "$OHNE_KI" "$OHNE_TABELLEN"
+    rm -f "$STOERUNG" "$STOERUNG.gemeldet" "$OHNE_CLAUDE" "$OHNE_KI" "$OHNE_BANK" "$OHNE_TABELLEN"
     starte_claude || { touch "$OHNE_CLAUDE"; echo "ARCHIV: Das Archiv läuft, aber die Verbindung für Claude startet nicht" >&2; }
     starte_ki || { touch "$OHNE_KI"; echo "ARCHIV: Das Archiv läuft, aber der Vermittler zu Claude startet nicht" >&2; }
+    starte_bank || { touch "$OHNE_BANK"; echo "ARCHIV: Das Archiv läuft, aber die Bankverbindung startet nicht" >&2; }
     starte_tabellen || { touch "$OHNE_TABELLEN"; echo "ARCHIV: Das Archiv läuft, aber die Umwandlung von Tabellen startet nicht" >&2; }
 }
 
 claude_eingerichtet() { grep -q '^ARCHIV_CLAUDE_URL=.' "$ARCHIV_DATEN/konfiguration/archiv.conf"; }
 ki_eingerichtet() { grep -q '^ARCHIV_KI_MODELL=.' "$ARCHIV_DATEN/konfiguration/archiv.conf"; }
+bank_eingerichtet() { grep -q '^ARCHIV_BANK_URL=.' "$ARCHIV_DATEN/konfiguration/archiv.conf"; }
 
 # Erst nach dem gesunden Archiv: Die MCP-Server prüfen beim Start ihren Schlüssel. Immer neu angelegt, sonst
 # liefe nach einem Wechsel der alte weiter. Eine Störung hier hält das Archiv nicht an.
@@ -148,6 +152,13 @@ starte_ki() {
     local compose=("${compose[@]}" -f "$ZIEL/compose.vermittler.yaml")
     if ! ki_eingerichtet; then "${compose[@]}" rm --stop --force vermittler; return; fi
     "${compose[@]}" up -d --no-build --no-deps --force-recreate --wait --wait-timeout 90 vermittler
+}
+
+# Ebenso. Beim Abschalten bleiben die Umsätze liegen.
+starte_bank() {
+    local compose=("${compose[@]}" -f "$ZIEL/compose.bank.yaml")
+    if ! bank_eingerichtet; then ARCHIV_BANK_PORT=8002 "${compose[@]}" rm --stop --force bank; return; fi
+    "${compose[@]}" up -d --no-build --no-deps --force-recreate --wait --wait-timeout 90 bank
 }
 
 # Zuletzt, weil beim ersten Mal gut 600 MB zu laden sind. Bis dahin und ohne sie scheitern nur Tabellen.
@@ -173,7 +184,7 @@ stop() {
 
 # Der Dienst arbeitet mit Kopien: Änderungen im Projektordner wirken erst nach erneutem Einrichten.
 einrichten() {
-    local grund claude='' ki='' tabellen=''
+    local grund claude='' ki='' bank='' tabellen=''
     cd "$(dirname "$0")/.."
     grund=$(falsch_eingestellt)
     [ -z "$grund" ] || fehler "$grund, nichts geändert"
@@ -193,9 +204,13 @@ einrichten() {
         timeout 20m docker compose --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf" -f compose.yaml -f compose.vermittler.yaml build --quiet vermittler ||
             ki="Der Vermittler zu Claude lässt sich nicht bauen, Grund siehe oben. Danach noch einmal einrichten"
     fi
+    if bank_eingerichtet; then
+        timeout 20m docker compose --env-file "$ARCHIV_DATEN/konfiguration/archiv.conf" -f compose.yaml -f compose.bank.yaml build --quiet bank ||
+            bank="Die Bankverbindung lässt sich nicht bauen, Grund siehe oben. Danach noch einmal einrichten"
+    fi
     install -D -m 755 scripts/dienst.sh "$ZIEL/dienst.sh"
-    install -m 755 scripts/sicherung.sh "$ZIEL/sicherung.sh"
-    install -m 644 compose.yaml compose.claude.yaml compose.vermittler.yaml "$ZIEL/"
+    install -m 755 scripts/sicherung.sh scripts/bank.sh "$ZIEL/"
+    install -m 644 compose.yaml compose.claude.yaml compose.vermittler.yaml compose.bank.yaml "$ZIEL/"
     install -d -m 755 "$ZIEL/sperre" "$ZIEL/einordnen" "$ZIEL/steuerfelder"
     install -m 644 sperre/*.py "$ZIEL/sperre/"
     install -m 644 einordnen/*.py "$ZIEL/einordnen/"
@@ -206,13 +221,17 @@ einrichten() {
     echo "Archiv startet, beim ersten Mal dauert das einige Minuten."
     systemctl reload-or-restart steuerarchiv.service || fehler "Start gescheitert, Grund: journalctl -u steuerarchiv"
     echo "Archiv läuft und startet künftig von selbst."
+    if bank_eingerichtet; then systemctl enable --quiet --now steuerarchiv-bank.timer
+    else systemctl disable --quiet --now steuerarchiv-bank.timer; fi
     [ -n "$claude" ] || [ ! -e "$OHNE_CLAUDE" ] || claude="Die Verbindung für Claude startet nicht, Grund: journalctl -u steuerarchiv"
     [ -n "$ki" ] || [ ! -e "$OHNE_KI" ] || ki="Der Vermittler zu Claude startet nicht, Grund: journalctl -u steuerarchiv"
+    [ -n "$bank" ] || [ ! -e "$OHNE_BANK" ] || bank="Die Bankverbindung startet nicht, Grund: journalctl -u steuerarchiv"
     [ ! -e "$OHNE_TABELLEN" ] || tabellen="Die Umwandlung von Tabellen startet nicht, Grund: journalctl -u steuerarchiv. Danach noch einmal einrichten"
     [ -z "$claude" ] || echo "ARCHIV: $claude" >&2
     [ -z "$ki" ] || echo "ARCHIV: $ki" >&2
+    [ -z "$bank" ] || echo "ARCHIV: $bank" >&2
     [ -z "$tabellen" ] || echo "ARCHIV: $tabellen" >&2
-    [ -z "$claude$ki$tabellen" ] || exit 1
+    [ -z "$claude$ki$bank$tabellen" ] || exit 1
 }
 
 case "${1:-}" in

@@ -1,0 +1,14 @@
+# Eingerichtet von scripts/dienst.sh, eingeschaltet nur mit ARCHIV_BANK_URL in archiv.conf.
+[Unit]
+Description=Dokumentenarchiv: jeden Morgen Umsätze abrufen
+# Läuft nur zusammen mit dem Archiv: Ein verpasster Abruf wird so erst nachgeholt, wenn es wieder läuft.
+Requisite=steuerarchiv.service
+After=steuerarchiv.service
+
+[Timer]
+OnCalendar=*-*-* 06:20
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=steuerarchiv.service

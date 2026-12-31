@@ -1,6 +1,7 @@
 """Bankverbindung: holt über Enable Banking die Umsätze der eigenen Konten und legt sie ohne Doppel ab.
 
-„bank.py abrufen“ holt einmal und nennt nur das Ergebnis, nie Umsätze oder Kontonummern.
+„bank.py abrufen“ holt einmal und nennt nur das Ergebnis, nie Umsätze oder Kontonummern: OK oder die Kennung der Störung,
+das Ende der Zustimmung in Sekunden seit 1970 (0 ohne Verbindung) und die Kennung eines gescheiterten Verbindens vom letzten Tag, sonst „-“.
 """
 
 import json
@@ -145,5 +146,9 @@ def abrufen():
 if __name__ == "__main__" and sys.argv[1:] == ["abrufen"]:
     richte_ein()
     kennung = abrufen()
-    print(kennung or "OK")
+    with ablage() as db:
+        verbindung, fehler = lies(db, "sitzung"), lies(db, "anmeldefehler")
+    # Auf der Seite steht der Fehler bis „bis“, eine Stunde lang. Hier zählt er einen Tag.
+    frisch = fehler and time.time() < fehler["bis"] + 23 * 3600
+    print(kennung or "OK", int(verbindung["bis"]) if verbindung else 0, fehler["kennung"] if frisch else "-")
     sys.exit(bool(kennung))
