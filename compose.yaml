@@ -52,7 +52,7 @@ services:
     <<: *gemeinsam
     image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517
     depends_on: [db, broker]
-    networks: [intern, zugang, mcp]
+    networks: [intern, zugang, mcp, ki]
     # Docker würde Namen sonst über den Server im Internet nachschlagen; so ließen sich
     # Inhalte hinausschleusen. Die Namen db und broker kennt Docker selbst.
     dns: ["127.0.0.1"]
@@ -138,6 +138,8 @@ networks:
   # Ändert sich dieses Netz, vor dem Einrichten einmal: systemctl stop steuerarchiv. Docker kann es
   # nicht ersetzen, solange die Container für Claude darin laufen, und das Archiv bliebe aus.
   mcp: *abgeschottet
+  # Hier fragt Paperless den Vermittler zu Claude (compose.vermittler.yaml), sonst ist niemand darin. Beim Ändern gilt dasselbe.
+  ki: *abgeschottet
   # Ohne Adressumsetzung kommt Paperless nicht ins Internet, auch wenn jemand
   # in der Oberfläche einen KI-Dienst einträgt.
   zugang:

@@ -1,0 +1,44 @@
+# Zusatz zu compose.yaml: der Vermittler, über den Paperless neue Belege von Claude einordnen lässt.
+# Eigene Datei aus demselben Grund wie compose.claude.yaml: Eine Störung hier hält das Archiv nicht auf.
+# scripts/dienst.sh startet ihn nach dem Archiv, sobald ARCHIV_KI_MODELL in archiv.conf steht.
+services:
+  vermittler:
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    # Protokolle lägen sonst unverschlüsselt auf der Systemplatte.
+    logging:
+      driver: none
+    ulimits:
+      core: 0
+    image: ${COMPOSE_PROJECT_NAME}-vermittler
+    build: ./vermittler
+    # Das Abbild entsteht nur auf dem Server, im Internet sucht Docker nie danach.
+    pull_policy: never
+    user: "${ARCHIV_UID:-1000}:${ARCHIV_GID:-1000}"
+    init: true
+    read_only: true
+    # Hier liegt während einer Anfrage, was claude ablegt, danach nichts mehr. Nur im Arbeitsspeicher.
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    mem_limit: 768m
+    memswap_limit: 768m
+    networks: [ki, ki-aussen]
+    # Die Netzsperre lässt nur öffentliche Namensdienste zu, der des Servers steht womöglich im eigenen Netz.
+    dns: [9.9.9.9, 149.112.112.112]
+    secrets: [ki]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 5)"]
+      interval: 60s
+      timeout: 10s
+      start_period: 30s
+      start_interval: 2s
+
+secrets:
+  ki:
+    file: ${ARCHIV_DATEN:?}/geheimnisse/ki
+
+networks:
+  # Der Vermittler fragt Claude. Was sonst noch hinausdarf, regelt die Sperre aus scripts/dienst.sh.
+  ki-aussen:
+    driver_opts:
+      com.docker.network.bridge.name: ${ARCHIV_BRUECKE_KI-br-archiv-ki}
