@@ -47,14 +47,14 @@ def seite(zeilen):
 
 for beleg in range(1, 43):
     seiten = [
-        seite([f"KENNWORTEINIG Dachrinne Beleg {beleg} Seite {s}"]
+        seite([f"KENNWORTLEER Dachrinne Beleg {beleg} Seite {s}"]
               + [f"Posten {beleg}.{s}.{z}: Arbeiten am Haus, {beleg * 100 + z},00 EUR" for z in range(1, 30)])
         for s in range(1, 9 if beleg <= 4 else 2)
     ]
     seiten[0].save(f"/belege/scan{beleg:02}.pdf", resolution=300, save_all=True, append_images=seiten[1:])
 PY
 for nummer in $(seq 8); do
-    python3 tests/tabellen.py "$ARBEIT/belege/tabelle$nummer.xlsx" "KENNWORTEINIG Dachrinne $nummer" $((nummer * 600))
+    python3 tests/tabellen.py "$ARBEIT/belege/tabelle$nummer.xlsx" "KENNWORTLEER Dachrinne $nummer" $((nummer * 600))
 done
 anzahl=$(find "$ARBEIT/belege" -type f | wc -l)
 [ "$anzahl" = 50 ] || schlecht "50 Belege erzeugt ($anzahl)"
@@ -72,14 +72,15 @@ beginn=$SECONDS
 for datei in "$ARBEIT"/belege/*; do
     curl -fsS -o /dev/null -K "$ARBEIT/anmeldung" -F "document=@$datei" "$ADRESSE/api/documents/post_document/"
 done
-# Jeder gelesene Beleg trägt am Ende eine Notiz von Claude.
+# Jeder gelesene Beleg trägt am Ende eine Notiz von Claude. Regeln gibt es hier keine, also liest Claude jeden zweimal.
 gelesen=0
 for _ in $(seq 300); do
     gelesen=$(api 'documents/?page_size=100' | jq '[.results[] | select(any(.notes[]; .note | startswith("Claude: ")))] | length')
     [ "$gelesen" = "$anzahl" ] && break
     sleep 3
 done
-echo "     $gelesen von $anzahl Belegen angekommen und eingeordnet, $(((SECONDS - beginn) / 60)) Minuten"
+angekommen=$(api 'documents/?page_size=1' | jq .count)
+echo "     von $anzahl Belegen $angekommen angekommen und $gelesen eingeordnet, $(((SECONDS - beginn) / 60)) Minuten"
 
 fehler=0 summe=0
 for name in $(archiv ps -a --format '{{.Service}}' | sort); do
