@@ -97,6 +97,27 @@ klappt als alltag DELETE "documents/$N/"
 klappt json alltag POST trash/ "{\"action\":\"restore\",\"documents\":[$N]}"
 gut "hochladen, ändern, löschen, wiederherstellen, Felder, Ansichten und Notizen gehen"
 
+# --- Eingangsweg: ohne Eigentümer, ohne erneutes Einrichten ---
+mkdir "$ARBEIT/eingang"
+cp "$B/Schornstein 2025.png" "$ARBEIT/eingang/"
+scripts/importieren.sh "$ARBEIT/eingang" >/dev/null || schlecht "Import nach dem Einrichten"
+finde Kehrarbeiten || schlecht "der neue Beleg wird eingelesen"
+E=$(nummer Kehrarbeiten)
+[ "$(lies test "documents/$E/" .owner)" = null ] || schlecht "Vorbedingung: der Beleg hat keinen Eigentümer"
+[ "$(lies alltag 'documents/?query=Kehrarbeiten' .count)" = 1 ] || schlecht "die Suche findet ihn für das Alltagskonto"
+geprueft=$(lies alltag 'custom_fields/?page_size=50' '.results[] | select(.name == "geprüft") | .id')
+[ -n "$geprueft" ] || schlecht "es gibt das Feld geprüft"
+felder=$(lies alltag "documents/$E/" "{title: \"Schornsteinfeger\", custom_fields: ([.custom_fields[] | select(.field != $geprueft)] + [{field: $geprueft, value: true}])} | tostring")
+klappt json alltag PATCH "documents/$E/" "$felder"
+[ "$(lies alltag "documents/$E/" ".custom_fields[] | select(.field == $geprueft) | .value")" = true ] || schlecht "geprüft ist gesetzt"
+printf 'from documents.models import Document, Note\nNote.objects.create(document=Document.objects.get(pk=%s), note="Claude: Betrag stimmt")\n' "$E" |
+    archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py shell' >/dev/null
+[ "$(lies alltag "documents/$E/notes/" '.[0].note')" = "Claude: Betrag stimmt" ] || schlecht "die Notiz von Claude ist lesbar"
+klappt als alltag DELETE "documents/$E/"
+klappt json alltag POST trash/ "{\"action\":\"restore\",\"documents\":[$E]}"
+klappt als alltag GET "documents/$E/"
+gut "ein Beleg aus dem Eingang ist ohne erneutes Einrichten bearbeitbar, samt geprüft, Notiz und Papierkorb"
+
 # --- Verwaltung ---
 for pfad in users/ groups/ config/ workflows/ mail_accounts/ mail_rules/ logs/ status/ share_links/; do verboten als alltag GET "$pfad"; done
 verboten json alltag POST users/ '{"username":"zweites"}'
@@ -180,4 +201,25 @@ konten alltag >/dev/null
 klappt als test POST "users/$konto/deactivate_totp/"
 klappt als alltag GET documents/
 gut "mit zweitem Faktor braucht die Anmeldung den Code, bestehende Schlüssel gelten weiter, der Verwalter kann zurücksetzen"
+
+# --- Verwalter selbst ausgesperrt ---
+verwalter=$(lies test 'users/?page_size=50' '.results[] | select(.username == "test") | .id')
+anzahl=$(lies test documents/ .count)
+klappt als test GET profile/totp/
+geheim=$(jq -r .secret "$ARBEIT/antwort")
+klappt json test POST profile/totp/ "{\"secret\":\"$geheim\",\"code\":\"$(code_zu "$geheim")\"}"
+[ "$(als test GET documents/)" = 401 ] || schlecht "Vorbedingung: der Verwalter braucht den zweiten Faktor"
+# Der Weg aus der README: ein zweites Verwalterkonto, abschalten, wieder löschen.
+# shellcheck disable=SC2016
+archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && read -r DJANGO_SUPERUSER_PASSWORD &&
+    export DJANGO_SUPERUSER_PASSWORD && s6-setuidgid paperless python3 manage.py createsuperuser \
+    --noinput --username ersatz --email ersatz@example.com' <<< "$NEU" >/dev/null
+printf 'user = "ersatz:%s"\n' "$NEU" > "$ARBEIT/ersatz"
+klappt als ersatz POST "users/$verwalter/deactivate_totp/"
+klappt als test GET documents/
+ersatz=$(lies test 'users/?page_size=50' '.results[] | select(.username == "ersatz") | .id')
+klappt als test DELETE "users/$ersatz/"
+[ "$(als ersatz GET documents/)" = 401 ] || schlecht "das zweite Konto ist weg"
+[ "$(lies test documents/ .count)" = "$anzahl" ] || schlecht "alle Belege sind noch da"
+gut "auch der Verwalter kommt über ein zweites Konto zurück"
 echo "Alle Prüfungen bestanden."
