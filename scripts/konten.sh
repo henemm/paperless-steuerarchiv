@@ -25,7 +25,7 @@ in_paperless() {
     # Die Login-Shell lädt die Einstellungen des Containers.
     # shellcheck disable=SC2016
     docker exec -i -e BEFEHL="$BEFEHL" -e KONTO="$KONTO" "$CONTAINER" bash -lc 'cd /usr/src/paperless/src && programm=$(cat) &&
-        exec s6-setuidgid paperless python3 manage.py shell --no-imports -c "$programm"' < "$(dirname "$0")/konten.py"
+        exec s6-setuidgid paperless python3 manage.py shell --no-imports -c "$programm"' < <(cat "$(dirname "$0")/ansichten.py" "$(dirname "$0")/konten.py")
 }
 if [ "$BEFEHL" != schluessel ]; then in_paperless; exit; fi
 
