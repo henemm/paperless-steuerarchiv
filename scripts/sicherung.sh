@@ -128,28 +128,36 @@ pruefe_zugehoerigkeit() {
 
 # Vergleicht jede Datei mit ihrer Prüfsumme. Der Export prüft nur seine Kopie gegen die Datenbank. Solange
 # Dateien beschädigt sind, stehen Anzahl und Nummern für eine Überwachung in der Datei „beschaedigt“ neben dem
-# Stempel, gemeldet wird einmal. Nur Nummern, keine Titel. Gibt 1 zurück, wenn nicht geprüft werden konnte.
+# Stempel. Gemeldet wird einmal, erneut nur, wenn ein Dokument dazukommt. Fassungen zählen beim Dokument, zu dem
+# sie gehören. Nur Nummern, keine Titel. Gibt 1 zurück, wenn nicht geprüft werden konnte.
 pruefe_dateien() {
-    local merker ausgabe satz nummern=()
+    local merker ausgabe satz n neu=nein nummern=()
     merker=$(dirname "$STEMPEL")/beschaedigt
-    ausgabe=$(docker compose exec -T -w /usr/src/paperless/src webserver /command/with-contenv s6-setuidgid paperless \
+    ausgabe=$(timeout -k 60 "${ARCHIV_PRUEFFRIST:-3600}" docker compose exec -T -w /usr/src/paperless/src webserver /command/with-contenv s6-setuidgid paperless \
         python3 manage.py shell -v 0 2>> "$PROTOKOLL" <<'PY'
+from documents.models import Document
 from documents.sanity_checker import check_sanity
 
 funde = check_sanity().iter_messages()
-print("GEPRUEFT", *sorted(n for n, m in funde if n is not None and any(x["level"] >= 40 for x in m)))
+kaputt = {n for n, m in funde if n is not None and any(x["level"] >= 40 for x in m)}
+paare = Document.global_objects.filter(pk__in=kaputt).values_list("pk", "root_document_id")
+print("GEPRUEFT", *sorted({wurzel or pk for pk, wurzel in paare}))
 PY
     ) || return 1
     grep -q '^GEPRUEFT' <<< "$ausgabe" || return 1
     read -r -a nummern <<< "$(sed -n 's/^GEPRUEFT//p' <<< "$ausgabe")"
     if [ ${#nummern[@]} = 0 ]; then rm -f "$merker" "$merker.gemeldet"; return 0; fi
-    mkdir -p "$(dirname "$merker")"
-    echo "${#nummern[@]} ${nummern[*]}" > "$merker"
-    chmod 644 "$merker"
+    mkdir -p "$(dirname "$merker")" || return 1
+    echo "${#nummern[@]} ${nummern[*]}" > "$merker" || return 1
+    chmod 644 "$merker" || return 1
     satz="Im Dokumentenarchiv sind Dateien beschädigt oder fehlen. Betroffene Dokumente: ${#nummern[@]}, Nummern: ${nummern[*]}. Frühere Sicherungsstände bleiben erhalten."
     echo "SICHERUNG: $satz" >&2
     # Scheitert die Meldung, folgt in der nächsten Nacht ein neuer Versuch.
-    if [ -x "$MELDEN" ] && [ ! -e "$merker.gemeldet" ] && timeout 60 "$MELDEN" "$satz"; then touch "$merker.gemeldet"; fi
+    for n in "${nummern[@]}"; do grep -qsw -- "$n" "$merker.gemeldet" || neu=ja; done
+    # Ohne Neues bleibt nur gemerkt, was noch beschädigt ist: Ein neuer Schaden daran wird wieder gemeldet.
+    if [ "$neu" = nein ] || { [ -x "$MELDEN" ] && timeout -k 10 60 "$MELDEN" "$satz"; }; then
+        echo "${nummern[*]}" > "$merker.gemeldet" || return 1
+    fi
 }
 
 sichern() {
