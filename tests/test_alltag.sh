@@ -75,6 +75,7 @@ for person in anna bert; do
 done
 konto=$(lies test 'users/?page_size=50' '.results[] | select(.username == "anna") | .id')
 [ "$(lies test "users/$konto/" '"\(.is_superuser) \(.is_staff)"')" = "false false" ] || schlecht "das Konto hat keine Verwalterrechte"
+if konten alltag Anna >/dev/null 2>&1; then schlecht "ein nur anders geschriebener Name legt kein zweites Konto an"; fi
 gut "je Person ein Konto unter frei gewähltem Namen, ohne Kennwort, der Verwalter setzt es"
 
 # --- Vorhandenes ---
@@ -210,6 +211,16 @@ findet anna Zahnarzt || schlecht "noch einmal aufgerufen holt die Suche Liegenge
 klappt json test PATCH "documents/$S/" '{"title":"Strom"}'
 gut "noch einmal aufgerufen holt es Liegengebliebenes nach, das Kennwort bleibt, der Verwalter arbeitet weiter"
 
+# Umstieg: Was früher einem einzelnen Alltagskonto gehörte, haben danach alle.
+konten alltag alltag >/dev/null || schlecht "Konto „alltag“"
+alt=$(lies test 'users/?page_size=50' '.results[] | select(.username == "alltag") | .id')
+klappt json test PATCH "documents/$K/" "{\"owner\":$alt}"
+printf 'from documents.models import Tag\nTag.objects.create(name="Alt", owner_id=%s)\n' "$alt" | innen
+[ "$(lies bert 'tags/?name__iexact=Alt' .count)" = 0 ] || schlecht "Vorbedingung: Bert sieht das Alte nicht"
+konten alltag bert >/dev/null || schlecht "Umstieg"
+[ "$(lies test "documents/$K/" .owner)" = null ] || schlecht "Belege des früheren Kontos haben alle"
+[ "$(lies bert 'tags/?name__iexact=Alt' .count)" = 1 ] || schlecht "Tags des früheren Kontos haben alle"
+gut "was einem früheren Alltagskonto gehörte, geht an alle über"
 klappt json test PATCH "users/$konto/" '{"is_superuser":true}'
 if konten alltag anna >/dev/null 2>&1; then schlecht "ein Verwalterkonto bleibt unangetastet"; fi
 [ "$(lies test "users/$konto/" .is_superuser)" = true ] || schlecht "es behält seine Rechte"

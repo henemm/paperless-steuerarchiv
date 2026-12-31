@@ -80,6 +80,9 @@ def alltag():
         raise CommandError(f"„{name}“ geht nicht als Name: nur Buchstaben, Ziffern und @ . + - _")
     if name.lower().startswith("claude-"):
         raise CommandError("Namen mit „claude-“ sind den Zugängen für Claude vorbehalten.")
+    anders = User.objects.filter(username__iexact=name).exclude(username=name).first()
+    if anders:
+        raise CommandError(f"Es gibt schon das Konto „{anders.username}“. Genau so schreiben oder einen anderen Namen wählen.")
     konto, neu = User.objects.get_or_create(username=name)
     if konto.is_superuser:
         raise CommandError(f"Das Konto „{name}“ ist ein Verwalterkonto und bleibt, wie es ist.")
@@ -109,10 +112,11 @@ def ablauf_ohne_besitzer():
 
 
 def uebernimm():
-    """Was Verwaltern gehört, ist danach ohne Besitzer: Nur das sehen, ändern und löschen alle Alltagskonten."""
-    Document.global_objects.filter(owner__is_superuser=True).update(owner=None)
+    """Was Verwaltern oder einzelnen Alltagskonten gehört, ist danach ohne Besitzer: Nur das haben alle."""
+    bisher = User.objects.filter(Q(is_superuser=True) | Q(groups__name=ALLTAG))
+    Document.global_objects.filter(owner__in=bisher).update(owner=None)
     for modell in (Tag, DocumentType, Correspondent, StoragePath, SavedView):
-        for eintrag in modell.objects.filter(owner__is_superuser=True):
+        for eintrag in modell.objects.filter(owner__in=bisher):
             try:
                 with transaction.atomic():
                     modell.objects.filter(pk=eintrag.pk).update(owner=None)
