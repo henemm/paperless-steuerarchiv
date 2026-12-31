@@ -26,6 +26,7 @@ STEMPEL=$DATEN/sicherung/sicherung-ok
 PROTOKOLL=$DATEN/sicherung/protokoll
 # Stellt das Programm des Betreibers nach: Jede Meldung wird eine Zeile.
 export ARCHIV_MELDEN=$ARBEIT/melden
+# shellcheck disable=SC2016 # $1 gehört ins erzeugte Programm
 printf '#!/bin/sh\necho "$1" >> "%s"\n' "$ARBEIT/meldungen" > "$ARCHIV_MELDEN"
 chmod +x "$ARCHIV_MELDEN"
 
@@ -97,7 +98,7 @@ api PATCH "documents/$BELEG" "{\"title\":\"Wartung\",\"tags\":[$TAG],\"custom_fi
 
 # Ein beschädigtes Original wird einmal gemeldet, die gute Kopie in der Sicherung bleibt.
 pruefe_meldung() {
-    local original merker=$DATEN/sicherung/beschaedigt
+    local original zweiter merker=$DATEN/sicherung/beschaedigt
     [ ! -e "$ARBEIT/meldungen" ] && [ ! -e "$merker" ] || schlecht "ein heiler Bestand meldet nichts"
     original=$(grep -rl Heizungswartung "$DATEN/dokumente/documents/originals")
     cp -p "$original" "$ARBEIT/original"
@@ -120,8 +121,21 @@ pruefe_meldung() {
     printf X | dd of="$original" conv=notrunc status=none
     klappt sicherung sichern
     [ "$(wc -l < "$ARBEIT/meldungen")" = 2 ] || schlecht "eine neue Störung wird wieder gemeldet"
-    cp -p "$ARBEIT/original" "$original"
     gut "nach der Reparatur ist Ruhe, eine neue Störung wird wieder gemeldet"
+
+    # Kommt zu einem gemeldeten Schaden ein zweiter, wird erneut gemeldet.
+    printf 'Zweiter Beleg Dachrinne\n' > "$ARBEIT/zweiter.txt"
+    cp "$ARBEIT/zweiter.txt" "$DATEN/eingang/dach.txt"
+    finde Dachrinne || schlecht "dritter Beleg wird eingelesen"
+    zweiter=$(grep -rl Dachrinne "$DATEN/dokumente/documents/originals")
+    cp -p "$zweiter" "$ARBEIT/original2"
+    printf X | dd of="$zweiter" conv=notrunc status=none
+    klappt sicherung sichern
+    klappt sicherung sichern
+    [ "$(wc -l < "$ARBEIT/meldungen")" = 3 ] || schlecht "ein weiterer Schaden wird genau einmal gemeldet: $(cat "$ARBEIT/meldungen")"
+    grep -q "^2 " "$merker" || schlecht "der Merker nennt beide: $(cat "$merker")"
+    cp -p "$ARBEIT/original" "$original"
+    cp -p "$ARBEIT/original2" "$zweiter"
 }
 
 pruefe_sichern() {
