@@ -39,7 +39,8 @@ jobs:
     # Je Änderung nur einmal, nicht für den Zweig und den Pull Request doppelt.
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Der Massenimport dauert länger als die anderen Proben.
+    timeout-minutes: ${{ matrix.probe == 'speicher' && 50 || 25 }}
     strategy:
       fail-fast: false
       matrix:

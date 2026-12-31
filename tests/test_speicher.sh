@@ -73,14 +73,18 @@ for datei in "$ARBEIT"/belege/*; do
     curl -fsS -o /dev/null -K "$ARBEIT/anmeldung" -F "document=@$datei" "$ADRESSE/api/documents/post_document/"
 done
 # Jeder gelesene Beleg trägt am Ende eine Notiz von Claude. Regeln gibt es hier keine, also liest Claude jeden zweimal.
-gelesen=0
-for _ in $(seq 300); do
-    gelesen=$(api 'documents/?page_size=100' | jq '[.results[] | select(any(.notes[]; .note | startswith("Claude: ")))] | length')
+# Abgebrochen wird erst, wenn fünf Minuten lang weder ein Beleg ankommt noch einer eingeordnet wird, spätestens nach 40.
+gelesen=0 angekommen=0 stand='' seit=$SECONDS
+while [ $((SECONDS - beginn)) -lt 2400 ] && [ $((SECONDS - seit)) -lt 300 ]; do
+    belege=$(api 'documents/?page_size=100')
+    angekommen=$(jq .count <<< "$belege")
+    gelesen=$(jq '[.results[] | select(any(.notes[]; .note | startswith("Claude: ")))] | length' <<< "$belege")
     [ "$gelesen" = "$anzahl" ] && break
+    [ "$angekommen/$gelesen" = "$stand" ] || { stand=$angekommen/$gelesen seit=$SECONDS; }
     sleep 3
 done
-angekommen=$(api 'documents/?page_size=1' | jq .count)
 echo "     von $anzahl Belegen $angekommen angekommen und $gelesen eingeordnet, $(((SECONDS - beginn) / 60)) Minuten"
+jq -r '.results[] | select(all(.notes[]; .note | startswith("Claude: ") | not)) | "     nicht eingeordnet: \(.original_file_name)"' <<< "$belege"
 
 fehler=0 summe=0
 for name in $(archiv ps -a --format '{{.Service}}' | sort); do
