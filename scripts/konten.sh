@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# Zwei Konten im Archiv für Claude: „lesen“ und „pflegen“ (Tags und Felder ändern). Löschen kann keines.
+# Konten im Archiv: zwei für Claude, „lesen“ und „pflegen“ (Tags und Felder ändern), und das Alltagskonto für Menschen.
 # Aufruf, wenn nötig mit sudo:
 #   konten.sh einrichten                               Konten und Rechte anlegen oder ergänzen, beliebig oft
 #   konten.sh schluessel lesen|pflegen <neue Datei>    neuen Zugangsschlüssel in diese Datei schreiben, der alte gilt nicht mehr
 #   konten.sh widerrufen lesen|pflegen                 Zugangsschlüssel ungültig machen
+#   konten.sh alltag                                   Konto „alltag“ ohne Verwalterrechte, übernimmt, was Verwaltern gehört
 #   ARCHIV_CONTAINER  Name des Paperless-Containers, wenn er vom üblichen abweicht
 set -euo pipefail
 
 fehler() { echo "KONTEN: $*" >&2; exit 1; }
 BEFEHL=${1:-} KONTO='' datei=${3:-}
 case "$BEFEHL:$#:${2:-}" in
-    einrichten:1:) ;;
+    einrichten:1:|alltag:1:) ;;
     schluessel:3:lesen|schluessel:3:pflegen|widerrufen:2:lesen|widerrufen:2:pflegen) KONTO=claude-$2 ;;
-    *) fehler "Aufruf: konten.sh einrichten | schluessel lesen|pflegen <neue Datei> | widerrufen lesen|pflegen" ;;
+    *) fehler "Aufruf: konten.sh einrichten | alltag | schluessel lesen|pflegen <neue Datei> | widerrufen lesen|pflegen" ;;
 esac
 CONTAINER=${ARCHIV_CONTAINER:-steuerarchiv-webserver-1}
 
