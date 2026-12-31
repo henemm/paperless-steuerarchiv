@@ -29,7 +29,8 @@ ARCHIV_CLAUDE_KONTO=
 ARCHIV_CLAUDE_APP=
 
 # Vermittler zu Claude, siehe README. Ohne Modell bleibt er aus.
-# haiku, sonnet, opus oder der volle Name eines Modells, etwa claude-sonnet-5-6
+# Empfohlen: sonnet. haiku trug in der Messung einzelne falsche Steuerwerte ein.
+# Möglich: haiku, sonnet, opus oder der volle Name eines Modells, etwa claude-sonnet-5-6
 ARCHIV_KI_MODELL=
 
 # Belegdatum, siehe README.
