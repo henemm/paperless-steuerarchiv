@@ -25,8 +25,9 @@ felder() {
 }
 # Wartet bis zu zwei Minuten auf diese Felder.
 erwarte() {
-    local stand=''
-    for _ in $(seq 60); do
+    local stand='' runde
+    for runde in $(seq 60); do
+        anstossen "$runde"
         stand=$(felder "$1")
         [ "$stand" = "$2" ] && return
         sleep 2
@@ -35,7 +36,9 @@ erwarte() {
     schlecht "$3"
 }
 erwarte_notiz() {
-    for _ in $(seq 60); do
+    local runde
+    for runde in $(seq 60); do
+        anstossen "$runde"
         [ "$(notiz "$1")" = "$2" ] && return
         sleep 2
     done
@@ -109,7 +112,7 @@ gut "von Hand Eingetragenes bleibt, die andere Lesart steht am Beleg"
 
 # Auf „geprüft“ gesetzt, während Claude gerade liest.
 lege_ab geprueft <<< $'KENNWORTGEPRUEFT Dachrinne erneuert\nRechnungsbetrag 1.143,00 EUR'
-for _ in $(seq 120); do [ -e "$ARBEIT/protokoll/KENNWORTGEPRUEFT" ] && break; sleep 1; done
+for runde in $(seq 120); do [ -e "$ARBEIT/protokoll/KENNWORTGEPRUEFT" ] && break; anstossen "$runde"; sleep 1; done
 [ -e "$ARBEIT/protokoll/KENNWORTGEPRUEFT" ] || schlecht "Claude wird nach dem Beleg gefragt"
 von_hand KENNWORTGEPRUEFT Betrag '"EUR5.00"'
 von_hand KENNWORTGEPRUEFT geprüft true

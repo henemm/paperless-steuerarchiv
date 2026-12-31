@@ -61,9 +61,17 @@ lege_konto_an() {
 }
 frage() { curl -sS -G -K "$ARBEIT/anmeldung" "$ADRESSE/api/documents/" --data-urlencode "query=$1"; }
 
+# Paperless 3.6.3 setzt die Überwachung des Eingangs nach jedem Ereignis neu auf. Eine Datei, die genau
+# dann ankommt, liest es erst bei der Nachschau nach 5 Minuten. Jede zehnte Runde beim Warten meldet
+# Liegengebliebenes noch einmal; schon Angenommenes übergeht Paperless dabei. anstossen <Runde>
+anstossen() {
+    (($1 % 10)) || archiv exec -T webserver sh -c 'touch -c /usr/src/paperless/consume/*' >/dev/null 2>&1 || true
+}
 # Wartet bis zu drei Minuten, bis das Wort in genau einem Beleg steht.
 finde() {
-    for _ in $(seq 90); do
+    local runde
+    for runde in $(seq 90); do
+        anstossen "$runde"
         [ "$(frage "$1" | jq .count)" = 1 ] && return 0
         sleep 2
     done

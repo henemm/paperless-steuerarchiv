@@ -38,8 +38,9 @@ notiz() { api 'documents/?page_size=100' | jq -r --arg wort "$1" '.results[] | s
 nummer() { api 'documents/?page_size=100' | jq --arg wort "$1" '.results[] | select(.content | contains($wort)) | .id'; }
 # Wartet bis zu zwei Minuten auf diesen Stand.
 erwarte() {
-    local stand=''
-    for _ in $(seq 60); do
+    local stand='' runde
+    for runde in $(seq 60); do
+        anstossen "$runde"
         stand=$(beleg "$1")
         [ "$stand" = "$2" ] && return
         sleep 2
@@ -136,7 +137,7 @@ if [ "$TEIL" = pruefen ]; then
     gut "neu entsteht nur ein Absender; „für Steuerberater“ vergibt Claude nie"
 
     # Verlässlich ist die Notiz: Eine gescheiterte Aufgabe gibt es nur, wenn das Nachholen nicht schneller war.
-    for _ in $(seq 30); do [ -z "$(notiz KENNWORTKAPUTT)" ] || break; sleep 2; done
+    for runde in $(seq 30); do [ -z "$(notiz KENNWORTKAPUTT)" ] || break; anstossen "$runde"; sleep 2; done
     [ "$(beleg KENNWORTKAPUTT)" = "Musterfirma Dachbau|Rechnung|Eingang|kaputt|$HEUTE" ] || schlecht "nach einer unbrauchbaren Antwort bleibt der Beleg, wie er war ($(beleg KENNWORTKAPUTT))"
     [ "$(notiz KENNWORTKAPUTT)" = "Claude: Nicht gelesen, die Antwort war nicht zu verwenden. Löschst du diese Notiz, versucht Claude es noch einmal." ] ||
         schlecht "eine unbrauchbare Antwort steht am Beleg ($(notiz KENNWORTKAPUTT))"
