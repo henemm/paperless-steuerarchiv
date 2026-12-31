@@ -73,7 +73,7 @@ mkdir "$DOK/Unterlagen 2025/GEHEIM"
 echo "Verschlusssache Betonmischer" > "$DOK/Unterlagen 2025/GEHEIM/x.txt"
 echo "Depot Muster, Dividende" > "$DOK/Unterlagen 2025/Bank/Depot.txt"
 printf '# Notiz\n\nFahrtkosten zur *Arbeitsstelle*\n' > "$DOK/Unterlagen 2025/Notiz.md"
-echo "Tabelle" > "$DOK/Unterlagen 2025/Rechnung.xlsx"
+echo "Brief" > "$DOK/Unterlagen 2025/Rechnung.docx"
 echo "Betonmischer privat" > "$DOK/Anderes/fremd.txt"
 echo x > "$DOK/Unterlagen 2025/.DS_Store"
 UML=$(printf 'Geba\xcc\x88ude.txt')
@@ -82,7 +82,7 @@ echo "$DOK/Unterlagen 2025/Bank/Depot.txt" > "$NACHGESTELLT/ausgelagert"
 summen > "$ARBEIT/vorher"
 gelingt liste
 for zeile in "neu: $DOK/Unterlagen 2024/Auszug.txt" "neu, noch nicht geladen: $DOK/Unterlagen 2025/Bank/Depot.txt" "neu: $DOK/Unterlagen 2025/Notiz.md" \
-    "ausgelassen: $DOK/Unterlagen 2025/$AUS" "ausgelassen: $DOK/Unterlagen 2025/GEHEIM/x.txt" "Format nicht unterstützt: $DOK/Unterlagen 2025/Rechnung.xlsx" \
+    "ausgelassen: $DOK/Unterlagen 2025/$AUS" "ausgelassen: $DOK/Unterlagen 2025/GEHEIM/x.txt" "Format nicht unterstützt: $DOK/Unterlagen 2025/Rechnung.docx" \
     "4 neu, 0 schon übernommen, 2 ausgelassen, 1 Format nicht unterstützt"; do
     enthaelt "$zeile"
 done
@@ -297,7 +297,7 @@ scheitert lauf
 enthaelt "eingelesen: $DOK/Unterlagen 2024/Auszug.txt"
 enthaelt "eingelesen: $DOK/Unterlagen 2025/Notiz.md"
 enthaelt "ACHTUNG: nicht geladen, neuer Versuch beim nächsten Lauf: $DOK/Unterlagen 2025/Bank/Depot.txt"
-enthaelt "ACHTUNG: Format nicht unterstützt, bleibt draußen: $DOK/Unterlagen 2025/Rechnung.xlsx"
+enthaelt "ACHTUNG: Format nicht unterstützt, bleibt draußen: $DOK/Unterlagen 2025/Rechnung.docx"
 [ ! -e "$STEMPEL" ] || schlecht "ohne vollständigen Lauf kein Zeitpunkt auf dem Server"
 finde Sparzinsen || schlecht "Beleg aus dem ersten Jahr ist auffindbar"
 finde Arbeitsstelle || schlecht "MD-Datei ist auffindbar"

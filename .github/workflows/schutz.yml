@@ -24,6 +24,8 @@ jobs:
         run: tests/test_schutz.sh
       - name: Tests der Einrichtung
         run: tests/test_einrichtung.sh
+      - name: Tests zu den Fassungen von Tabellen
+        run: tests/test_fassungen.sh
       - name: Steuerfelder an erfundenen Belegen messen
         run: tests/test_steuerfelder.sh
       - name: Ganze Historie prüfen
@@ -39,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe: [archiv, start, vermittler, anhalten, laufwerk, ordnung, import, uebernahme, konten, verbindung, zugang, dienst anlegen, dienst ausfall, dienst docker, dienst netz, dienst sicherung, dienst umzug, dienst geteilt,
+        probe: [archiv, start, vermittler, anhalten, laufwerk, ordnung, import, uebernahme, tabellen, konten, verbindung, zugang, dienst anlegen, dienst ausfall, dienst docker, dienst netz, dienst sicherung, dienst umzug, dienst geteilt,
                 sicherung sichern, sicherung beschaedigt, sicherung probe, sicherung ernstfall]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

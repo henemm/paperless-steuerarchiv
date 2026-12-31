@@ -24,8 +24,10 @@ KONF=$EIGEN/uebernahme.conf
 MERKZETTEL=$EIGEN/uebernommen
 # Pfade, deren Laden schon einmal hängen blieb; sie kommen zuletzt an die Reihe und halten so nichts auf.
 ZULETZT=$EIGEN/zuletzt
-# Was Paperless ohne Zusatzdienste liest.
-FORMATE=" pdf jpg jpeg png tif tiff gif bmp webp heic txt csv md "
+# Was das Archiv liest.
+FORMATE=" pdf jpg jpeg png tif tiff gif bmp webp heic txt csv md xlsx "
+# Daran wird weitergearbeitet: Geändert kommen sie als neue Fassung desselben Dokuments, nicht als neuer Beleg.
+MIT_FASSUNGEN=" xlsx "
 # So lange darf das Laden einer Datei aus iCloud dauern, in Sekunden.
 WARTEZEIT=${UEBERNAHME_WARTEZEIT:-600}
 # So lange muss eine Datei unverändert sein, in Sekunden. Vorher schreibt vielleicht noch ein Scanner oder Browser daran.
@@ -87,6 +89,8 @@ lies_einstellungen() {
     MERKZETTEL=$MERKZETTEL-$CONTAINER
     # Was dieses Archiv ablehnte, mit Zeitpunkt.
     GESCHEITERT=$EIGEN/gescheitert-$CONTAINER
+    # Welche Tabelle eine neue Fassung wovon ist und welchem Pfad sie gehört, siehe ordne_fassungen.
+    FASSUNGEN=$EIGEN/fassungen-$CONTAINER
     [ -s "$ARBEIT/ordner" ] || fehler "In uebernahme.conf fehlt ORDNER"
 }
 
@@ -129,9 +133,10 @@ pruefe_ziel() {
 suche_dateien() {
     local ordner
     while IFS= read -r ordner; do
-        # Verstecktes wie .DS_Store ist kein Beleg, ein Ordner „.download“ ein halber Download von Safari.
+        # Verstecktes wie .DS_Store ist kein Beleg, ein Ordner „.download“ ein halber Download von Safari,
+        # „~$Name.xlsx“ legt Excel an, solange eine Tabelle offen ist.
         # Verweise könnten aus den genannten Ordnern hinausführen.
-        find "$ordner" -mindepth 1 \( -name '.*' ! -name '.*.icloud' -o -type d -name '*.download' \) -prune -o -type f -print0 || fehler "$ordner ist nicht vollständig lesbar"
+        find "$ordner" -mindepth 1 \( -name '.*' ! -name '.*.icloud' -o -name '~[$]*' -o -type d -name '*.download' \) -prune -o -type f -print0 || fehler "$ordner ist nicht vollständig lesbar"
         find "$ordner" -mindepth 1 -name '.*' -prune -o -type l -print | sed 's/^/Verweis, wird nicht gelesen: /' >&2
     done < "$ARBEIT/ordner" > "$ARBEIT/funde"
     [ "$(tr -dc '\n' < "$ARBEIT/funde" | wc -c)" -eq 0 ] || fehler "Ein Dateiname enthält einen Zeilenumbruch, bitte umbenennen"
@@ -235,7 +240,96 @@ kopiere() {
     nummer=$(awk -F '\t' -v s="$summe" '$2 == s { print $1; exit }' "$ARBEIT/unterwegs")
     [ -z "$nummer" ] || rm -rf "$ordner"
     printf '%s\t%s\t%s\n' "${nummer:-$neu}" "$summe" "${3% *} $1" >> "$ARBEIT/unterwegs"
-    if grep -qxF -- "$1" "$ARBEIT/bekannte-pfade"; then echo "geändert, kommt als neuer Beleg: $1"; fi
+    if ! grep -qxF -- "$1" "$ARBEIT/bekannte-pfade"; then return; fi
+    # Ob eine Tabelle eine neue Fassung wird, zeigt sich erst, wenn alle Dateien angesehen sind.
+    if [[ "$MIT_FASSUNGEN" = *" $(tr '[:upper:]' '[:lower:]' <<< "${2##*.}") "* ]]; then echo "$1" >> "$ARBEIT/geaendert"
+    else echo "geändert, kommt als neuer Beleg: $1"; fi
+}
+
+# Entscheidet für jede geänderte Tabelle, ob sie die Fassung fortsetzt, die unter ihrem Pfad zuletzt übernommen wurde.
+# Das tut sie nur, wenn beides gilt, sonst wird sie ein eigenes Dokument (lieber eines zu viel als zwei Jahre in einem):
+# - Die Fassung gehört diesem Pfad: Er hat sie als erster und einziger gesendet, oder die Datei wurde seither umbenannt.
+#   Umbenannt heißt: gleicher Inhalt, der alte Pfad ist weg, und es ist dieselbe Datei (Inode), keine Kopie.
+# - Keine andere vorhandene Datei steht auf dieser Fassung oder einer späteren davon. Sonst ist eine der beiden eine Kopie
+#   als Vorlage, etwa fürs neue Jahr.
+# Festgehalten wird das vor dem Senden: Reißt die Verbindung danach ab, hat das Archiv die Fassung womöglich schon.
+ordne_fassungen() {
+    [ -e "$MERKZETTEL" ] || : > "$MERKZETTEL"
+    [ -e "$FASSUNGEN" ] || : > "$FASSUNGEN"
+    perl -Mfeature=fc -MEncode -MUnicode::Normalize -e '
+        my ($merkzettel, $unterwegs, $pfade, $fassungen, $geaendert, $vorgaenger, $arten) = @ARGV;
+        sub zeilen { open my $datei, "<", $_[0] or die "$_[0]: $!"; chomp(my @zeilen = <$datei>); @zeilen }
+        sub form { fc NFC(decode("UTF-8", $_[0])) }
+        my (%da, %form, %stand, %davor, %besitzer, %inode, %frueher, %gruppe, %gilt, %anzahl, %fertig);
+        for (zeilen($pfade)) { $da{$_} = $form{form($_)} = 1 }
+        # Nicht geladen heißt eine Datei womöglich „.Name.icloud“. Außerhalb der genannten Ordner zählt sie auch.
+        # Nur anders geschrieben, etwa groß statt klein, ist es dieselbe Datei: Der Mac unterscheidet das nicht.
+        sub vorhanden {
+            my $pfad = shift;
+            my $platzhalter = $pfad =~ s{([^/]*)\z}{.$1.icloud}r;
+            $da{$pfad} || $da{$platzhalter} || !$form{form($pfad)} && (-e $pfad || -e $platzhalter);
+        }
+        # Die Fassung selbst und alle, aus denen sie hervorging, die älteste zuletzt.
+        sub kette { my ($summe, %gesehen, @kette) = @_; while (defined $summe && !$gesehen{$summe}++) { push @kette, $summe; $summe = $davor{$summe} } @kette }
+        # Je Zeile: Prüfsumme, frühere Fassung (- keine, = nur umbenannt), Inode, Pfad (leer: gehört keinem).
+        sub merke {
+            my ($summe, $alt, $inode, $pfad) = split /\t/, $_[0], 4;
+            if ($alt eq "=") {
+                my ($vorher, $anfang) = ($besitzer{$summe}, (kette($summe))[-1]);
+                for (keys %besitzer) { $besitzer{$_} = $pfad if $besitzer{$_} eq $vorher && (kette($_))[-1] eq $anfang }
+            }
+            elsif ($alt ne "-") { $davor{$summe} = $alt }
+            $besitzer{$summe} //= $pfad;
+            $inode{$summe} = $inode if $besitzer{$summe} eq $pfad;
+        }
+        my @buch = zeilen($fassungen);
+        my %steht = map { $_ => 1 } @buch;
+        merke($_) for @buch;
+        sub schreibe { my $zeile = join "\t", @_; return if $steht{$zeile}++; push @buch, $zeile; merke($zeile) }
+        sub inode { (stat $_[0])[1] // 0 }
+
+        for (zeilen($merkzettel)) { $stand{$2} = $1 if /^([^-\t][^\t]*)\t\S+ \S+ (.*)/ }
+        $frueher{$_} = $stand{$_} for zeilen($geaendert);
+        my @unterwegs = map { /^\d+\t([^\t]+)\t\S+ \S+ (.*)/ or die; [$_, $1, $2] } zeilen($unterwegs);
+        $stand{$_->[2]} = $_->[1] for @unterwegs;
+        for my $pfad (sort keys %stand) {
+            my ($summe, $inode) = ($stand{$pfad}, inode($pfad));
+            my $vorher = $besitzer{$summe} // "";
+            next if $vorher eq "" || $vorher eq $pfad || !$inode || $inode{$summe} ne $inode || vorhanden($vorher);
+            schreibe($summe, "=", $inode, $pfad);
+        }
+        # Spätere Fassungen zuerst: Wer ein Dokument zuletzt fortsetzte, geht einem wiederhergestellten alten Stand vor.
+        my @geaendert = grep { defined $frueher{$_->[2]} } @unterwegs;
+        open my $aus, ">", $vorgaenger or die;
+        for (sort { kette($frueher{$b->[2]}) <=> kette($frueher{$a->[2]}) } @geaendert) {
+            my ($summe, $pfad) = @$_[1, 2];
+            my $alt = $frueher{$pfad};
+            next if $gruppe{$summe} || ($besitzer{$alt} // "") ne $pfad;
+            next if grep { my $anderer = $_; $anderer ne $pfad && (grep { $_ eq $alt } kette($stand{$anderer})) && vorhanden($anderer) } keys %stand;
+            $davor{$summe} = $alt;
+            $gruppe{$summe} = $gilt{$pfad} = 1;
+            print $aus "$summe\t$alt\n";
+        }
+        close $aus or die;
+        print "geändert, kommt als ", ($gruppe{$_->[1]} ? "neue Fassung" : "neuer Beleg"), ": $_->[2]\n" for @geaendert;
+        # Liegt derselbe Inhalt unter mehreren Pfaden, gilt der fortgesetzte als erster. Gibt es keinen, gehört er keinem.
+        @unterwegs = sort { ($gilt{$b->[2]} // 0) <=> ($gilt{$a->[2]} // 0) } @unterwegs;
+        $anzahl{$_->[1]}++ for @unterwegs;
+        for (@unterwegs) {
+            my ($summe, $pfad) = @$_[1, 2];
+            next if index($arten, " " . lc(($pfad =~ /([^.]*)\z/)[0]) . " ") < 0 || $fertig{$summe}++;
+            schreibe($summe, $gruppe{$summe} ? $davor{$summe} : "-", inode($pfad), $gilt{$pfad} || $anzahl{$summe} == 1 ? $pfad : "");
+        }
+        # In einem Zug ersetzt, damit ein Abbruch keine halbe Zeile hinterlässt.
+        open $aus, ">", "$fassungen.neu" or die;
+        print $aus "$_\n" for @buch;
+        close $aus or die;
+        rename "$fassungen.neu", $fassungen or die;
+        open $aus, ">", $unterwegs or die;
+        print $aus "$_->[0]\n" for @unterwegs;
+        close $aus or die;' \
+        "$MERKZETTEL" "$ARBEIT/unterwegs" "$ARBEIT/pfade" "$FASSUNGEN" "$ARBEIT/geaendert" "$ARBEIT/vorgaenger" "$MIT_FASSUNGEN" ||
+        fehler "Es ließ sich nicht feststellen, welche geänderten Tabellen neue Fassungen sind"
 }
 
 # --- Senden und nur merken, was Paperless bestätigt ---
@@ -243,7 +337,7 @@ sende() {
     local zeile rest nummer pfad ausgang offen status=0
     eingelesen=0 vorhanden=0
     [ -s "$ARBEIT/unterwegs" ] || return 0
-    ARCHIV_CONTAINER=$CONTAINER "$HIER/importieren.sh" --server "$SERVER" "$ARBEIT/kopien" > "$ARBEIT/ausgabe" 2>&1 || status=$?
+    ARCHIV_CONTAINER=$CONTAINER ARCHIV_VORGAENGER=$ARBEIT/vorgaenger "$HIER/importieren.sh" --server "$SERVER" "$ARBEIT/kopien" > "$ARBEIT/ausgabe" 2>&1 || status=$?
     while IFS= read -r zeile; do
         ausgang=${zeile%%: *} rest=${zeile#*: }; nummer=${rest%%/*}
         pfad=$(awk -F '\t' -v n="$nummer" '$1 == n { print; exit }' "$ARBEIT/unterwegs" | cut -f 3- | cut -d ' ' -f 3-)
@@ -378,7 +472,7 @@ if [ "$1" = abschalten ]; then
 fi
 umask 077
 ARBEIT=$(mktemp -d)
-trap 'rm -rf "$ARBEIT"' EXIT; : > "$ARBEIT/unterwegs"; : > "$ARBEIT/erledigt"
+trap 'rm -rf "$ARBEIT"' EXIT; : > "$ARBEIT/unterwegs"; : > "$ARBEIT/erledigt"; : > "$ARBEIT/vorgaenger"; : > "$ARBEIT/geaendert"
 if [ "$1" = dienst ]; then dienst; exit; fi
 lies_einstellungen
 case "$1" in
@@ -392,6 +486,7 @@ case "$1" in
         pruefe_ziel
         suche_dateien
         gehe_durch lauf
+        ordne_fassungen
         sende
         echo "Ergebnis: $eingelesen eingelesen, $vorhanden schon vorhanden, $alt schon übernommen, $aus ausgelassen, $fremd Format nicht unterstützt, $frisch gerade erst geändert, $probleme Probleme"
         [ $probleme = 0 ] || exit 1
