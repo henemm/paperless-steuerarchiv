@@ -9,9 +9,11 @@ KONF=/etc/steuerarchiv/laufwerk.conf
 # Eigenes Programm des Betreibers, bekommt die Störung als Satz. Fehlt es, steht sie nur im Systemprotokoll.
 MELDEN=/etc/steuerarchiv/melden
 STOERUNG=/run/steuerarchiv-stoerung
-# Gibt es eine dieser Dateien, läuft das Archiv, aber die Verbindung für Claude oder der Vermittler zu Claude nicht.
+# Gibt es eine dieser Dateien, läuft das Archiv, aber die Verbindung für Claude, der Vermittler zu Claude oder die
+# Umwandlung von Tabellen nicht.
 OHNE_CLAUDE=/run/steuerarchiv-ohne-claude
 OHNE_KI=/run/steuerarchiv-ohne-ki
+OHNE_TABELLEN=/run/steuerarchiv-ohne-tabellen
 # So viele Sekunden darf Paperless beim geordneten Anhalten einen Beleg noch fertig lesen.
 LESEFRIST=300
 # Netzbrücken, über die Paperless, die Anmeldung und der Vermittler den Server erreichen. Haben Vorrang vor
@@ -114,17 +116,18 @@ start() {
     ARCHIV_SPERRE=$(cat "$ZIEL/sperre/apps.py" "$ZIEL/einordnen/apps.py" | sha256sum) || scheitert "Eine der Erweiterungen für Paperless fehlt (sperre, einordnen)"
     export ARCHIV_SPERRE=${ARCHIV_SPERRE%% *} ARCHIV_KI=false
     ! ki_eingerichtet || ARCHIV_KI=true
-    timeout 20m "${compose[@]}" up -d --timeout "$LESEFRIST" --quiet-pull || scheitert "Docker kann Paperless nicht starten"
+    timeout 20m "${compose[@]}" up -d --timeout "$LESEFRIST" --quiet-pull webserver || scheitert "Docker kann Paperless nicht starten"
     # Docker hält Paperless nach gut zwei Minuten für krank. Eine Umstellung der Datenbank nach einem
     # Update dauert womöglich länger und soll nicht abgebrochen werden.
     ende=$((SECONDS + 900))
-    until "${compose[@]}" up -d --timeout "$LESEFRIST" --wait --wait-timeout 300; do
+    until "${compose[@]}" up -d --timeout "$LESEFRIST" --wait --wait-timeout 300 webserver; do
         [ $SECONDS -lt $ende ] || scheitert "Paperless wird nicht gesund"
         sleep 10
     done
-    rm -f "$STOERUNG" "$STOERUNG.gemeldet" "$OHNE_CLAUDE" "$OHNE_KI"
+    rm -f "$STOERUNG" "$STOERUNG.gemeldet" "$OHNE_CLAUDE" "$OHNE_KI" "$OHNE_TABELLEN"
     starte_claude || { touch "$OHNE_CLAUDE"; echo "ARCHIV: Das Archiv läuft, aber die Verbindung für Claude startet nicht" >&2; }
     starte_ki || { touch "$OHNE_KI"; echo "ARCHIV: Das Archiv läuft, aber der Vermittler zu Claude startet nicht" >&2; }
+    starte_tabellen || { touch "$OHNE_TABELLEN"; echo "ARCHIV: Das Archiv läuft, aber die Umwandlung von Tabellen startet nicht" >&2; }
 }
 
 claude_eingerichtet() { grep -q '^ARCHIV_CLAUDE_URL=.' "$ARCHIV_DATEN/konfiguration/archiv.conf"; }
@@ -146,6 +149,9 @@ starte_ki() {
     "${compose[@]}" up -d --no-build --no-deps --force-recreate --wait --wait-timeout 90 vermittler
 }
 
+# Zuletzt, weil beim ersten Mal gut 600 MB zu laden sind. Bis dahin und ohne sie scheitern nur Tabellen.
+starte_tabellen() { timeout 10m "${compose[@]}" up -d --no-deps --quiet-pull --wait --wait-timeout 60 tika gotenberg; }
+
 # Läuft nach jedem Anhalten und nach jedem gescheiterten Start.
 stop() {
     # Ist Docker abgestürzt, wartet sein Neustart auf dieses Skript und dieses vergeblich auf Docker:
@@ -166,7 +172,7 @@ stop() {
 
 # Der Dienst arbeitet mit Kopien: Änderungen im Projektordner wirken erst nach erneutem Einrichten.
 einrichten() {
-    local grund claude='' ki=''
+    local grund claude='' ki='' tabellen=''
     cd "$(dirname "$0")/.."
     grund=$(falsch_eingestellt)
     [ -z "$grund" ] || fehler "$grund, nichts geändert"
@@ -200,9 +206,11 @@ einrichten() {
     echo "Archiv läuft und startet künftig von selbst."
     [ -n "$claude" ] || [ ! -e "$OHNE_CLAUDE" ] || claude="Die Verbindung für Claude startet nicht, Grund: journalctl -u steuerarchiv"
     [ -n "$ki" ] || [ ! -e "$OHNE_KI" ] || ki="Der Vermittler zu Claude startet nicht, Grund: journalctl -u steuerarchiv"
+    [ ! -e "$OHNE_TABELLEN" ] || tabellen="Die Umwandlung von Tabellen startet nicht, Grund: journalctl -u steuerarchiv. Danach noch einmal einrichten"
     [ -z "$claude" ] || echo "ARCHIV: $claude" >&2
     [ -z "$ki" ] || echo "ARCHIV: $ki" >&2
-    [ -z "$claude$ki" ] || exit 1
+    [ -z "$tabellen" ] || echo "ARCHIV: $tabellen" >&2
+    [ -z "$claude$ki$tabellen" ] || exit 1
 }
 
 case "${1:-}" in

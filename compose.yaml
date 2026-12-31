@@ -52,7 +52,7 @@ services:
     <<: *gemeinsam
     image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517
     depends_on: [db, broker]
-    networks: [intern, zugang, mcp, ki]
+    networks: [intern, zugang, mcp, umwandlung, ki]
     # Docker würde Namen sonst über den Server im Internet nachschlagen; so ließen sich
     # Inhalte hinausschleusen. Die Namen db und broker kennt Docker selbst.
     dns: ["127.0.0.1"]
@@ -89,6 +89,10 @@ services:
       PAPERLESS_AI_LLM_ENDPOINT: http://vermittler:8000/v1
       # Länger, als der Vermittler selbst auf Claude wartet.
       PAPERLESS_AI_LLM_REQUEST_TIMEOUT: "300"
+      # Tabellen: tika liest den Text, gotenberg erzeugt die Ansicht als PDF. Das Original bleibt unverändert.
+      PAPERLESS_TIKA_ENABLED: "true"
+      PAPERLESS_TIKA_ENDPOINT: http://tika:9998
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg:3000
       PAPERLESS_EMAIL_TASK_CRON: disable
       # Begrenzt die Konten von Claude. Fehlt die Sperre oder passt sie nicht zur Version, startet Paperless nicht.
       # Die zweite Erweiterung lässt Claude neue Belege einordnen und wirkt nur mit eingeschalteter KI.
@@ -134,6 +138,36 @@ services:
         read_only: true
         bind: *nie_anlegen
 
+  # Beide lesen fremde Dateien: ohne Rechte, ohne Internet, ohne Weg zur Datenbank, Zwischendateien nur im
+  # Arbeitsspeicher. Fallen sie aus, scheitern nur Tabellen, das Archiv läuft weiter.
+  # Paperless 3.6.3 kommt mit Tika 4 und Gotenberg 9 nicht zurecht; beide erst mit einer neuen Version von Paperless anheben.
+  tika:
+    <<: *gemeinsam
+    image: docker.io/apache/tika:3.4.0.0@sha256:9f3e5bb9da4229a971a4839416b3204499f20668ee834fa741a6a7504bbea7bf
+    networks: [umwandlung]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:mode=1777"]
+    mem_limit: 768m
+    memswap_limit: 768m
+    environment:
+      # Beträge als 1.428,77 € statt 1,428.77 €.
+      JAVA_TOOL_OPTIONS: -Duser.language=de -Duser.country=DE
+
+  gotenberg:
+    <<: *gemeinsam
+    image: docker.io/gotenberg/gotenberg:8.40.0-libreoffice@sha256:ce2fc1d0a43de0ecc6bbaa2d1ec7b3df06384408dd74f5826c33eedfa4dec7ab
+    networks: [umwandlung]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:mode=1777"]
+    mem_limit: 1g
+    memswap_limit: 1g
+    environment:
+      LC_ALL: de_DE.UTF-8
+    # Nur umwandeln, was Paperless schickt, nichts selbst holen oder melden. LibreOffice endet nach einer Minute ohne Arbeit.
+    command: [gotenberg, --webhook-disable, --api-disable-download-from, --libreoffice-idle-shutdown-timeout=60s, --api-timeout=300s, --log-level=error]
+
 secrets:
   datenbank:
     file: ${ARCHIV_DATEN:?}/geheimnisse/datenbank
@@ -151,6 +185,8 @@ networks:
   # Ändert sich dieses Netz, vor dem Einrichten einmal: systemctl stop steuerarchiv. Docker kann es
   # nicht ersetzen, solange die Container für Claude darin laufen, und das Archiv bliebe aus.
   mcp: *abgeschottet
+  # Hier wandelt Paperless Tabellen um.
+  umwandlung: *abgeschottet
   # Hier fragt Paperless den Vermittler zu Claude (compose.vermittler.yaml), sonst ist niemand darin. Beim Ändern gilt dasselbe.
   ki: *abgeschottet
   # Ohne Adressumsetzung kommt Paperless nicht ins Internet, auch wenn jemand

@@ -162,6 +162,10 @@ pruefe_probe() {
     printf 'Musterfirma\nRechnungsberichtigung\n' > "$ARBEIT/neu.txt"
     curl -fsS -K "$ARBEIT/anmeldung" -F "document=@$ARBEIT/neu.txt" "$ADRESSE/api/documents/$BELEG/update_version/" >/dev/null
     finde Rechnungsberichtigung || schlecht "berichtigte Fassung wird eingelesen"
+    # Eine Tabelle: Die Kopie wandelt nichts um, Text und Ansicht müssen aus dem Export kommen.
+    python3 tests/tabellen.py "$ARBEIT/tabelle.xlsx"
+    mv "$ARBEIT/tabelle.xlsx" "$DATEN/eingang/"
+    finde Untenangekommen || schlecht "Tabelle wird eingelesen"
     # In der ersten Tausendstelsekunde: der Export schreibt „.000Z“, nach dem Einlesen nur noch „Z“.
     setze_zeit 00.000500
     # Ein Name, der wie ein Zeitpunkt endet: Außerhalb der Zeitfelder gilt jeder Buchstabe.
@@ -169,7 +173,7 @@ pruefe_probe() {
     klappt sicherung sichern
     grep -q '12:00:00\.000Z' "$DATEN/export/manifest.json" || schlecht "der Export nennt den Zeitpunkt mit .000"
     klappt sicherung probe
-    grep -q "Vergleich bestanden: 2 Dokumente" "$ARBEIT/ausgabe" || schlecht "die Probe vergleicht beide Belege"
+    grep -q "Vergleich bestanden: 3 Dokumente" "$ARBEIT/ausgabe" || schlecht "die Probe vergleicht alle Belege"
     keine_reste
     [ "$(frage Rechnungsberichtigung | jq .count)" = 1 ] || schlecht "das laufende Archiv ist nach der Probe unverändert"
     gut "die Rückspielprobe besteht und hinterlässt nichts"
