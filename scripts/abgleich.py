@@ -28,7 +28,7 @@ RECHNUNG = re.compile(r"(?:rechnungs?|beleg|invoice)[- ]?(?:nummer|nr|no|number)
 KUNDE = re.compile(r"(?:(?:kunden|vertrags?|versicherungs(?:schein)?|mitglieds?|beitrags|steuer|objekt|policen)[- ]?(?:nummer|nr|konto)"
                    r"|kassenzeichen|aktenzeichen|buchungszeichen|gesch[äa]ftszeichen|vertragskonto)\b" + WERT, re.I)
 SKONTO = re.compile(r"(\d(?:[.,]\d{1,2})?)\s*%\s*skonto|skonto\D{0,20}(\d(?:[.,]\d{1,2})?)\s*%", re.I)
-ERSTATTUNG = re.compile(r"erstatt|gutschrift|guthaben|r[üu]ckzahlung|auszahlung", re.I)
+ERSTATTUNG = re.compile(r"erstatt|gutschrift|credit note|guthaben|r[üu]ckzahlung|auszahlung", re.I)
 DARLEHEN = re.compile(r"darlehe?n|tilgung", re.I)
 # Rechtsformen und Wörter, die in vielen Namen stehen, unterscheiden niemanden.
 ALLERWELT = set("gmbh mbh ag kg kgaa ohg ug gbr eg ev se co inh und and der die das den dem des fur von vom zu zum zur im in am an bei mit dr med dent prof "
@@ -195,9 +195,18 @@ def cent(ganze, rest):
 
 
 def ist_auszug(text):
-    """Früher als Nachweis abgelegte Umsatzlisten einer Bank: fast nur Abgänge."""
+    """Früher als Nachweis abgelegte Umsatzlisten einer Bank: fast nur Abgänge, und dazu Tage. Die fehlen auf einer Gutschrift."""
     minus = [bool(vorn) for vorn, _, _ in GELD.findall(text)]
-    return sum(minus) >= 5 and sum(minus) >= 0.6 * len(minus)
+    return sum(minus) >= 5 and sum(minus) >= 0.6 * len(minus) and 2 * len(re.findall(r"\b\d{1,2}\.\s?\d{1,2}\.", text)) >= sum(minus)
+
+
+def weiterlaufende(auszuege, umsaetze):
+    """Empfänger der Umsätze, die in einem abgelegten Kontoumsatz häufig stehen. Dessen Absender hilft nicht, er ist oft die Bank."""
+    namen, gefunden = {rufname(z.name) for z in umsaetze if not z.eingang}, set()
+    for b in auszuege:
+        worte, abgaenge = Counter(woerter(b.text)), sum(bool(minus) for minus, _, _ in GELD.findall(b.text))
+        gefunden |= {n for n in namen if len("".join(n)) >= 5 and all(worte[w] >= max(2, 0.3 * abgaenge) for w in n)}
+    return gefunden
 
 
 def lies_belege(quelle):
@@ -240,11 +249,10 @@ def zeige(belege, umsaetze):
     print("\nUmsätze")
     sicher = {z.nummer for t in treffer.values() if t.stufe in (1, 2) for z in t.zahlungen}
     wechsel = [z for z in umsaetze if z.buchung.year != z.wert.year]
-    empfaenger = {rufname(b.absender): b.absender for b in auszuege if b.absender}
     zahlen({"Zahlungen über den Jahreswechsel (Buchung und Wertstellung)": len(wechsel), "davon einem Beleg zugeordnet": sum(z.nummer in sicher for z in wechsel),
             "Zahlungen vom 22.12. bis 10.01.": sum((z.buchung.month, z.buchung.day) >= (12, 22) or (z.buchung.month, z.buchung.day) <= (1, 10) for z in umsaetze),
             "Eingänge aus Darlehen, keine Einnahme": sum(z.eingang and bool(DARLEHEN.search(z.zweck)) for z in umsaetze),
-            "Empfänger aus Kontoumsätzen, die weiterlaufen": sum(any(not z.eingang and nennt(name, z) for z in umsaetze) for name in empfaenger.values())})
+            "Empfänger aus Kontoumsätzen, die weiterlaufen": len(weiterlaufende(auszuege, umsaetze))})
 
 
 def zahlen(werte):

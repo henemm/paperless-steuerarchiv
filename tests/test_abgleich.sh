@@ -86,6 +86,7 @@ gut("Stufe 2 braucht Betrag, Name und Zeitraum, und beides nur einmal")
 # --- Eingänge ---
 erwarte("Geld kam herein", [beleg(**ohne)], [zahlung(eingang=True)], (0,))
 erwarte("Erstattung", [beleg(text="Ihre Erstattung")], [zahlung(eingang=True)], (3, (1,), "Eingang ohne Nummer"))
+erwarte("Gutschrift auf Englisch", [beleg(text="Credit note")], [zahlung(eingang=True)], (3, (1,), "Eingang ohne Nummer"))
 erwarte("Erstattung mit Nummer", [beleg(text="Erstattung zu Kassenzeichen 99887766")], [zahlung(eingang=True, zweck="99887766")], (1,))
 erwarte("Rückzahlung eines Darlehens", [beleg(text="Erstattung")], [zahlung(eingang=True, zweck="Rückzahlung Darlehen Rate 3")], (0,))
 gut("Eingänge sind nie ohne Nummer sicher, die Rückzahlung eines Darlehens ist keine Einnahme")
@@ -114,8 +115,10 @@ pruefe(not abgleich.nulllinie([beleg(**ohne)], [zahlung(1), zahlung(2, **fremd)]
 gut("die Nulllinie kennt nur Betrag und Zeitraum")
 
 # --- Abgelegte Kontoumsätze ---
-auszug = "Umsätze Gärtnerei Grün\n" + "\n".join(f"0{m}.03.2031 Gärtnerei Grün -{m}0,00 €" for m in range(1, 8))
+auszug = "Beispielbank, Umsätze\n01.03.2031 Kiosk -3,00 €\n" + "\n".join(f"0{m}.03.2031 Gärtnerei Grün -{m}0,00 €" for m in range(1, 8))
 pruefe(abgleich.ist_auszug(auszug) and not abgleich.ist_auszug("Rechnung\n100,00 €\n-5,00 €\n95,00 €"), "Kontoumsätze sind erkennbar")
+gutschrift = "Gutschrift vom 10.03.2031\n" + "\n".join(f"Posten {n} -{n}0,00" for n in range(1, 8))
+pruefe(not abgleich.ist_auszug(gutschrift), "eine Gutschrift mit Abzügen ist kein Kontoumsatz, dort fehlt der Tag je Zeile")
 gut("früher abgelegte Kontoumsätze zählen nicht als Rechnung")
 
 # --- Der ganze Lauf über die Ablage der Bankverbindung ---
@@ -151,7 +154,8 @@ belege = [
     eintrag(903, "2029-05-01", "EUR20.00", "Töpferei Lehm"),
     eintrag(904, "2031-05-01", None, "Töpferei Lehm"),
     eintrag(905, "2031-05-01", "EUR33.00", "Töpferei Lehm"),
-    eintrag(906, "2031-12-01", None, "Gärtnerei Grün", "Sonstiges", text=auszug),
+    # Absender ist die Bank. Weiter läuft die Gärtnerei, der Kiosk steht nur einmal darin.
+    eintrag(906, "2031-12-01", None, "Beispielbank", "Sonstiges", text=auszug),
     eintrag(907, "2031-05-01", "USD45.50", "Töpferei Lehm"),
     eintrag(908, "2031-05-01", "EUR33.00", "Kita", "Bescheinigung"),
 ]
