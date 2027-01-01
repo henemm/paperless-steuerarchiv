@@ -152,7 +152,9 @@ def kennungen(konto):
 def lies(pfad, belege):
     with closing(sqlite3.connect(f"file:{pfad}?mode=ro", uri=True)) as db:
         konten = [json.loads(roh) for roh, in db.execute("SELECT roh FROM konten")]
-        zeilen = [(*z, json.loads(roh)) for *z, roh in db.execute("SELECT id, tag, betrag, waehrung, richtung, roh FROM umsaetze ORDER BY tag, id")]
+        zeilen = [(*z, json.loads(roh)) for *z, roh in db.execute("SELECT id, tag, betrag, waehrung, richtung, roh FROM umsaetze")]
+        # Nicht in der Abfrage: SQLite legte dafür eine Zwischendatei an, und im Container ist dafür kein Platz.
+        zeilen.sort(key=lambda z: (z[1], z[0]))
         erfolg = db.execute("SELECT wert FROM zustand WHERE name = 'erfolg'").fetchone()
     eigene = set().union(*(kennungen(k.get("account_id")) | {nackt(n.get("identification")) for n in k.get("all_account_ids") or []} for k in konten)) - {""}
     bekannt = kontonummern(eigene.union(*(kennungen(roh.get(seite)) for *_, roh in zeilen for seite in ("creditor_account", "debtor_account"))))

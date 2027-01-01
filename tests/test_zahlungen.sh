@@ -102,6 +102,8 @@ umsaetze += [roh(2, "2031-03-20", 102, "Werkstatt NAME", "Danke"), roh(3, "2032-
              roh(15, "2031-03-20", 115, "Werkstatt Irgendwo", "VISA Rechnung 710015"),
              roh(17, "2031-03-20", 117, "Werkstatt Irgendwo", "Rechnung 710017"),
              roh(90, "2031-01-02", 7, "Kiosk", ""), roh(91, "2032-03-01", 8, "Kiosk", "")]
+# So viele und so große wie in einer echten Ablage: Der Container hat keinen Platz für Zwischendateien. In fremder Währung zählen sie beim Abgleich nicht.
+umsaetze += [roh(n, "2031-04-01", 1, "Kiosk", "") | {"transaction_amount": {"amount": "1.00", "currency": "USD"}, "fuellung": "x" * 1200} for n in range(1000, 6000)]
 with ablage.ablage() as db:
     db.execute("INSERT INTO konten VALUES ('k', 'u', 0, NULL, '{}')")
     ablage.uebernimm(db, "k", [ablage.deute(r) for r in umsaetze], "2031-01-01", True)
