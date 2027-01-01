@@ -7,7 +7,7 @@ Daneben, für alle: datum_aus_dem_inhalt() und gemeinsam_anlegen(). Beide hänge
 """
 
 import re
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 
 from django.apps import AppConfig
 from django.core.exceptions import ImproperlyConfigured
@@ -17,6 +17,8 @@ VERSION = "3.6.3"
 LESEN, PFLEGEN = "claude-lesen", "claude-pflegen"
 # Die Gruppe der Alltagskonten, angelegt von scripts/konten.py.
 ALLTAG = "alltag"
+# Das Feld, angelegt von scripts/ordnung.py.
+GEPRUEFT = "geprüft"
 
 # Nur GET. Bewusst ohne Verlauf, Freigabelinks, Papierkorb, Profil (nennt den Zugangsschlüssel) und Einstellungen.
 LESBAR = re.compile(
@@ -75,16 +77,24 @@ def ablauf_reagiert():
 
 def pruefe_felder(beleg, felder):
     """Paperless löscht Felder, die in der Liste fehlen, ohne Eintrag im Verlauf. Verweise ändern auch den anderen Beleg."""
-    from documents.models import CustomField, CustomFieldInstance
+    from documents.models import CustomField, CustomFieldInstance, Document
     from rest_framework.exceptions import PermissionDenied
 
-    vorhanden = {eintrag.field_id: eintrag for eintrag in CustomFieldInstance.objects.filter(document_id=beleg)}
+    # Bis gespeichert ist, ändert niemand sonst die Felder. Erst der Beleg, dann die Zeilen: dieselbe Reihenfolge wie beim Einordnen.
+    list(Document.objects.select_for_update(of=("self",)).filter(pk=beleg))
+    zeilen = CustomFieldInstance.objects.select_for_update(of=("self",)).filter(document_id=beleg)
+    vorhanden = {eintrag.field_id: eintrag for eintrag in zeilen}
     neu = {feld["field"]: feld["value"] for feld in felder}
     if len(neu) != len(felder) or not vorhanden.keys() <= neu.keys():
         raise PermissionDenied("Immer alle Felder des Belegs mitsenden, jedes einmal: Fehlende würde Paperless löschen.")
     for nummer in CustomField.objects.filter(pk__in=neu, data_type=CustomField.FieldDataType.DOCUMENTLINK).values_list("pk", flat=True):
         if nummer not in vorhanden or repr(vorhanden[nummer].value) != repr(neu[nummer]):
             raise PermissionDenied("Verweise auf andere Belege darf dieses Konto nicht ändern.")
+    for nummer in CustomField.objects.filter(pk__in=neu, name__iexact=GEPRUEFT).values_list("pk", flat=True):
+        # Typstreng, denn Paperless nimmt auch „true“ oder 1 als gesetzt.
+        erlaubt = (repr(vorhanden[nummer].value),) if nummer in vorhanden else ("False", "None")
+        if repr(neu[nummer]) not in erlaubt:
+            raise PermissionDenied("„geprüft“ setzt und nimmt nur ein Mensch. Bitte so mitsenden, wie es am Beleg steht.")
 
 
 def ist_fassung(beleg, nummer):
@@ -137,6 +147,10 @@ def pruefe(request):
     if antwort and not request.data.keys() <= set(antwort.split(",")):
         raise PermissionDenied("„fields“ muss die geänderten Angaben enthalten, sonst speichert Paperless sie nicht.")
     if "custom_fields" in request.data:
+        from django.db import transaction
+
+        # Endet erst nach dem Speichern, siehe dispatch unten. Sonst wäre die Sperre der Zeilen sofort wieder weg.
+        request._request.bis_zum_ende.enter_context(transaction.atomic())
         pruefe_felder(ziel["beleg"], request.data["custom_fields"])
     if ablauf_reagiert():
         raise PermissionDenied("Gesperrt, solange ein Arbeitsablauf auf geänderte Belege reagiert oder nach Zeitplan läuft.")
@@ -210,6 +224,14 @@ class Sperre(AppConfig):
             pruefe(request)
 
         APIView.initial = initial
+
+        verteile = APIView.dispatch
+
+        def dispatch(self, request, *args, **kwargs):
+            with ExitStack() as request.bis_zum_ende:
+                return verteile(self, request, *args, **kwargs)
+
+        APIView.dispatch = dispatch
 
         datum_aus_dem_inhalt()
         gemeinsam_anlegen()

@@ -185,6 +185,7 @@ add_tag|{"tag":$garten}
 remove_tag|{"tag":$garten}
 modify_tags|{"add_tags":[$steuer],"remove_tags":[]}
 modify_custom_fields|{"add_custom_fields":{"$geprueft":true},"remove_custom_fields":[]}
+modify_custom_fields|{"add_custom_fields":{},"remove_custom_fields":[$geprueft]}
 set_document_type|{"document_type":$typ}
 set_correspondent|{"correspondent":$partner}
 set_storage_path|{"storage_path":$ablage}
@@ -284,7 +285,9 @@ for beleg in "$D" "$S" "$H"; do
     verboten json pflegen PATCH "documents/$beleg/?fields=id" "{\"tags\":[$steuer]}"
     [ "$(felder "$beleg")" = "$alt" ] || schlecht "abgelehnte Aufrufe lassen die Felder stehen"
     klappt json pflegen PATCH "documents/$beleg/?fields=id,tags" "{\"tags\":[$steuer,$garten]}"
-    neu=$(setze "$(setze "$alt" "$geprueft" true | jq -c .custom_fields)" "$betrag" '"EUR12.50"')
+    # „geprüft“ setzt nur ein Mensch.
+    for wert in true null '"true"' 1; do verboten json pflegen PATCH "documents/$beleg/" "$(setze "$alt" "$geprueft" "$wert")"; done
+    neu=$(setze "$alt" "$betrag" '"EUR12.50"')
     klappt json pflegen PATCH "documents/$beleg/" "$neu"
     [ "$(felder "$beleg" | jq -cS .)" = "$(jq -cS '.custom_fields | sort_by(.field)' <<< "$neu")" ] || schlecht "Felder sind gesetzt, alle anderen bleiben ($(felder "$beleg"))"
     [ "$(lies test "documents/$beleg/" '.tags | length')" = 2 ] || schlecht "Tags sind gesetzt"
@@ -292,6 +295,34 @@ for beleg in "$D" "$S" "$H"; do
 done
 innen stand OHNE_ZUORDNUNG=1 | diff "$ARBEIT/vorher" - >&2 || schlecht "sonst ändert sich beim Pflegen nichts"
 gut "das Konto zum Pflegen setzt Tags und Felder, der Verlauf nennt das Konto, Dateien, Texte und Rechte bleiben"
+
+# Was ein Mensch geprüft hat, bleibt geprüft; alles Übrige lässt sich auch dort weiter pflegen.
+klappt json test PATCH "documents/$D/" "$(setze "$(felder "$D")" "$geprueft" true)"
+alt=$(felder "$D")
+for wert in false null 0 '"false"' '"true"' 1; do verboten json pflegen PATCH "documents/$D/" "$(setze "$alt" "$geprueft" "$wert")"; done
+grep -q 'geprüft' "$ARBEIT/antwort" || schlecht "die Ablehnung nennt „geprüft“ ($(head -c 300 "$ARBEIT/antwort"))"
+[ "$(felder "$D")" = "$alt" ] || schlecht "der Haken eines Menschen bleibt stehen ($(felder "$D"))"
+klappt json pflegen PATCH "documents/$D/" "{\"tags\":[$steuer]}"
+klappt json pflegen PATCH "documents/$D/" "$(setze "$alt" "$betrag" '"EUR13.50"')"
+[ "$(lies test "documents/$D/" ".custom_fields[] | select(.field == $geprueft) | .value")" = true ] || schlecht "nach dem Pflegen ist der Beleg weiter geprüft"
+# Ohne das Feld am Beleg darf es nur ungesetzt dazukommen.
+klappt json test PATCH "documents/$H/" "$(jq -c --argjson f "$geprueft" '{custom_fields: map(select(.field != $f))}' <<< "$(felder "$H")")"
+alt=$(felder "$H")
+for wert in true '"true"' 1; do verboten json pflegen PATCH "documents/$H/" "$(setze "$alt" "$geprueft" "$wert")"; done
+klappt json pflegen PATCH "documents/$H/" "$(setze "$alt" "$geprueft" false)"
+[ ${#offen[@]} = 0 ] || schlecht "${offen[*]}"
+gut "„geprüft“ setzt und nimmt nur ein Mensch, auch an geprüften Belegen bleibt das Pflegen möglich"
+
+# Setzt ein Mensch den Haken, während „pflegen“ mit dem alten Stand speichert, gilt der Haken.
+alt=$(felder "$H")
+innen mensch_hakt "BELEG=$H" "FELD=$geprueft" > "$ARBEIT/mensch" &
+mensch=$!
+for _ in $(seq 60); do grep -q gesperrt "$ARBEIT/mensch" && break; sleep 0.5; done
+grep -q gesperrt "$ARBEIT/mensch" || schlecht "der Mensch setzt den Haken"
+verboten json pflegen PATCH "documents/$H/" "$(setze "$alt" "$geprueft" false)"
+wait "$mensch" || schlecht "der Mensch speichert den Haken"
+[ "$(lies test "documents/$H/" ".custom_fields[] | select(.field == $geprueft) | .value")" = true ] || offen+=("der gleichzeitig gesetzte Haken ist weg")
+gut "ein gleichzeitig gesetzter Haken bleibt"
 
 klappt json test POST workflows/ '{"name":"Aufräumen","order":9,"enabled":true,"triggers":[{"type":3}],"actions":[{"type":6}]}'
 gefahr=$(jq .id "$ARBEIT/antwort")
