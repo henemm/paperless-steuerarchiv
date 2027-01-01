@@ -66,7 +66,7 @@ beide = "Rechnungsnummer: 2031003\nKundennummer: 111111"
 erwarte("eigene Kundennummer, andere Rechnung", [beleg(text=beide)], [zahlung(zweck="Kd 111111 Rg 2031002", **fremd)], (3, (1,), "andere Nummer"))
 erwarte("eigene Kundennummer und Rechnung", [beleg(text=beide)], [zahlung(zweck="Kd 111111 Rg 2031003", **fremd)], (1,))
 erwarte("beide Nummern gleich lang, nur der Kunde genannt", [beleg(text="Rechnungsnummer: 222222\nKundennummer: 111111")], [zahlung(zweck="Kd 111111", **fremd)], (1,))
-for zusatz in ("123456 2", "123456A"):
+for zusatz in ("123456 2", "123456A", "123456 02", "123456 - 2", "123456_2", "123456+2", "123456-A", "123456 A", "123456/A1", "1 123456"):
     erwarte(f"{zusatz} ist eine andere Nummer", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck=zusatz, **fremd)], (3,))
 erwarte("Text direkt hinter der Nummer", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck="123456DATUM 10.03.2031", **fremd)], (1,))
 for ort in ("12345 MUSTERSTADT", "12345\nMusterstadt"):
@@ -86,6 +86,8 @@ erwarte("ein Wort im anderen", [beleg(absender="Rose", **ohne)], [zahlung(name="
 for absender, name in (("Sparkasse Bad Musterstadt", "Stadtkasse Bad Musterstadt"), ("Dr. Müller", "Klaus Müller"), ("Bauer", "Baur"), ("Erika Bauer", "Bauer"), ("M. Muster", "K. Muster"), ("E. Muster", "V. Muster"),
                        ("Muster GmbH", "Dr. Muster"), ("Muster Service GmbH", "Frau Muster"), ("Stadtwerke Bad Musterstadt", "Bad Musterstadt")):
     erwarte(f"{absender} ist nicht {name}", [beleg(absender=absender, **ohne)], [zahlung(name=name)], (3, (1,), "ohne Name"))
+erwarte("ein Buchstabe im Zweck ist keine Initiale", [beleg(absender="M. Muster", **ohne)], [zahlung(name="K. Muster", zweck="Zaun 12 m")], (3, (1,), "ohne Name"))
+erwarte("Initiale im Namen", [beleg(absender="M. Muster", **ohne)], [zahlung(name="Muster M")], (2,))
 erwarte("Titel nur auf dem Beleg", [beleg(absender="Dr. med. Erika Muster", **ohne)], [zahlung(name="Erika Muster")], (2,))
 erwarte("Verein ohne Rechtsform", [beleg(absender="Musterwald e. V.", **ohne)], [zahlung(name="Musterwald")], (2,))
 erwarte("nur Allerweltswörter mehr", [beleg(absender="Deutsche Blau GmbH", **ohne)], [zahlung(name="Blau")], (2,))
@@ -93,7 +95,7 @@ erwarte("zusammengeschrieben", [beleg(absender="Grün Garten", **ohne)], [zahlun
 erwarte("Rechnungsnummer einer anderen Rechnung", [beleg()], [zahlung(zweck="RE-2031-0999")], (3, (1,), "andere Nummer"))
 erwarte("Kundennummer eines anderen Vertrags", [beleg(text="Kundennummer 111111")], [zahlung(zweck="KD 222222")], (3, (1,), "andere Nummer"))
 for nummer, zweck in (("RE-2031-0815", "Rechnung 2031-0999"), ("RE-2031-0815", "RG-2031-0999"), ("2031-999", "2031-1000"), ("815123 1 von 2", "Rechnung 815999"),
-                      ("20315 Datum: 10.03.2031", "Rechnung 20399"), ("20315 Seite 1", "Rechnung 20399")):
+                      ("20315 Datum: 10.03.2031", "Rechnung 20399"), ("20315 Seite 1", "Rechnung 20399"), ("2031003", "2031002/111111"), ("2031003", "111111-2031002"), ("2031003", "2031002-1")):
     erwarte(f"{zweck} statt {nummer}", [beleg(text=f"Rechnungsnummer: {nummer}")], [zahlung(zweck=zweck)], (3, (1,), "andere Nummer"))
 erwarte("am 60. Tag", [beleg(**ohne)], [zahlung(tage=60)], (2,))
 erwarte("am 61. Tag", [beleg(**ohne)], [zahlung(tage=61)], (0,))

@@ -78,11 +78,13 @@ def rufname(absender):
 @lru_cache(maxsize=None)
 def nennt(absender, zahlung):
     """Alle unterscheidenden Wörter stehen in der Zahlung, auch zusammengeschrieben. Ein einzelnes Wort muss der ganze Name sein,
-    und „Muster GmbH“ ist nicht „Frau Muster“."""
+    „Muster GmbH“ ist nicht „Frau Muster“, und eine Initiale zählt nur im Namen, nicht im Zweck."""
     name, ziel = rufname(absender), woerter(f"{zahlung.name} {zahlung.zweck}")
     if len(name) < 2:
         zusatz = [set(woerter(n or "")) - set(name) for n in (absender, zahlung.name)]
         return bool(name) and name == rufname(zahlung.name) and (not all(zusatz) or bool(zusatz[0] & zusatz[1]))
+    if {w for w in name if len(w) == 1} - set(woerter(zahlung.name)):
+        return False
     return set(name) <= set(ziel) or "".join(name) in {*ziel, *map("".join, zip(ziel, ziel[1:]))}
 
 
@@ -96,15 +98,16 @@ def nummern(text, muster):
 @lru_cache(maxsize=None)
 def genau(nummer):
     """Trennzeichen dürfen nur an den Nahtstellen abweichen, und danach darf nichts mehr zur Nummer gehören."""
-    return re.compile(r"(?<![A-Z0-9])(?<!\d[-/.])" + r"[\s./-]*".join(nummer) + r"(?![-/.]?\d| \d(?![\d.])|[A-Z](?![A-Z]))", re.I)
+    return re.compile(r"(?<![A-Z0-9])(?<!\d[-/.])(?<!\b\d )" + r"[\s./-]*".join(nummer)
+                      + r"(?![-/.]?\d| \d{1,2}(?![\d.])|\s?[-/._+]\s?\d|\s?[-/._+]?\s?[A-Z]\d*(?![A-Z0-9]))", re.I)
 
 
 @lru_cache(maxsize=None)
 def aehnlich(nummer):
-    """Jede Nummer derselben Form, auch mit anderem oder ohne Kürzel und mit einer Stelle mehr oder weniger am Ende."""
+    """Jede Nummer derselben Form, auch mit anderem oder ohne Kürzel und mit einer Stelle mehr oder weniger am Ende, auch wenn eine weitere Zahl daran hängt."""
     *vorn, letzte = nummer[nummer[0].isalpha():]
     teile = [re.sub(r"\d", r"\\d", t) for t in vorn] + [rf"\d{{{max(1, len(letzte) - 1)},{len(letzte) + 1}}}"]
-    return re.compile(r"(?<!\d)(?<!\d[-/.])" + r"[\s./-]*".join(teile) + r"(?![-/.]?\d)", re.I)
+    return re.compile(r"(?<!\d)" + r"[\s./-]*".join(teile) + r"(?!\d)", re.I)
 
 
 def traegt(zahlung, gesucht):
