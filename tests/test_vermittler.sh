@@ -45,6 +45,20 @@ gut "was der Vermittler nicht kann, lehnt er ab"
 frage stoerungen "Störungen"
 gut "Störungen und unbrauchbare Antworten sind unterscheidbar"
 
+# --- Verbrauchsprotokoll ---
+PROTOKOLL=$DATEN/verbrauch/anfragen.jsonl
+[ -s "$PROTOKOLL" ] || schlecht "das Protokoll liegt im Datenordner, trotz schreibgeschütztem Container"
+[ "$(head -n 1 "$PROTOKOLL" | jq -c '[.modell, .zweck, .ein, .cache, .aus, .gelungen]')" = '["haiku","Vorschläge",7,0,5,true]' ] ||
+    schlecht "die erste Zeile nennt die Werte von claude"
+head -n 1 "$PROTOKOLL" | jq -e '.zeit | test("[+]0[12]:00$")' >/dev/null || schlecht "die Zeit gilt für den Ort des Archivs"
+! grep -qE 'Geheimer|Größe|schluessel-der-probe' "$PROTOKOLL" || schlecht "kein Inhalt im Protokoll"
+vorher=$(wc -l < "$PROTOKOLL")
+archiv up -d --no-build --no-deps --force-recreate --wait --wait-timeout 60 vermittler 2>"$ARBEIT/start" || { nenne_startgrund; schlecht "neu anlegen"; }
+frage antworten "Antworten nach dem Neuanlegen"
+[ "$(wc -l < "$PROTOKOLL")" = $((vorher + 3)) ] || schlecht "nach dem Neuanlegen fehlt nichts und jede Anfrage steht einmal da"
+scripts/verbrauch.py "$DATEN" | grep -q Vorschläge || schlecht "der Befehl fasst zusammen"
+gut "je Anfrage eine Zeile ohne Inhalte, sie übersteht das Neuanlegen des Containers"
+
 # --- Netz und Geheimnis ---
 [ -z "$(docker port "$PROJEKT-vermittler-1")" ] || schlecht "auf dem Server ist kein Port offen"
 [ "$(docker network inspect "${PROJEKT}_ki" | jq '.[0].Internal')" = true ] || schlecht "das Netz zum Archiv führt nirgends hin"

@@ -2,6 +2,7 @@
 
 Er kennt weder Archiv noch Belege. Claude bekommt nur den Text der Anfrage, keine Werkzeuge und keine Dateien; die Form
 der Antwort bestimmt das Werkzeug, das der Aufrufer mitschickt.
+Je Anfrage an Claude kommt eine Zeile mit dem Verbrauch ins Protokoll, nie mit Inhalten.
 Der Status sagt dem Aufrufer, ob Warten hilft: 400 und 422 liegen an der Anfrage selbst, 503 an Netz, Anmeldung oder Kontingent.
 """
 
@@ -13,6 +14,7 @@ import subprocess
 import tempfile
 import time
 import uuid
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -23,6 +25,13 @@ GROESSTE_ANFRAGE = 2_000_000
 # Linux nimmt je Angabe beim Programmstart höchstens 128 KiB an.
 GROESSTE_ANGABE = 100_000
 MODELL = re.compile(r"haiku|sonnet|opus|claude-[a-z0-9.-]+")
+PROTOKOLL = Path(os.environ.get("VERMITTLER_PROTOKOLL", "/verbrauch"))
+# So viele volle Monate bleiben neben dem laufenden als einzelne Zeilen, ältere nur als Summen.
+MONATE_MIT_ZEILEN = 3
+# Daran erkennt das Protokoll den Zweck. Beide stehen so in einordnen/apps.py.
+VORGABEN_ANFANG = "Rules of this archive. They come from the archive"
+PRUEFEN_ANFANG = "Already filed by simple rules"
+verdichtet = None
 
 
 class Abgelehnt(Exception):
@@ -114,9 +123,114 @@ def lies(ausgabe, fehler, werkzeug):
     return ergebnis
 
 
+def zweck(text, werkzeug):
+    """Wozu gefragt wird, erkennbar am Werkzeug und an den festen Sätzen des Archivs."""
+    name = werkzeug and werkzeug["name"]
+    if name == "steuerfelder":
+        return "Steuerfelder"
+    if name != "DocumentClassifierSchema":
+        return "sonstiges"
+    # Die Vorgaben hängt das Archiv hinter den Beleg, deshalb zählt nur, was nach ihrem letzten Vorkommen steht.
+    _, gefunden, danach = text.rpartition(VORGABEN_ANFANG)
+    if not gefunden:
+        return "Vorschläge"
+    return "Prüfung" if PRUEFEN_ANFANG in danach else "erster Durchgang"
+
+
+def gezaehlt(ausgabe, gelungen):
+    """Eingabe, aus dem Zwischenspeicher gelesene Eingabe und Ausgabe; None, wenn Claude keinen Verbrauch nennt."""
+    unbekannt = {"ein": None, "cache": None, "aus": None}
+    try:
+        verbrauch = json.loads(ausgabe)["usage"]
+        werte = {
+            "ein": int(verbrauch.get("input_tokens") or 0) + int(verbrauch.get("cache_creation_input_tokens") or 0),
+            "cache": int(verbrauch.get("cache_read_input_tokens") or 0),
+            "aus": int(verbrauch.get("output_tokens") or 0),
+        }
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return unbekannt
+    # Nach einem Fehlschlag heißen lauter Nullen nur, dass Claude nichts gezählt hat.
+    return werte if gelungen or any(werte.values()) else unbekannt
+
+
+def summiere(zeilen, laenge):
+    """Summen je Zeitraum (7 Zeichen der Zeit für den Monat, 10 für den Tag) und je „Zweck|Modell“."""
+    summen = {}
+    for zeile in zeilen:
+        gruppe = summen.setdefault(zeile["zeit"][:laenge], {}).setdefault(
+            f"{zeile['zweck']}|{zeile['modell']}",
+            dict.fromkeys(("anfragen", "gescheitert", "unbekannt", "ein", "cache", "aus", "sekunden"), 0))
+        gruppe["anfragen"] += 1
+        gruppe["gescheitert"] += not zeile["gelungen"]
+        gruppe["unbekannt"] += zeile["ein"] is None
+        for name in ("ein", "cache", "aus"):
+            gruppe[name] += zeile[name] or 0
+        gruppe["sekunden"] = round(gruppe["sekunden"] + zeile["sekunden"], 1)
+    return summen
+
+
+def lies_protokoll(ordner):
+    """Gibt die einzelnen Zeilen und die Summen der älteren Monate zurück. Abgebrochene Zeilen zählen nicht."""
+    zeilen, monate = [], {}
+    if (ordner / "anfragen.jsonl").exists():
+        for roh in (ordner / "anfragen.jsonl").read_text(errors="replace").splitlines():
+            try:
+                zeilen.append(json.loads(roh))
+            except ValueError:
+                continue
+    if (ordner / "monate.json").exists():
+        monate = json.loads((ordner / "monate.json").read_text())
+    return zeilen, monate
+
+
+def ersetze(datei, inhalt):
+    neu = datei.with_name(f"{datei.name}.neu")
+    neu.write_text(inhalt)
+    neu.replace(datei)
+
+
+def verdichte(jetzt):
+    nummer = jetzt.year * 12 + jetzt.month - 1 - MONATE_MIT_ZEILEN
+    grenze = f"{nummer // 12:04d}-{nummer % 12 + 1:02d}"
+    zeilen, monate = lies_protokoll(PROTOKOLL)
+    alte = [z for z in zeilen if z["zeit"][:7] < grenze]
+    if not alte:
+        return
+    # Erst die Summen, dann die Zeilen kürzen: Bricht es dazwischen ab, rechnet der nächste Lauf dieselben Monate neu.
+    ersetze(PROTOKOLL / "monate.json", json.dumps(monate | summiere(alte, 7), ensure_ascii=False))
+    ersetze(PROTOKOLL / "anfragen.jsonl", "".join(json.dumps(z, ensure_ascii=False) + "\n" for z in zeilen if z["zeit"][:7] >= grenze))
+
+
+def protokolliere(angaben):
+    global verdichtet
+    try:
+        jetzt = datetime.now().astimezone()
+        zeile = json.dumps({"zeit": jetzt.isoformat(timespec="seconds")} | angaben, ensure_ascii=False)
+        with open(PROTOKOLL / "anfragen.jsonl", "a+b") as datei:
+            # Nach einem Abbruch mitten im Schreiben beginnt trotzdem eine neue Zeile.
+            if datei.tell():
+                datei.seek(-1, os.SEEK_END)
+                if datei.read(1) != b"\n":
+                    zeile = "\n" + zeile
+            datei.write(f"{zeile}\n".encode())
+        if verdichtet != (jetzt.year, jetzt.month):
+            verdichte(jetzt)
+            verdichtet = jetzt.year, jetzt.month
+    except Exception as grund:
+        # Das Protokoll ist nie ein Grund, eine Anfrage scheitern zu lassen.
+        print(f"Verbrauch nicht protokolliert: {type(grund).__name__}", flush=True)
+
+
 def beantworte(anfrage):
     modell, auftrag, text, werkzeug = zerlege(anfrage)
-    ergebnis = lies(*frage_claude(modell, auftrag, text, werkzeug), werkzeug)
+    beginn, ausgabe, gelungen = time.monotonic(), "", False
+    try:
+        ausgabe, fehler = frage_claude(modell, auftrag, text, werkzeug)
+        ergebnis = lies(ausgabe, fehler, werkzeug)
+        gelungen = True
+    finally:
+        protokolliere({"modell": modell, "zweck": zweck(text, werkzeug), **gezaehlt(ausgabe, gelungen),
+                       "sekunden": round(time.monotonic() - beginn, 1), "gelungen": gelungen})
     if werkzeug:
         angaben = json.dumps(ergebnis["structured_output"], ensure_ascii=False)
         nachricht = {"role": "assistant", "content": None, "tool_calls": [

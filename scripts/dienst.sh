@@ -155,6 +155,9 @@ starte_claude() {
 starte_ki() {
     local compose=("${compose[@]}" -f "$ZIEL/compose.vermittler.yaml")
     if ! ki_eingerichtet; then "${compose[@]}" rm --stop --force vermittler; return; fi
+    # Bestehende Archive haben den Ordner für das Verbrauchsprotokoll noch nicht.
+    [ -d "$ARCHIV_DATEN/verbrauch" ] || install -d -m 700 -o "$(stat -c %u "$ARCHIV_DATEN/konfiguration")" \
+        -g "$(stat -c %g "$ARCHIV_DATEN/konfiguration")" "$ARCHIV_DATEN/verbrauch" || return 1
     "${compose[@]}" up -d --no-build --no-deps --force-recreate --wait --wait-timeout 90 vermittler
 }
 

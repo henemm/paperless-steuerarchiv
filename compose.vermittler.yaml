@@ -26,6 +26,14 @@ services:
     # Die Netzsperre lässt nur öffentliche Namensdienste zu, der des Servers steht womöglich im eigenen Netz.
     dns: [9.9.9.9, 149.112.112.112]
     secrets: [ki]
+    # Verbrauch je Anfrage, ohne Inhalte, auf dem verschlüsselten Laufwerk. Sonst ist nichts beschreibbar.
+    volumes:
+      - type: bind
+        source: ${ARCHIV_DATEN:?}/verbrauch
+        target: /verbrauch
+        bind: {create_host_path: false}
+    environment:
+      TZ: ${ARCHIV_ZEITZONE:-Europe/Berlin}
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 5)"]
       interval: 60s
