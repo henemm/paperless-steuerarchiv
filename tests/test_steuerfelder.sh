@@ -19,7 +19,7 @@ def pruefe(gut, was):
     print(f"ok   {was}")
 
 
-for teil, mindestens, hoechstens in (("ueben", 121, 0), ("messen", 131, 6)):
+for teil, mindestens, hoechstens in (("ueben", 122, 0), ("messen", 134, 5)):
     belege = json.load(open(f"tests/steuerbelege_{teil}.json"))
     werte = {n: regeln.lies("\n".join(b["zeilen"]), date.fromisoformat(b["tag"]), b["steuer"]) for n, b in belege.items()}
     zahlen = vergleiche(belege, werte).values()
@@ -68,10 +68,32 @@ for was, text, soll in (
     ("der Stempel einer Praxis allein sagt nichts", "Dr. med. Erika Muster, Ärztin\nReinigung, Krankenkasse", fach(None)),
     ("Praxis und Behandlung sind Gesundheit", "Dr. med. Erika Muster, Ärztin\nBehandlung vom 03.02.2023", fach("Gesundheit")),
     ("ein Autor mit Doktortitel macht aus einem Fachbuch keine Arztrechnung", "Fachbuch von Dr. med. Erika Muster", fach("Arbeit")),
+    ("ein Zahlungsziel ist keine Frist", "Bitte überweisen Sie den Betrag bis zum 15.09.2025 ohne Abzug.", {"Frist": None}),
+    ("auch nicht, wenn der Tag erst in der nächsten Zeile steht", "Zahlbar bis spätestens zum\n15.09.2025 auf unser Konto", {"Frist": None}),
+    ("auch nicht „fällig am“ und nicht auf Englisch", "Der Betrag ist fällig am 15.09.2025.\nPayment due by 2025-09-15", {"Frist": None}),
+    ("der Einspruch zählt, das Zahlungsziel daneben nicht", "Zahlbar bis 20.10.2025.\nVielen Dank.\nEinspruch möglich bis 15.09.2025", {"Frist": "2025-09-15"}),
+    ("die Kündigung zählt, auch mit dem Tag in der nächsten Zeile", "Die Kündigung muss uns spätestens am\n30.11.2025 in Textform erreichen", {"Frist": "2025-11-30"}),
+    ("das Wort „Kündigung“ darf in der Zeile davor stehen", "Wir benötigen Ihre Kündigung\nbis zum 31.08.2025 schriftlich.", {"Frist": "2025-08-31"}),
+    ("Unterlagen einreichen ist eine Frist", "Die Unterlagen sind bis 31.07.2025 einzureichen", {"Frist": "2025-07-31"}),
+    ("auch „abzugeben“, obwohl „Abzug“ darin steckt", "Die Erklärung ist bis zum 31.07.2025 abzugeben", {"Frist": "2025-07-31"}),
+    ("ein Ende ohne Handlung ist keine Frist", "Preisgarantie bis 31.10.2025", {"Frist": None}),
+    ("ein gekündigter Vertrag hat keine Frist mehr", "Ihr Vertrag ist gekündigt und läuft bis 31.12.2025", {"Frist": None}),
+    ("Zahlung und Kündigung direkt um den Tag herum: offen lassen", "Bitte begleichen Sie den Beitrag\nbis zum 31.08.2025.\nKündigung siehe Rückseite", {"Frist": None}),
 ):
     ist = regeln.lies(text)
     falsch = {feld: ist.get(feld) for feld, wert in soll.items() if ist.get(feld) != wert}
     pruefe(not falsch, f"{was}: {falsch}" if falsch else was)
+
+# Aus dem Feld „Frist“ vorhandener Belege darf nur heraus, was eindeutig ein Zahlungsziel ist.
+for was, text, soll in (
+    ("„zahlbar bis“ ist ein Zahlungsziel", "Zahlbar bis 15.09.2025 ohne Abzug", True),
+    ("auch mit dem Tag in der nächsten Zeile", "Bitte überweisen Sie bis zum\n15.09.2025 den Betrag", True),
+    ("ein Einspruch ist keines", "Einspruch möglich bis 15.09.2025", False),
+    ("derselbe Tag für Zahlung und Kündigung ist keines", "Zahlbar bis 15.09.2025\nIhr Kundendienst\nSonstiges\nKündigung bis 15.09.2025", False),
+    ("ein Tag ohne Wort zur Zahlung ist keines", "Preisgarantie bis 15.09.2025\nZahlung per Lastschrift", False),
+    ("ein Tag, der nicht im Text steht, ist keines", "Zahlbar bis 16.09.2025", False),
+):
+    pruefe(regeln.ist_zahlungsziel(text, date(2025, 9, 15)) is soll, was)
 
 # Allgemeine Wörter stehen auch in Adressen und Anleitungen. Ob ein Fach ohne weiteres Zeichen feststeht, sagt die zweite Angabe.
 for was, text, soll in (

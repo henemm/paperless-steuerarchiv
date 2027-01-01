@@ -9,7 +9,7 @@
    "Lohnanteil": "803.25",
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": "2023-03-28"
+   "Frist": null
   },
   "zeilen": [
    "Farbwerk Musterstadt GmbH · Pinselgasse 4 · 00000 Musterstadt",
@@ -90,7 +90,7 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": "2024-09-30"
+   "Frist": null
   },
   "zeilen": [
    "DACHBAU HOCHHINAUS GbR",
@@ -129,7 +129,7 @@
    "Lohnanteil": "7140.00",
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": "2025-06-02"
+   "Frist": null
   },
   "zeilen": [
    "Klimaquelle Energietechnik AG",
@@ -438,7 +438,7 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": "2025-08-21"
+   "Frist": null
   },
   "zeilen": [
    "Zahnarztpraxis Dr. med. dent. Paula Muster",
@@ -654,7 +654,7 @@
    "Lohnanteil": "1025.78",
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": "2023-08-23"
+   "Frist": null
   },
   "zeilen": [
    "Grüner Daum en  Garten ser vice",

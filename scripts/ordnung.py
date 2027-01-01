@@ -52,6 +52,7 @@ EINGANG = "Eingang"
 ABLAUF_KI = "Neue Belege: Claude prüft die Einordnung"
 # Arten der Filterregeln, wie die Oberfläche von Paperless sie kennt.
 IM_EINGANG, MIT_TAG, OHNE_TAG, SUCHE, FELDABFRAGE = 5, 6, 17, 20, 42
+BIS_60_TAGE, SEIT_30_TAGEN = ("lte", "in 60 days"), ("gte", "30 days ago")
 
 
 def zusatz(art, auswahl):
@@ -71,9 +72,23 @@ def ergaenze(modell, name, **werte):
     return eintrag
 
 
-def feld_ist(feld, vergleich, wert):
+def feld_ist(feld, *bedingungen):
     # Über die Nummer des Felds, mit dem Namen bliebe der Filter in der Oberfläche leer.
-    return (FELDABFRAGE, json.dumps(["AND", [[feld.pk, vergleich, wert]]]))
+    return (FELDABFRAGE, json.dumps(["AND", [[feld.pk, vergleich, wert] for vergleich, wert in bedingungen]]))
+
+
+def stelle_fristen_um(feld):
+    """Die Ansicht zeigte früher auch alles längst Überschrittene. Ein selbst geänderter Filter bleibt, wie er ist."""
+    frueher = json.loads(feld_ist(feld, BIS_60_TAGE)[1])
+    for regel in SavedViewFilterRule.objects.filter(saved_view__name__iexact=FRISTEN, rule_type=FELDABFRAGE):
+        try:
+            unveraendert = json.loads(regel.value or "") == frueher
+        except ValueError:
+            unveraendert = False
+        if unveraendert:
+            regel.value = feld_ist(feld, BIS_60_TAGE, SEIT_30_TAGEN)[1]
+            regel.save(update_fields=["value"])
+            print(f"umgestellt: {FRISTEN}, höchstens 30 Tage überschritten")
 
 
 def lege_ansichten_an(felder, tags):
@@ -81,15 +96,16 @@ def lege_ansichten_an(felder, tags):
     spalte = {name: f"custom_field_{eintrag.pk}" for name, eintrag in feld.items()}
     # Name: Filterregeln, Spalten, Sortierung, absteigend
     inhalt = {
-        FRISTEN: ([feld_ist(feld["frist"], "lte", "in 60 days"), (OHNE_TAG, str(tags["erledigt"].pk))],
+        FRISTEN: ([feld_ist(feld["frist"], BIS_60_TAGE, SEIT_30_TAGEN), (OHNE_TAG, str(tags["erledigt"].pk))],
                   [spalte["frist"], "title", "correspondent"], spalte["frist"], False),
         PRUEFEN: ([(IM_EINGANG, "true")], ["created", "title", "correspondent"], "created", True),
-        STEUER: ([feld_ist(feld["steuerjahr"], "exact", STEUERJAHR)],
+        STEUER: ([feld_ist(feld["steuerjahr"], ("exact", STEUERJAHR))],
                  ["title", spalte["steuerkategorie"], spalte["betrag"]], "created", True),
         BERATER: ([(MIT_TAG, str(tags["für Steuerberater"].pk))], ["created", "title", spalte["betrag"]], "created", True),
         LUECKEN: ([(SUCHE, "(NOT correspondent:*) OR (NOT document_type:*)")],
                   ["created", "title", "correspondent", "documenttype"], "created", True),
     }
+    stelle_fristen_um(feld["frist"])
     for name in ANSICHTEN:
         if SavedView.objects.filter(name__iexact=name).exists():
             continue
