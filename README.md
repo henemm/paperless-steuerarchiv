@@ -267,7 +267,7 @@ Ein weiterer Zusatz holt jeden Morgen die Umsätze deiner Konten, nur lesend, ü
 6. **Verbinden:** Die Seite öffnen, „Mit der Bank verbinden“ und bei der Bank bestätigen. Zustimmung erneuern und Verbindung trennen geht ebenfalls dort. Umsätze zeigt die Seite nie.
 
 - **Meldungen** bekommt `/etc/steuerarchiv/melden`, jede einmal: 14 Tage vor dem Ende der Zustimmung, sofort, wenn sie beendet ist, und bei einer anderen Störung am dritten Tag. Den Grund nennt `journalctl -u steuerarchiv-bank`.
-- **Überwachen:** Solange eine Bank verbunden ist, steht in `/var/lib/steuerarchiv/bank-ok` der Zeitpunkt des letzten vollständigen Abrufs in Sekunden seit 1970. Ohne Verbindung fehlt die Datei.
+- **Überwachen:** Solange eine Bank verbunden ist, steht in `/var/lib/steuerarchiv/bank-ok` der Zeitpunkt des letzten vollständigen Abrufs in Sekunden seit 1970. Ohne Verbindung fehlt die Datei. Den Stand jetzt nennt `sudo docker exec steuerarchiv-bank-1 python /app/bank.py stand`, ohne den Anbieter zu fragen: `GETRENNT`, `VERBUNDEN` oder `BEENDET` und das Ende der Zustimmung, ebenfalls in Sekunden.
 - **Sofort abrufen:** `sudo systemctl start steuerarchiv-bank`. Viele Banken erlauben nur wenige Abrufe am Tag.
 - **Sichern:** Die nächtliche Sicherung nimmt die Umsätze mit.
 - **Abschalten:** zuerst auf der Seite die Verbindung trennen, dann `ARCHIV_BANK_URL` leeren und `sudo scripts/dienst.sh einrichten`. Trennen kannst du auch [beim Anbieter](https://enablebanking.com/data-sharing-consents/).

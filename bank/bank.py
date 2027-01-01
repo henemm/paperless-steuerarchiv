@@ -2,6 +2,8 @@
 
 „bank.py abrufen“ holt einmal und nennt nur das Ergebnis, nie Umsätze oder Kontonummern: OK oder die Kennung der Störung,
 das Ende der Zustimmung in Sekunden seit 1970 (0 ohne Verbindung) und die Kennung eines gescheiterten Verbindens vom letzten Tag, sonst „-“.
+
+„bank.py stand“ ist für eine Überwachung und fragt niemanden: GETRENNT, VERBUNDEN oder BEENDET, dazu das Ende der Zustimmung wie oben.
 """
 
 import json
@@ -9,7 +11,7 @@ import sys
 import time
 from datetime import UTC, date, datetime, timedelta
 
-from ablage import ablage, allein, deute, lies, merke, richte_ein, sichere, uebernimm
+from ablage import ORDNER, ablage, allein, deute, lies, merke, richte_ein, sichere, uebernimm
 from anbieter import BEENDET, Stoerung, rufe, rufe_geduldig
 
 
@@ -143,6 +145,23 @@ def abrufen():
             return ergebnis
 
 
+def ist_beendet(sitzung, stoerung):
+    return bool(sitzung) and (sitzung["bis"] < time.time() or stoerung in BEENDET)
+
+
+def stand():
+    # Öffnen legt eine fehlende Datei leer an, dann stellte richte_ein sie nicht mehr aus der Kopie her.
+    if not (ORDNER / "umsaetze.sqlite").exists():
+        sys.exit(1)
+    with ablage() as db:
+        sitzung, stoerung = lies(db, "sitzung"), lies(db, "stoerung")
+    if not sitzung:
+        return "GETRENNT 0"
+    return f"{'BEENDET' if ist_beendet(sitzung, stoerung) else 'VERBUNDEN'} {int(sitzung['bis'])}"
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["stand"]:
+    print(stand())
 if __name__ == "__main__" and sys.argv[1:] == ["abrufen"]:
     richte_ein()
     kennung = abrufen()

@@ -11,8 +11,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import anbieter
 from ablage import ablage, allein, lies, merke, richte_ein
-from anbieter import BEENDET, Stoerung
-from bank import abrufen
+from anbieter import Stoerung
+from bank import abrufen, ist_beendet
 from zustimmung import BANK, URL, beginne, loese_ein, verbinde, widerrufe
 
 ZUSTIMMUNGEN = "https://enablebanking.com/data-sharing-consents/"
@@ -99,7 +99,7 @@ def zeige_stand():
     laeuft = laeuft and bool(sitzung)
     if not anbieter.APP or not BANK:
         return "<p>Die Einrichtung ist noch nicht fertig. Hier ist im Moment nichts zu tun.</p>", False
-    beendet = bool(sitzung) and (sitzung["bis"] < time.time() or stoerung in BEENDET)
+    beendet = ist_beendet(sitzung, stoerung)
     bald = bool(sitzung) and not beendet and sitzung["bis"] < time.time() + 14 * 86400
     # Ein gescheitertes Verbinden steht nur kurz da, danach zählt wieder der Stand der Verbindung.
     teile = [melde(fehler["kennung"], "Bitte versuche es noch einmal.")] if fehler and time.time() < fehler["bis"] else []

@@ -269,7 +269,7 @@ Another add-on fetches the transactions of your accounts every morning, read-onl
 6. **Connect:** Open the page, choose „Mit der Bank verbinden“ (connect to the bank) and confirm at your bank. Renewing the consent and disconnecting are done there too. The page never shows transactions.
 
 - **Messages** go to `/etc/steuerarchiv/melden`, each one once: 14 days before the consent ends, immediately when it has ended, and on the third day of any other problem. `journalctl -u steuerarchiv-bank` states the reason.
-- **Monitoring:** As long as a bank is connected, `/var/lib/steuerarchiv/bank-ok` holds the time of the last complete fetch in seconds since 1970. Without a connection the file is missing.
+- **Monitoring:** As long as a bank is connected, `/var/lib/steuerarchiv/bank-ok` holds the time of the last complete fetch in seconds since 1970. Without a connection the file is missing. `sudo docker exec steuerarchiv-bank-1 python /app/bank.py stand` prints the current state without asking the provider: `GETRENNT` (not connected), `VERBUNDEN` (connected) or `BEENDET` (consent ended), followed by the end of the consent, also in seconds.
 - **Fetch right away:** `sudo systemctl start steuerarchiv-bank`. Many banks only allow a few fetches a day.
 - **Backups:** The nightly backup includes the transactions.
 - **Switch off:** first disconnect on the page, then empty `ARCHIV_BANK_URL` and run `sudo scripts/dienst.sh einrichten`. You can also disconnect [at the provider](https://enablebanking.com/data-sharing-consents/).
