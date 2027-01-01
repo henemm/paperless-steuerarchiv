@@ -292,6 +292,7 @@ schalte_vermittler_ein() {
 
 # Schaltet die Bankverbindung ein, zuerst ohne ihren Schlüssel. Mit einer Bank wird nichts verbunden.
 schalte_bank_ein() {
+    local ausgabe
     if systemctl is-enabled --quiet steuerarchiv-bank.timer; then schlecht "ohne Adresse ist der tägliche Abruf aus"; fi
     sed -i -e "s|^ARCHIV_BANK_URL=.*|ARCHIV_BANK_URL=https://bank.example|" -e "s|^ARCHIV_BANK_APP=.*|ARCHIV_BANK_APP=11111111-2222-3333-4444-555555555555|" \
         -e "s|^ARCHIV_BANK_NAME=.*|ARCHIV_BANK_NAME=Musterbank|" "$DATEN/konfiguration/archiv.conf"
@@ -307,6 +308,11 @@ schalte_bank_ein() {
     sudo systemctl start steuerarchiv-bank.service || schlecht "der tägliche Abruf läuft auch ohne verbundene Bank durch"
     sudo journalctl -u steuerarchiv-bank.service --no-pager | grep -q "keine Bank verbunden" || schlecht "der Abruf fragt den Container"
     [ ! -e /var/lib/steuerarchiv/bank-ok ] || schlecht "ohne verbundene Bank gibt es keinen Stempel"
+    # Als wäre eine Bank verbunden, aber noch ohne Umsätze: Die eingerichtete Fassung findet alles, was sie zum Eintragen braucht.
+    echo 1 | sudo tee /var/lib/steuerarchiv/bank-ok >/dev/null
+    ausgabe=$(sudo /usr/local/lib/steuerarchiv/bank.sh eintragen 2>&1) || schlecht "das Eintragen läuft nach dem Einrichten durch: $ausgabe"
+    [ "$ausgabe" = "Keine neue Zahlung." ] || schlecht "ohne Umsätze wird nichts eingetragen: $ausgabe"
+    sudo rm /var/lib/steuerarchiv/bank-ok
     gut "die Bankverbindung startet mit dem Dienst und ruft täglich ab, ohne sie läuft alles andere weiter"
 }
 bank_antwortet() { curl -fsS --max-time 10 -H 'Host: bank.example' http://127.0.0.1:8002/ | grep -q "Mit der Bank verbinden"; }
