@@ -263,6 +263,15 @@ Nach dem Einordnen liest Claude den Beleg ein zweites Mal und füllt die Felder 
 
 Ohne Datei gelten nur Regeln und Claude. Widersprechen sich zwei passende Einträge, zählt keiner. Ist die Datei fehlerhaft, liest Claude trotzdem weiter, und die Notiz am Beleg sagt es.
 
+**Vorhandene Belege nachtragen:** Neue Regeln und Einträge in der Liste gelten von selbst nur für neue Belege. Für die alten gibt es einen eigenen Lauf, ohne Claude. Der erste Befehl zeigt je Belegnummer, was sich ändern würde, der zweite trägt es ein:
+
+```bash
+sudo scripts/steuerfach.sh zeigen
+sudo scripts/steuerfach.sh eintragen
+```
+
+Sichere vorher, rückgängig geht es nur von Hand oder aus der Sicherung. Eingetragen werden die Steuerkategorie, auch anstelle einer von Claude, das Schlagwort „Steuer“ und ein leeres Steuerjahr. Der alte Wert steht danach als Notiz am Beleg: „Steuerfach nachgetragen: …“. Geprüfte Belege, von dir geänderte oder geleerte Felder und selbst gewählte Schlagwörter bleiben. Ein allgemeines Wort füllt nur ein leeres oder unklares Fach an Belegen mit „Steuer“. Passt nichts, bleibt der Beleg, wie er ist. Ist die Liste fehlerhaft, ändert der Lauf nichts.
+
 Alles sind Vorschläge, bis du „geprüft“ setzt. Was Claude nicht sicher liest, bleibt leer. Das und jede Abweichung von den Regeln steht als Notiz am Beleg, zum Beispiel „Claude, Steuerfelder: Betrag 1.143,00 €, die Regeln lesen 1.000,00 €; Frist offen, unsicher gelesen: 28.03.2025.“ Was du selbst eingetragen hast, bleibt; liest Claude dort etwas anderes, nennt es die Notiz. An einem Beleg, den du schon auf „geprüft“ gesetzt hast, ändert Claude nichts mehr und schreibt nur die Notiz. Ist Claude nicht erreichbar, wartet zuerst das Einordnen, bis es wieder geht. Fällt Claude erst danach aus, holt das Archiv die Felder nach, auch nach einem Neustart. Nimmst du einen Beleg während eines Ausfalls selbst aus dem Eingang, bevor Claude ihn eingeordnet hat, bleiben seine Steuerfelder leer. Meldet Claude sieben Tage nach dem Einordnen immer noch Fehler, steht am Beleg, dass die Felder nicht gelesen wurden. Jeder gelesene Beleg trägt eine Notiz „Claude, Steuerfelder: …“, notfalls „gelesen, nichts Auffälliges“. Löschst du sie, liest Claude die Felder noch einmal.
 
 ## Umsätze von der Bank
