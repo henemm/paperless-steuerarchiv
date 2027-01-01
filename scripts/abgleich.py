@@ -24,17 +24,17 @@ RECHNUNGEN = ("Rechnung", "Bescheid")
 HANDWERK = "Handwerker und Haushaltshilfe"
 GELD = re.compile(r"(?<![\d.,])([-–−]\s?)?(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?![\d,]|\.\d|\s*%)")
 DATUM = re.compile(r"\b\d{1,2}\.\s?\d{1,2}\.\s?\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b")
-WERT = r"(?:\s*(?:nummer|nr|no)\b)?[\s.:#]{0,6}((?:[A-Z]{1,6}[-/. ]?)?\d+(?:[-/. ]?[A-Z]{0,3}\d+)*)"
-POSTLEITZAHL = re.compile(r"\b\d{5} (?=[A-ZÄÖÜ][a-zäöüß]{2})")
+WERT = r"(?:\s*(?:nummer|nr|no)\b)?[\s.:#]{0,6}((?:[A-Z]{1,6}[-/. ]?)?\d+(?:[-/.]?[A-Z]{0,3}\d+| [A-Z]{0,3}\d{2,})*)"
+POSTLEITZAHL = re.compile(r"\b\d{5}\s+(?=[A-ZÄÖÜ][A-Za-zÄÖÜäöüß]{2})")
 RECHNUNG = re.compile(r"(?:rechnungs?|beleg|invoice)[- ]?(?:nummer|nr|no|number)\b" + WERT, re.I)
 KUNDE = re.compile(r"(?:(?:kunden|vertrags?|versicherungs(?:schein)?|mitglieds?|beitrags|steuer|objekt|policen)[- ]?(?:nummer|nr|konto)"
                    r"|kassenzeichen|aktenzeichen|buchungszeichen|gesch[äa]ftszeichen|vertragskonto)\b" + WERT, re.I)
 SKONTO = re.compile(r"(\d(?:[.,]\d{1,2})?)\s*%\s*skonto|skonto\D{0,20}(\d(?:[.,]\d{1,2})?)\s*%", re.I)
-ERSTATTUNG = re.compile(r"erstatt|gutschrift(?! auf)|credit note|guthaben|r[üu]ckzahlung|auszahlung", re.I)
+ERSTATTUNG = re.compile(r"erstatt|gutschrift(?!\s+auf)|credit note|guthaben|r[üu]ckzahlung|auszahlung", re.I)
 DARLEHEN = re.compile(r"darlehe?n|tilgung", re.I)
 # Rechtsformen und Wörter, die in vielen Namen stehen, unterscheiden niemanden.
 ALLERWELT = set("gmbh mbh ag kg kgaa ohg ug gbr eg ev se co inh und and der die das den dem des fur von vom zu zum zur im in am an bei mit dr med dent prof "
-                "dipl ing herr frau firma deutschland germany deutsche deutscher europe international service services gruppe group e v".split())
+                "dipl ing herr frau firma deutschland germany deutsche deutscher europe international service services gruppe group".split())
 
 
 class Beleg(NamedTuple):
@@ -72,38 +72,52 @@ def woerter(text):
 
 @lru_cache(maxsize=None)
 def rufname(absender):
-    return tuple(dict.fromkeys(w for w in woerter(absender or "") if w not in ALLERWELT and len(w) > 1))
+    return tuple(dict.fromkeys(w for w in re.sub(r"\be v\b", "", " ".join(woerter(absender or ""))).split() if w not in ALLERWELT))
 
 
 @lru_cache(maxsize=None)
 def nennt(absender, zahlung):
     """Alle unterscheidenden Wörter stehen in der Zahlung, auch zusammengeschrieben. Ein einzelnes Wort muss der ganze Name sein,
-    und der Absender darf mehr Wörter haben, etwa einen Titel."""
-    name, empfaenger, ziel = rufname(absender), rufname(zahlung.name), woerter(f"{zahlung.name} {zahlung.zweck}")
+    und „Muster GmbH“ ist nicht „Frau Muster“."""
+    name, ziel = rufname(absender), woerter(f"{zahlung.name} {zahlung.zweck}")
     if len(name) < 2:
-        return bool(name) and name == empfaenger
-    if len(empfaenger) > 1 and set(empfaenger) <= set(name):
-        return True
+        zusatz = [set(woerter(n or "")) - set(name) for n in (absender, zahlung.name)]
+        return bool(name) and name == rufname(zahlung.name) and (not all(zusatz) or bool(zusatz[0] & zusatz[1]))
     return set(name) <= set(ziel) or "".join(name) in {*ziel, *map("".join, zip(ziel, ziel[1:]))}
 
 
 @lru_cache(maxsize=None)
 def nummern(text, muster):
-    """Je Nummer hinter einer Bezeichnung zwei Suchmuster: genau diese, und jede andere derselben Form. Trennzeichen dürfen nur an ihren Nahtstellen abweichen."""
-    funde = {tuple(re.findall(r"[A-Z]+|\d+", n.upper())) for n in muster.findall(POSTLEITZAHL.sub(" | ", DATUM.sub(" | ", text)))}
-    gut = [n for n in funde if len("".join(n)) >= 5 and sum(z.isdigit() for z in "".join(n)) >= 4]
-    return tuple(tuple(re.compile(r"(?<![A-Z0-9])(?<!\d[-/.])" + r"[\s./-]*".join(teile) + r"(?![-/.]?\d)", re.I)
-                       for teile in (n, [re.sub(r"\d", r"\\d", t) for t in n])) for n in gut)
+    """Die Nummern hinter einer Bezeichnung, zerlegt in Buchstaben und Ziffern."""
+    funde = {tuple(re.findall(r"[A-Z]+|\d+", n.upper())) for n in muster.findall(DATUM.sub(" | ", text))}
+    return tuple(n for n in funde if len("".join(n)) >= 5 and sum(z.isdigit() for z in "".join(n)) >= 4)
 
 
-def traegt(zahlung, muster):
-    return any(genau.search(zahlung.zweck) for genau, _ in muster)
+@lru_cache(maxsize=None)
+def genau(nummer):
+    """Trennzeichen dürfen nur an den Nahtstellen abweichen, und danach darf nichts mehr zur Nummer gehören."""
+    return re.compile(r"(?<![A-Z0-9])(?<!\d[-/.])" + r"[\s./-]*".join(nummer) + r"(?![-/.]?\d| \d(?![\d.])|[A-Z](?![A-Z]))", re.I)
+
+
+@lru_cache(maxsize=None)
+def aehnlich(nummer):
+    """Jede Nummer derselben Form, auch mit anderem oder ohne Kürzel und mit einer Stelle mehr oder weniger am Ende."""
+    *vorn, letzte = nummer[nummer[0].isalpha():]
+    teile = [re.sub(r"\d", r"\\d", t) for t in vorn] + [rf"\d{{{max(1, len(letzte) - 1)},{len(letzte) + 1}}}"]
+    return re.compile(r"(?<!\d)(?<!\d[-/.])" + r"[\s./-]*".join(teile) + r"(?![-/.]?\d)", re.I)
+
+
+def traegt(zahlung, gesucht):
+    return any(genau(n).search(zahlung.zweck) for n in gesucht)
 
 
 def widerspricht(beleg, zahlung):
-    """Die Zahlung nennt eine andere Nummer derselben Form, gehört also wohl zu einer anderen Rechnung oder einem anderen Vertrag."""
-    muster = nummern(beleg.text, RECHNUNG) + nummern(beleg.text, KUNDE)
-    return not traegt(zahlung, muster) and any(form.search(DATUM.sub(" | ", zahlung.zweck)) for _, form in muster)
+    """Die Zahlung nennt eine andere Rechnungs- oder Kundennummer derselben Form. Die eigene Kundennummer entkräftet keine fremde Rechnungsnummer."""
+    rechnung, kunde, rest = nummern(beleg.text, RECHNUNG), nummern(beleg.text, KUNDE), DATUM.sub(" | ", zahlung.zweck)
+    for n in rechnung + kunde:
+        rest = genau(n).sub(" | ", rest)
+    fremd = () if traegt(zahlung, rechnung) else rechnung if traegt(zahlung, kunde) else rechnung + kunde
+    return any(aehnlich(n).search(rest) for n in fremd)
 
 
 def zwischen(beleg, zahlung, von, bis):
@@ -123,9 +137,9 @@ def einmalig(beleg, gleiche, passt):
 
 
 def per_nummer(beleg, gleiche):
-    rechnung = nummern(beleg.text, RECHNUNG)
+    # Hinter einem leeren Feld steht oft die Anschrift, und eine Postleitzahl ist keine Nummer.
+    rechnung, kunde = (nummern(POSTLEITZAHL.sub(" | ", beleg.text), muster) for muster in (RECHNUNG, KUNDE))
     treffer = [z for z in gleiche if traegt(z, rechnung) and (beleg.tag is None or zwischen(beleg, z, -31, 400))]
-    kunde = nummern(beleg.text, KUNDE)
     return (treffer, len(treffer) == 1) if treffer else einmalig(beleg, gleiche, lambda z: traegt(z, kunde))
 
 
@@ -189,7 +203,8 @@ def ordne(belege, umsaetze):
         je_betrag[z.betrag].append(z)
     mit = {b.nummer: b for b in belege if b.betrag}
     gleiche = {n: [z for z in je_betrag[b.betrag] if erlaubt(b, z)] for n, b in mit.items()}
-    sicher = {n: Treffer(1, "Nummer", (z,)) for n, z in eindeutige({n: per_nummer(b, gleiche[n]) for n, b in mit.items()}).items()}
+    sicher = {n: Treffer(1, "Nummer", (z,)) for n, z in eindeutige({n: per_nummer(b, gleiche[n]) for n, b in mit.items()}).items()
+              if not widerspricht(mit[n], z)}
     namen = {n: einmalig(b, gleiche[n], lambda z, b=b: nennt(b.absender, z)) for n, b in mit.items() if n not in sicher}
     vergeben = {t.zahlungen[0].nummer for t in sicher.values()}
     sicher |= {n: Treffer(2, "Name", (z,)) for n, z in eindeutige(namen).items() if z.nummer not in vergeben and not z.eingang and not widerspricht(mit[n], z)}
