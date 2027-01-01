@@ -70,4 +70,16 @@ done
 reste=$(archiv exec -T webserver find /tmp/paperless /usr/src/paperless/consume -type f ! -name import.sperre)
 [ -z "$reste" ] || schlecht "keine Reste nach dem Import ($reste)"
 gut "Doppeltes und Defektes wird gemeldet, gleiche Namen stören sich nicht, es bleiben keine Reste"
+
+# --- Was im Papierkorb liegt, kommt beim nächsten Senden nicht zurück ---
+D=$ARBEIT/dritter
+mkdir "$D"
+cp "$B/Dachreparatur.pdf" "$D/noch ein Name.pdf"
+curl -sS -f -K "$ARBEIT/anmeldung" -X DELETE "$ADRESSE/api/documents/$(frage Dachrinne | jq '.results[0].id')/" || schlecht "Beleg in den Papierkorb legen"
+[ "$(frage Dachrinne | jq .count)" = 0 ] || schlecht "im Papierkorb ist der Beleg nicht mehr auffindbar"
+ausgabe=$(importieren "$D") || schlecht "erneutes Senden ($ausgabe)"
+[[ "$ausgabe" == *"schon vorhanden: noch ein Name.pdf (als „Dachreparatur"*"liegt im Papierkorb)"*"Ergebnis: 0 eingelesen, 1 schon vorhanden"* ]] || schlecht "Meldung zum Papierkorb ($ausgabe)"
+[ "$(frage Dachrinne | jq .count)" = 0 ] || schlecht "Verschobenes kommt nicht zurück"
+[ "$(curl -sS -K "$ARBEIT/anmeldung" "$ADRESSE/api/trash/" | jq .count)" = 1 ] || schlecht "der Papierkorb bleibt unverändert"
+gut "was im Papierkorb liegt, kommt auch unter anderem Namen nicht zurück"
 echo "Alle Prüfungen bestanden."
