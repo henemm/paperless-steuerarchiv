@@ -78,6 +78,7 @@ gut "nach einem gelungenen Abruf beginnt alles von vorn"
 
 ruft_ab gestoert "EXPIRED_SESSION $SPAETER -"
 ruft_ab gestoert "EXPIRED_SESSION $SPAETER -"
+[ ! -e "$STAND/bank-stoerung" ] || schlecht "das Ende der Zustimmung schließt die laufende Störung ab"
 gemeldet 3 "eine beendete Zustimmung wird sofort und einmal gemeldet, auch nach einer anderen Störung"
 nennt "ist beendet"
 nennt https://archiv.example:8443/
@@ -105,6 +106,7 @@ ruft_ab gestoert "WIDERRUF_OFFEN 0 -"
 [ ! -e "$STAND/bank-ok" ] || schlecht "getrennt gibt es keinen Stempel, auch wenn der Widerruf noch aussteht"
 ruft_ab gut "OK $SPAETER -"
 ruft_ab gut "OK 0 -"
+ruft_ab gut "EXPIRED_SESSION 0 -"
 [ -z "$(find "$STAND" -type f)" ] || schlecht "während des Abrufs getrennt: $(find "$STAND" -type f)"
 gemeldet 0 "ohne Verbindung gibt es keine Meldung"
 gut "ohne Verbindung ist Ruhe, auch für eine Überwachung"
@@ -121,6 +123,8 @@ ruft_ab gut "OK $SPAETER -"
 gemeldet 1 "eine frische Zustimmung meldet nichts"
 ruft_ab gestoert "ASPSP_ERROR $((BALD + 60)) -"
 gemeldet 2 "die nächste Zustimmung bekommt ihre eigene Erinnerung, auch während einer Störung"
+ruft_ab gut "NICHT_VERBUNDEN 0 -"
+[ ! -e "$STAND/bank-erinnert" ] || schlecht "nach dem Trennen bleibt kein Merker der Erinnerung"
 gut "an jede Zustimmung wird vor ihrem Ende einmal erinnert"
 
 : > "$MELDUNGEN"
@@ -140,10 +144,10 @@ touch "$ARBEIT/ohne-docker"
 ruft_ab gestoert "OK $SPAETER -"
 rm "$ARBEIT/ohne-docker"
 [ -s "$STAND/bank-stoerung" ] || schlecht "auch ohne Docker beginnt die Frist"
-for merker in 'gestoert 17' 'abc def' ''; do
+for merker in 'gestoert 17' 'abc def' '' 999999999999; do
     printf %s "$merker" > "$STAND/bank-stoerung"
     ruft_ab gestoert "ASPSP_ERROR $SPAETER -"
-    [[ "$(cat "$STAND/bank-stoerung")" =~ ^[0-9]+$ ]] || schlecht "ein beschädigter Merker „$merker“ wird ersetzt: $(cat "$STAND/bank-stoerung")"
+    [[ "$(cat "$STAND/bank-stoerung")" =~ ^[0-9]{10}$ ]] || schlecht "ein beschädigter Merker „$merker“ wird ersetzt: $(cat "$STAND/bank-stoerung")"
 done
 gemeldet 1 "ein beschädigter Merker meldet nichts zu früh"
 seit_stunden 47

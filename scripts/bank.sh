@@ -50,7 +50,8 @@ melde_einmal() {
 merke_stoerung() {
     local seit
     seit=$(cat "$STOERUNG" 2>/dev/null) || true
-    if ! [[ "$seit" =~ ^[0-9]{1,12}$ ]]; then
+    # Auch ein Beginn in der Zukunft ist beschädigt, mit ihm käme nie eine Meldung.
+    if ! [[ "$seit" =~ ^[0-9]{1,12}$ ]] || (( 10#$seit > EPOCHSECONDS )); then
         seit=$EPOCHSECONDS
         echo "$seit" > "$STOERUNG"
     fi
@@ -66,17 +67,17 @@ erinnere() {
 abrufen() {
     local container ausgabe='' kennung bis verbinden adresse=''
     mkdir -p "$STAND"
-    container=$(docker ps -q --filter label=com.docker.compose.project=steuerarchiv --filter label=com.docker.compose.service=bank) || container=''
+    container=$(timeout 60 docker ps -q --filter label=com.docker.compose.project=steuerarchiv --filter label=com.docker.compose.service=bank) || container=''
     if [ -n "$container" ]; then
         # Die Adresse der Seite, für die Meldungen.
-        adresse=$(docker exec "$container" printenv BANK_URL)/ || adresse=''
+        adresse=$(timeout 60 docker exec "$container" printenv BANK_URL)/ || adresse=''
         # Bei einer Störung endet der Befehl mit Fehler und nennt ihre Kennung.
         ausgabe=$(timeout 100m docker exec "$container" python /app/bank.py abrufen 2>/dev/null) || true
     fi
     [[ "$ausgabe" =~ ^[A-Z0-9_]+\ [0-9]{1,12}\ ([A-Z0-9_]+|-)$ ]] || ausgabe='ABRUF_GESCHEITERT - -'
     read -r kennung bis verbinden <<< "$ausgabe"
     # Währenddessen getrennt.
-    [ "$kennung $bis" != 'OK 0' ] || kennung=NICHT_VERBUNDEN
+    [[ ! "$kennung $bis" =~ ^(OK|.*SESSION.*)\ 0$ ]] || kennung=NICHT_VERBUNDEN
     [ "$verbinden" = - ] || echo "Zuletzt ist das Verbinden gescheitert: $verbinden"
     # Ohne Verbindung gibt es nichts zu überwachen.
     [ "$bis" != 0 ] || rm -f "$STEMPEL"
