@@ -327,7 +327,7 @@ for text, soll in (
         "Erika Beispiel-\nMuster", "Erika Beispiel - Muster", "Erika Beispiel -Muster", "Erika Beispiel – Muster", "Erika Beispiel‐Muster", "Hans Tom Beispiel", "HANS TOM BEISPIEL",
         "Marie Erika Beispiel", "Beispiel, Erika Marie", "Müller Beispiel, Tom", "Lea und Tom Beispiel", "Herrn und Frau Tom Beispiel", "Dr. Tom Beispiel",
         "Ihr Ansprechpartner: Tom Beispiel", "Mit freundlichen Grüßen\nKarl Beispiel", "Praxis Dr. Tom Beispiel", "Tom Beispiel GmbH")),
-    ("Patient: Tom Beispiel\n\nErika Beispiel", "Tom"), ("Tom Beispiel\nMit freundlichen Grüßen\nKarl Beispiel", "Tom"), ("Tom Beispiel\nIhre Ansprechpartnerin: Frau Erika Beispiel", "Tom"),
+    ("Patient: Tom Beispiel\n\nErika Beispiel", "Tom"), ("Tom Beispiel\nMit freundlichen Grüßen\nKarl Beispiel", None), ("Tom Beispiel\nIhre Ansprechpartnerin: Frau Erika Beispiel", None),
     ("Erika Beispiel - Birkenpfad 3", "Erika"), ("Tom Beispiel\nZahler: T. Beispiel", "Tom"), ("Leon Beispiel\nfür L. Beispiel", "Leon"), ("Herrn und Frau\nTom und Erika Beispiel", "gemeinsam"),
     ("Tom + Erika Beispiel", "gemeinsam"), ("T.Beispiel", "Tom"),
 ):
@@ -336,8 +336,29 @@ for text, soll in (
 for text in ("Tom und Erika Beispiel\nfür das Kind Leon Jahresbetrag", "Tom Beispiel\nKind: Lea Beispiel", "Kind: Max Muster\nRechnung an Tom Beispiel", "Kind: Leon Muster, Erziehungsberechtigt: Tom Beispiel"):
     ist = person.person(wir, None, None, "Kinder", text)
     pruefe(ist is None, f"Person, ein Kind ohne bekannten Namen bleibt offen: {text!r}" + (f": {ist}" if ist else ""))
+# Der Brief geht an Tom, gemeint ist jemand anderes: Die Anschrift allein genügt dann nicht.
+brief = "Herrn Tom Beispiel\nBirkenpfad 3\n00000 Musterstadt\n\n"
+for zeile in (
+    "Beispiel, Anna  geb. 01.01.2014", "Name, Vorname: Beispiel, Anna", "BEISPIEL ANNA", "Leistungsempfänger: Beispiel Anna", "Leistungen für: Beispiel, Anna", "Patient (Name, Vorname): Beispiel, Anna",
+    "Mit freundlichen Grüßen\nIhre Gesundkasse\n\nAnlage\nVersicherte Person: Erika Beispiel", "Viele Grüße\nIhr Team\n\nBescheinigung für Erika Beispiel", "Viele Grüße\nIhr Team\nBescheinigung für Erika Beispiel",
+    "Behandlung in unserer Praxis\nErika Beispiel", "Patient Anna", "Patientin\nAnna", "für das Kind Anna", "für Ihre Tochter Anna", "Rechnung für die Behandlung von Anna", "Behandelte Person: Anna",
+    "Schüler: Max", "Reisende: Anna Muster", "versichert: Anna Muster", "Patientin, geb. am 1.1.2000: Anna Muster", "für Émilie Beispiel", "Kind: Şule Beispiel", "Rechnung an\nAnna\nBeispiel",
+):
+    ist = person.person(wir, None, None, None, brief + zeile)
+    pruefe(ist in (None, "Erika") if "Versicherte Person: Erika" in zeile else ist is None, f"Person, der Brief an Tom meint jemand anderen: {zeile!r}" + (f": {ist}" if ist else ""))
+for text, fach_, soll in (
+    ("Spende von Anna\nund Tom Beispiel", None, None),
+    # Nach der Rolle steht eine Person, in der nächsten Zeile schon die nächste Angabe.
+    ("Versicherte Person: Erika Beispiel\nHerrn Tom Beispiel", None, None), ("Patient: Leon Beispiel\nErika Beispiel, Birkenpfad 3", None, None), ("Kind: Leon Beispiel\nTom Beispiel", "Kinder", None),
+    ("Versicherungsnehmer     Versicherte Person\nTom Beispiel     Erika Beispiel", None, None), ("Versicherungsnehmer Versicherte Person\nTom Beispiel Anna Muster", None, None),
+    ("Zuwendender:\nTom Beispiel\nund Erika Beispiel", None, "gemeinsam"), ("Versicherte Person\nErika Beispiel", None, "Erika"), ("Versicherte Person: Erika Beispiel\nIhr Kind Anna ist mitversichert", None, None),
+    ("Versicherte Person: Erika Beispiel\nDie versicherte Person zahlt nichts.", None, "Erika"),
+    (brief + "Sehr geehrter Herr Beispiel,\nwir danken für Ihren Auftrag.\nMit freundlichen Grüßen\nMax Muster", None, "Tom"), (brief + "Mitglied: Tom Beispiel", None, "Tom"),
+):
+    ist = person.person(wir, None, None, fach_, text)
+    pruefe(ist == soll, f"Person, wer gemeint ist: {text!r}" + ("" if ist == soll else f": {ist}"))
 andere = {"personen": [{"person": "Erika", "namen": ["Prof. Dr. Erika Weiß"]}, {"person": "Jörg", "namen": ["Jörg Weiß"]}], "zuordnung": []}
-for text, soll in (("Prof. Dr. Erika Weiß", "Erika"), ("Frau Erika Weiß", "Erika"), ("WEISS, ERIKA", "Erika"), ("Jo\u0308rg Weiß", "Jörg"), ("Jörg Weiß\nfür Erika", None), ("Jörg und Erika Weiß", "gemeinsam")):
+for text, soll in (("Prof. Dr. Erika Weiß", "Erika"), ("Frau Dr. Erika Weiß", "Erika"), ("Frau Erika Weiß", "Erika"), ("WEISS, ERIKA", "Erika"), ("Jo\u0308rg Weiß", "Jörg"), ("Jörg Weiß\nfür Erika", None), ("Jörg und Erika Weiß", "gemeinsam")):
     ist = person.person(andere, None, None, None, text)
     pruefe(ist == soll, f"Person, Titel und Umlaute: {text!r}" + ("" if ist == soll else f": {ist}"))
 kind = "Tom und Erika Beispiel\nfür das Kind Leon Beispiel"
@@ -372,7 +393,7 @@ with tempfile.TemporaryDirectory() as ordner:
                    {"personen": [gut], "zuordnung": [{"fach": "Arbeit"}]}, {"personen": [gut], "zuordnung": [{"fach": "Arbeit", "person": "Erika"}]},
                    {"personen": [gut], "zuordnung": [{"fach": " ", "person": "Tom"}]}, {"personen": [gut], "zuordnung": [{"absendr": "A", "fach": "B", "person": "Tom"}]},
                    {"personen": [gut | {"person": "Gemeinsam"}]}, {"personen": [gut | {"person": "Tom "}]}, {"personen": [gut, {"person": "tom", "namen": ["Erika Beispiel"]}]},
-                   {"personen": [gut, {"person": "Karl", "namen": ["Dr. Tom Beispiel"]}]}):
+                   {"personen": [gut, {"person": "Karl", "namen": ["Dr. Tom Beispiel"]}]}, {"personen": [gut | {"namen": ["Dr. Tom"]}]}):
         open(datei, "w").write(json.dumps(kaputt))
         try:
             person.lade(datei)
@@ -382,6 +403,11 @@ with tempfile.TemporaryDirectory() as ordner:
     open(datei, "w").write('{"personen": [{"person": "Tom", "person": "Erika", "namen": ["Tom Beispiel"]}]}')
     try:
         sys.exit(f"FEHLT eine doppelte Angabe fällt auf: {person.lade(datei)}")
+    except ValueError:
+        pass
+    open(datei, "w").write("[" * 200_000)
+    try:
+        sys.exit(f"FEHLT eine endlos verschachtelte Datei fällt auf: {person.lade(datei)}")
     except ValueError:
         pass
     print("ok   ein Fehler in den Personen fällt auf")

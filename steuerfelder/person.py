@@ -20,17 +20,23 @@ ANGABEN = ("absender", "art", "fach")
 FREMD = "\ue000"
 ZEICHEN = 0xE001
 WER = "[\ue001-\uf8ff]"
+FUELL = r"(?:[^\w\n\ue000-\uf8ff]|\n|\b(?:Name|Herrn?|Frau)\b){0,20}"
 # Über eine Leerzeile hinweg gehören zwei Namen nicht zusammen.
 GRUPPE = rf"{WER}(?:(?:[^\S\n]|\n(?![^\S\n]*\n)|[,;&+/]|\bund\b|\bu\.|\bHerrn?\b|\bFrau\b)*{WER})*"
 LUECKE = r"(?:[^\S\n]+|[^\S\n]*\n[^\S\n]*)"
 UND = r"(?:und\b|u\.|&|\+)"
 ROLLE = r"Versicherte[rn]?(?: Person)?|Patient(?:in)?|Arbeitnehmer(?:in)?|Teilnehmer(?:in)?|Spender(?:in)?|Zuwendende[nr]?"
+# Nennt der Beleg nach einem dieser Wörter niemanden, den die Einstellung kennt, geht der Brief womöglich nur an ein Mitglied.
+KIND = r"Kind(?:es)?|(?<!&)(?<!& )(?<!&  )Sohn|Tochter|Schüler(?:in)?"
+WEM = rf"{ROLLE}|{KIND}|Reisende[rn]?|Mitglied|Behandelte[rn]?(?: Person)?|Behandlung von|(?:Leistung(?:en)?|Bescheinigung) für|Leistungsempfänger(?:in)?|versichert(?=\s*:)"
 # Steht ein anderes großes Wort vor dem Namen, ist es wohl ein weiterer Vorname: „Hans Tom Beispiel“.
 ANREDE = rf"An|Für|Von|Bei|Zu|Mit|Herrn?|Frau|Familie|Fam\.|Eheleute|Tag|Hallo|Liebe[rs]?|Passenger|Name|Kind|Sohn|Tochter|Kund(?:e|in)|Mitglied|Empfänger(?:in)?|Rechnung|{ROLLE}"
-WORT = r"[A-ZÄÖÜ][\w’'-]*\.?"
-DAVOR = rf"(?<![\w-])(?!(?i:{ANREDE})[^\S\n]){WORT}[^\S\n]{{1,2}}(?:{UND}[^\S\n]{{1,2}})?"
+GROSS = "".join(z for z in map(chr, range(0x1F00)) if z.isupper())
+WORT = rf"[{GROSS}][\w’'-]*\.?"
+ZWEIFEL = rf"\b(?:{WEM})\b(?!-|{FUELL}{WER})(?:[^\n]{{0,60}}:|{LUECKE}(?-i:[{GROSS}]))"
+DAVOR = rf"(?<![\w-])(?!(?i:{ANREDE})[^\S\n]){WORT}(?:[^\S\n]{{1,2}}|{LUECKE}{UND}{LUECKE})"
 DANACH = r"[^\S\n]*[-–—‐‑]\s*(?!\w+\.?\s*\d)[^\W\d_]"
-# Wer für den Absender steht, dem gehört der Beleg nicht.
+# Wer für den Absender steht, dem gehört der Beleg wohl nicht.
 DIENST = r"(?:Ansprechpartner|Ansprechperson|Sachbearbeiter|Bearbeiter|Berater|Kundenberater|Inhaber|Geschäftsführer)(?:in)?|Praxis|Kanzlei|Firma|gez\.|i\.\s?[AV]\."
 GRUSS = rf"\bGr(?:ü|ue)(?:ß|ss)e?n?\b[^{FREMD}-\uf8ff]{{0,80}}?"
 FIRMA = r"\s*(?:GmbH|gGmbH|mbH|AG|KG|OHG|UG|GbR|e\.\s?K\.|& (?:Co|Söhne|Partner))(?!\w)"
@@ -47,12 +53,23 @@ def _einmal(paare):
     return dict(paare)
 
 
-def _ohne_titel(name):
-    """„Dr. Erika Beispiel“ heißt auf vielen Belegen nur „Erika Beispiel“. „E. Beispiel“ bleibt."""
+def _formen(name):
+    """„Prof. Dr. Erika Beispiel“ heißt auf vielen Belegen „Dr. Erika Beispiel“ oder nur „Erika Beispiel“. „E. Beispiel“ bleibt."""
     worte = name.split()
+    formen = [" ".join(worte)]
     while len(worte) > 2 and (worte[0].endswith(".") or worte[0].casefold() in ("dr", "prof")):
         worte = worte[1:]
-    return " ".join(worte)
+        formen.append(" ".join(worte))
+    return formen
+
+
+def _ohne_titel(name):
+    return _formen(name)[-1]
+
+
+def _voll(name):
+    """Ein Vorname allein träfe auch Fremde, auch mit Titel. „Nachname, Vorname“ findet sich selbst."""
+    return _text(name) and len(name.split()) > 1 and "," not in name and name.split()[-2].casefold().strip(".") not in ("dr", "prof")
 
 
 def lade(datei=DATEI):
@@ -61,6 +78,8 @@ def lade(datei=DATEI):
         inhalt = json.loads(Path(datei).read_text("utf-8"), object_pairs_hook=_einmal)
     except FileNotFoundError:
         return None
+    except RecursionError:
+        raise ValueError("die Datei ist zu tief verschachtelt") from None
     if not isinstance(inhalt, dict) or not inhalt.keys() <= {"personen", "zuordnung"}:
         raise ValueError("erwartet werden „personen“ und „zuordnung“")
     personen, zuordnung = inhalt.get("personen"), inhalt.setdefault("zuordnung", [])
@@ -71,8 +90,8 @@ def lade(datei=DATEI):
         gut = isinstance(eintrag, dict) and eintrag.keys() == {"person", "namen"} and _text(eintrag["person"])
         wer = eintrag["person"] if gut else ""
         namen = eintrag["namen"] if gut and isinstance(eintrag["namen"], list) else []
-        # Ein Vorname allein träfe auch Fremde, derselbe Name bei zweien träfe den Falschen. „Nachname, Vorname“ findet sich selbst.
-        if not namen or not all(_text(n) and len(n.split()) > 1 and "," not in n for n in namen) or vergeben & {schlicht(_ohne_titel(n)) for n in namen}:
+        # Derselbe Name bei zweien träfe den Falschen.
+        if not namen or not all(map(_voll, namen)) or vergeben & {schlicht(_ohne_titel(n)) for n in namen}:
             raise ValueError(f"Person {nummer} ist unvollständig, doppelt oder falsch geschrieben")
         if wer != GEMEINSAM and (wer != wer.strip() or schlicht(wer) in map(schlicht, bekannt)):
             raise ValueError(f"Person {nummer} ist doppelt oder falsch geschrieben")
@@ -124,7 +143,7 @@ def _markiere(einstellung, text):
         wer[zeichen] = eintrag["person"]
         for name in (unicodedata.normalize("NFC", n) for n in eintrag["namen"]):
             kurz = _ohne_titel(name)
-            namen |= {name: zeichen, kurz: zeichen}
+            namen |= dict.fromkeys(_formen(name), zeichen)
             if eintrag["person"] != GEMEINSAM and not kurz.split()[0].endswith("."):
                 vornamen[kurz.split()[0], kurz.split()[-1]] = zeichen
     text = re.sub(f"[{FREMD}-\uf8ff]", " ", unicodedata.normalize("NFC", text))
@@ -143,8 +162,8 @@ def _markiere(einstellung, text):
 
 
 def _trenne_fremde(text, vornamen):
-    """Nimmt heraus, wer für den Absender steht, und setzt FREMD für alle, die einem Mitglied nur ähneln."""
-    text = re.sub(rf"(?:\b(?:{DIENST})(?!\w)(?:\W|\b(?:Ihre?|Herrn?|Frau|Dr|Prof)\b){{0,30}}|{GRUSS}){GRUPPE}|{WER}{FIRMA}", " ", text)
+    """Setzt FREMD für alle, die für den Absender stehen oder einem Mitglied nur ähneln."""
+    text = re.sub(rf"(?:\b(?:{DIENST})(?!\w)(?:\W|\b(?:Ihre?|Herrn?|Frau|Dr|Prof)\b){{0,30}}|{GRUSS}){GRUPPE}|{WER}{FIRMA}", FREMD, text)
     text = re.sub(rf"{DAVOR}{WER}|{WER}{DANACH}", FREMD, text)
     ehepaar = rf"\b(?:Herrn?\s+{UND}\s+Frau|Frau\s+{UND}\s+Herrn?)\s+({GRUPPE})"
     text = re.sub(ehepaar, lambda m: m[0] if len(set(re.findall(WER, m[1]))) > 1 else FREMD, text)
@@ -155,8 +174,13 @@ def _trenne_fremde(text, vornamen):
         return " " if len(passend) == 1 and passend <= set(text) else FREMD
 
     nachnamen = "|".join({_wort(n) for _, n in vornamen})
+    if not nachnamen:
+        return text
     davor = rf"(?<![\w-])(?!(?i:{ANREDE}|Dr\.|Prof\.)[^\S\n])({WORT})[^\S\n]{{0,2}}"
-    return re.sub(rf"{davor}(?<!\w)(?i:{nachnamen})(?!-?\w)", rest, text) if nachnamen else text
+    text = re.sub(rf"{davor}(?<!\w)(?i:{nachnamen})(?!-?\w)", rest, text)
+    # Ein Nachname ohne Anrede gehört zu einem Vornamen, den niemand kennt: „Beispiel, Anna“.
+    anrede = r"\b(?:Herrn?|Hr\.|Frau|Fr\.|Familie|Fam\.|Eheleute|Dr\.|Prof\.)\s+"
+    return re.sub(rf"({anrede})?(?<![\w-])(?:{nachnamen})(?!-?\w)", lambda m: m[0] if m[1] else FREMD, text, flags=re.I)
 
 
 def _nennt(text, vorname, nachname):
@@ -170,9 +194,15 @@ def _nennt(text, vorname, nachname):
 def _rollen(fach, text):
     """Wer als Patient, versicherte Person und so weiter dasteht: Gruppen bekannter Namen, leer bei einem unbekannten."""
     rolle = ROLLE + (r"|Kind(?:es)?" if fach == "Kinder" else "")
-    fuell = r"(?:[^\w\n\ue000-\uf8ff]|\n|\b(?:Name|Herrn?|Frau)\b){0,20}"
-    unbekannt = rf"[^\w\n]{{0,3}}:{fuell}[^\W\d_]|{LUECKE}(?-i:{WORT}[^\S\n]{{1,2}}{WORT})|{fuell}{FREMD}"
-    return re.findall(rf"\b(?:{rolle})\b(?:{fuell}({GRUPPE})|{unbekannt})", text, flags=re.I)
+    unbekannt = rf"[^\w\n]{{0,3}}:{FUELL}[^\W\d_]|{LUECKE}(?-i:{WORT}[^\S\n]{{1,2}}{WORT})|{FUELL}{FREMD}"
+
+    def sicher(treffer):
+        weg, gruppe = treffer[1] or "", treffer[2] or ""
+        # Steht der Name erst in der nächsten Zeile, kann die Rolle ein Spaltenkopf sein. Zwei Namen gehören nur mit „und“ beide dazu.
+        spalte = "\n" in weg and ":" not in weg and text[:treffer.start()].rpartition("\n")[2].strip()
+        return "" if spalte or not all(re.search(UND, l, re.I) for l in re.split(WER, gruppe)[1:-1]) else gruppe
+
+    return [sicher(t) for t in re.finditer(rf"\b(?:{rolle})\b(?:({FUELL})({GRUPPE})|{unbekannt})", text, flags=re.I)]
 
 
 def aus_namen(einstellung, fach, text):
@@ -186,9 +216,12 @@ def aus_namen(einstellung, fach, text):
 
     rollen = _rollen(fach, text)
     if rollen:
+        # „Ihr Kind Anna ist mitversichert“: Der Beleg betrifft noch jemanden.
+        if re.search(rf"\b(?:{KIND})[^\S\n]+(?-i:{WORT})", text, re.I):
+            return None
         personen = {gemeint(r) if r else None for r in rollen}
         return personen.pop() if len(personen) == 1 else None
-    if FREMD in text or not re.search(WER, text):
+    if FREMD in text or not re.search(WER, text) or re.search(ZWEIFEL, text, re.I):
         return None
     genannt = {wer[z] for z in re.findall(WER, text)} | {wer[z] for name, z in vornamen.items() if _nennt(text, *name)}
     if len(genannt) == 1:
