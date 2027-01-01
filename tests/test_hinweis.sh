@@ -278,7 +278,7 @@ offen=()
 ki_ablauf() { innen <<< "from documents.models import Workflow, WorkflowAction as A; assert Workflow.objects.filter(actions__type=A.WorkflowActionType.APPLY_AI_SUGGESTIONS).update(enabled=$1) == 1" || schlecht "Ablauf für Claude umschalten"; }
 ki_ablauf False
 lege_ab KENNWORTWEG KENNWORTOFFEN
-finde KENNWORTWEG && finde KENNWORTOFFEN || schlecht "ohne Einordnen kommen Belege ins Archiv"
+for wort in KENNWORTWEG KENNWORTOFFEN; do finde "$wort" || schlecht "ohne Einordnen kommen Belege ins Archiv"; done
 ki_ablauf True
 # Wie an der Oberfläche: Hinweis und Schlagwörter in einem Zug gespeichert, „Eingang“ ist danach weg.
 ohne_eingang() {
