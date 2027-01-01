@@ -43,15 +43,18 @@ def zeige_ansichten(konten):
 def zeige_vorschlaege(konten):
     """Mit eingeschalteter KI zeigt die Oberfläche von Haus aus nur deren Vorschläge, nicht die des eingebauten Lernens.
 
-    Je Konto einmal auf beide gestellt. Ob ein Mensch „KI“ selbst gewählt hat, ist beim ersten Mal nicht zu erkennen, die
-    Oberfläche speichert auch ihre Voreinstellung. Danach gilt, was er wählt.
+    Je Konto einmal auf beide gestellt. Wer nur das eingebaute Lernen gewählt hat, behält es. Ob ein Mensch „KI“ selbst
+    gewählt hat, ist beim ersten Mal nicht zu erkennen, die Oberfläche speichert auch ihre Voreinstellung. Danach gilt,
+    was er wählt.
     """
     for konto in konten:
         eintrag, _ = UiSettings.objects.get_or_create(user=konto, defaults={"settings": {}})
         alles = eintrag.settings or {}
         if alles.get(MERKER_VORSCHLAEGE):
             continue
-        alles.setdefault("document_editing", {})["suggestion_source"] = "both"
+        bearbeiten = alles.get("document_editing") or {}
+        if bearbeiten.get("suggestion_source") != "ml":
+            alles["document_editing"] = bearbeiten | {"suggestion_source": "both"}
         alles[MERKER_VORSCHLAEGE] = True
         eintrag.settings = alles
         eintrag.save()
