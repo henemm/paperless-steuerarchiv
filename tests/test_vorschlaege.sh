@@ -18,7 +18,7 @@ felder() {
         [.custom_fields[] | . as $e | ($f.results[] | select(.id == $e.field)) as $feld | {
             ($feld.name): (if $e.value == null then "-" elif $feld.data_type == "select"
                 then ($feld.extra_data.select_options[] | select(.id == $e.value) | .label) else ($e.value | tostring) end)}]
-        | add // {} | [.["Betrag", "Lohnanteil", "Zahlungsdatum", "Zahlungsart", "Frist", "Steuerjahr", "Steuerkategorie", "geprüft"] // "fehlt"] | join("|")'
+        | add // {} | [.["Betrag", "Lohnanteil", "Zahlungsdatum", "Zahlungsart", "Frist", "Steuerjahr", "Steuerkategorie", "geprüft"] | . // "fehlt"] | join("|")'
 }
 schlagwort() { api 'tags/?page_size=100' | jq --arg name "$1" '.results[] | select(.name == $name) | .id'; }
 steuer() { beleg "$1" | jq --argjson tag "$(schlagwort Steuer)" '.tags | index($tag) != null'; }
