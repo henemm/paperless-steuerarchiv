@@ -191,7 +191,7 @@ The code is only asked for when signing in. Devices that are already signed in a
 `sudo scripts/konten.sh einrichten` creates two accounts in the running archive that Claude can use through the Paperless API:
 
 - **"claude-lesen"** (read) searches and reads all documents, including text, preview, notes and original. It changes nothing.
-- **"claude-pflegen"** (maintain) can also set the tags and fields of a single document, except "geprüft" (checked): only a person sets or clears that. It must always send all fields of the document, because Paperless deletes missing ones; otherwise the call is refused. It cannot change links to other documents. The document's history then names this account.
+- **"claude-pflegen"** (maintain) can also set the tags and fields of a single document, except "geprüft" (checked): only a person sets or clears that. Nor does it change "Hinweis an Claude" (hint for Claude) and "Antwort von Claude" (reply from Claude). It must always send all fields of the document, because Paperless deletes missing ones; otherwise the call is refused. It cannot change links to other documents. The document's history then names this account.
 
 Everything else is blocked for both: uploading, deleting, the bin, changing title, text, date, owner and permissions, rotating or removing pages, new versions, reprocessing, bulk editing, settings, signing in to the web interface. Paperless does not separate these by itself, so a small guard with a fixed list of what is allowed runs inside it ([sperre/apps.py](sperre/apps.py)). It does not affect other accounts.
 
