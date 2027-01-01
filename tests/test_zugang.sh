@@ -17,6 +17,9 @@ antwort() { jq -r "$1" "$ARBEIT/antwort"; }
 geht() { [ "$(antwort ".antworten[$1].geht")" = true ] || schlecht "$2 ($(antwort ".antworten[$1].inhalt" | head -c 600))"; }
 geht_nicht() { [ "$(antwort ".antworten[$1].geht")" = false ] || schlecht "$2 wird abgelehnt"; }
 beleg() { api "documents/$1/" | jq -S 'del(.modified)'; }
+# Tags und Felder haben keine feste Reihenfolge.
+sortiert() { jq -S '.tags |= sort | .custom_fields |= sort_by(.field)' "$1"; }
+verlauf() { api "documents/$D/history/"; }
 # Wie scripts/dienst.sh
 starte_claude() { archiv up -d --no-build --no-deps --force-recreate --wait --wait-timeout 180 "$@" 2>"$ARBEIT/start"; }
 # Öffnet aus einem Container der Verbindung eine Leitung: Teil, Ziel, Port
@@ -106,6 +109,7 @@ beleg "$D" | diff "$ARBEIT/vorher" - >&2 || schlecht "über lesen ändert sich n
 gut "lesen: Suchen, Beleg lesen und Angaben abfragen gelingt, Ändern wird nicht angeboten und scheitert"
 
 # --- Pflegen ---
+verlauf > "$ARBEIT/verlauf"
 mcp pflegen <<ENDE
 ["update_document",{"document_id":$D,"tags_add":["für Steuerberater"],"tags_remove":["Haus"],"custom_fields":{"Betrag":"EUR1200.00","Steuerkategorie":"Sonstiges oder unklar"}}]
 ["update_document",{"document_id":$D,"title":"Anderer Titel"}]
@@ -128,8 +132,19 @@ soll=$(jq -S --slurpfile tags "$ARBEIT/tags" --slurpfile felder "$ARBEIT/felder"
     | .custom_fields |= (map(if .field == feld("Betrag").id then .value = "EUR1200.00"
         elif .field == feld("Steuerkategorie").id then .value = $fach else . end) | sort_by(.field))' "$ARBEIT/vorher")
 beleg "$D" > "$ARBEIT/gepflegt"
-diff <(echo "$soll") <(jq -S '.tags |= sort | .custom_fields |= sort_by(.field)' "$ARBEIT/gepflegt") >&2 || schlecht "nur Tag und Felder haben sich geändert"
+diff <(echo "$soll") <(sortiert "$ARBEIT/gepflegt") >&2 || schlecht "nur Tag und Felder haben sich geändert"
 gut "pflegen: Tags und Felder ändern gelingt, alles Übrige bleibt, Titel, neue Tags und Löschen scheitern"
+verlauf | jq -r --slurpfile vorher "$ARBEIT/verlauf" '(map(.id) - ($vorher[0] | map(.id))) as $neu | .[] | select(IN(.id; $neu[]))
+    | "\(.actor.username) \(.changes | keys[] as $art | [$art, (.[$art].field? // empty)] | join(" "))"' | sort -u > "$ARBEIT/spur"
+for teil in tags "custom_fields Betrag" "custom_fields Steuerkategorie"; do
+    grep -qxF "claude-pflegen $teil" "$ARBEIT/spur" || schlecht "der Verlauf nennt claude-pflegen für $teil ($(cat "$ARBEIT/spur"))"
+done
+! grep -qv '^claude-pflegen ' "$ARBEIT/spur" || schlecht "der Verlauf nennt nur claude-pflegen ($(cat "$ARBEIT/spur"))"
+mcp pflegen <<< "[\"update_document\",{\"document_id\":$D,\"tags_add\":[\"Haus\"],\"tags_remove\":[\"für Steuerberater\"],\"custom_fields\":{\"Betrag\":\"EUR1190.00\",\"Steuerkategorie\":\"Handwerker und Haushaltshilfe\"}}]"
+geht 0 "Änderung zurücknehmen"
+beleg "$D" > "$ARBEIT/zurueck"
+diff <(sortiert "$ARBEIT/vorher") <(sortiert "$ARBEIT/zurueck") >&2 || schlecht "nach dem Zurücknehmen ist der Beleg wie zuvor"
+gut "pflegen: der Verlauf nennt das Konto bei jeder Änderung, zurückgenommen ist der Beleg wieder genau wie zuvor"
 
 # --- Zugangsschlüssel ---
 for datei in "$G"/{archiv-lesen,archiv-pflegen,intern-lesen,intern-pflegen,github,anmeldung}; do cat "$datei"; echo; done | grep . > "$ARBEIT/muster"
@@ -144,8 +159,8 @@ gut "die Geheimnisse stehen nur im Ordner auf dem verschlüsselten Laufwerk"
 # Der Schalter im MCP-Server ist nur Komfort, die Grenze zieht das Archiv.
 cp "$G/archiv-lesen" "$G/archiv-pflegen"
 starte_claude mcp-pflegen || { nenne_startgrund; schlecht "Neustart mit dem Schlüssel für lesen"; }
-mcp pflegen <<< "[\"update_document\",{\"document_id\":$D,\"tags_remove\":[\"für Steuerberater\"]}]"
+mcp pflegen <<< "$aendern"
 geht_nicht 0 "Ändern mit dem Schlüssel für lesen"
-beleg "$D" | diff "$ARBEIT/gepflegt" - >&2 || schlecht "mit dem Schlüssel für lesen ändert sich nichts"
+beleg "$D" | diff "$ARBEIT/zurueck" - >&2 || schlecht "mit dem Schlüssel für lesen ändert sich nichts"
 gut "mit dem Schlüssel für lesen lehnt das Archiv jede Änderung ab, auch ohne Nur-Lesen-Schalter"
 echo "Alle Prüfungen bestanden."
