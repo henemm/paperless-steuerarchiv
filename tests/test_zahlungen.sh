@@ -269,14 +269,17 @@ MARKE="angestoßen"
 aufgaben() { archiv exec -T webserver cat /usr/src/paperless/data/log/celery.log | grep -cE "Task [A-Za-z_.]*($1)\\[[^]]*\\] received" || true; }
 warte_auf() { for _ in {1..60}; do [ "$(aufgaben "$1")" -ge "$2" ] && return; sleep 1; done; schlecht "$3"; }
 markiert() { api "documents/$(nr NUMMER)/" | jq --argjson marke "$(api 'tags/?page_size=100' | jq --arg m "$MARKE" '.results[] | select(.name == $m) | .id')" '.tags | index($marke) != null'; }
+# Das Feld legt ordnung.sh nur mit eingerichtetem Claude an.
 im_archiv <<PY >/dev/null || schlecht "Ablauf anlegen"
-from documents.models import Tag, Workflow, WorkflowAction, WorkflowTrigger
+from documents.models import CustomField, Tag, Workflow, WorkflowAction, WorkflowTrigger
+CustomField.objects.create(name="Hinweis an Claude", data_type="longtext")
 ablauf = Workflow.objects.create(name="Bei jeder Änderung", order=9, enabled=True)
 ablauf.triggers.add(WorkflowTrigger.objects.create(type=WorkflowTrigger.WorkflowTriggerType.DOCUMENT_UPDATED))
 aktion = WorkflowAction.objects.create(type=WorkflowAction.WorkflowActionType.ASSIGNMENT)
 aktion.assign_tags.add(Tag.objects.create(name="$MARKE"))
 ablauf.actions.add(aktion)
 PY
+api 'custom_fields/?page_size=100' > "$ARBEIT/feldliste"
 # Die Gegenprobe: Speichert ein Mensch, läuft beides an. Ohne Claude bleibt der Hinweis offen.
 sende PATCH "documents/$(nr NUMMER)/" "$(api "documents/$(nr NUMMER)/" | jq --argjson feld "$(kennung "Hinweis an Claude")" \
     '{custom_fields: ([.custom_fields[] | select(.field != $feld)] + [{field: $feld, value: "Bitte ansehen"}])}')" >/dev/null || schlecht "Hinweis von Hand"
