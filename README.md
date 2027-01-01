@@ -249,7 +249,7 @@ Der Vermittler hält je Anfrage eine Zeile fest: Zeit, Modell, Zweck (erster Dur
 scripts/verbrauch.py            # oder: scripts/verbrauch.py <Datenordner> --tage 31
 ```
 
-Das Protokoll liegt in `/srv/archiv/verbrauch`, also auf dem verschlüsselten Laufwerk, und ist nur für den Besitzer des Archivs lesbar. Einzelne Zeilen bleiben für den laufenden und die drei Monate davor, ältere Monate nur als Summen. Lässt sich nicht schreiben, wird die Anfrage trotzdem beantwortet. Erfasst wird nur, was über den Vermittler läuft: Gespräche in der Claude-App über „lesen“ und „pflegen“ zählt die App selbst, Regeln verbrauchen nichts.
+Das Protokoll liegt in `/srv/archiv/verbrauch`, also auf dem verschlüsselten Laufwerk, und ist nur für den Besitzer des Archivs lesbar. Einzelne Zeilen bleiben für den laufenden und die drei Monate davor, ältere Monate nur als Summen. Die Sicherung nimmt das Protokoll nicht mit: Nach einem Zurückspielen beginnt es neu. Lässt sich nicht schreiben, wird die Anfrage trotzdem beantwortet. Erfasst wird nur, was über den Vermittler läuft: Gespräche in der Claude-App über „lesen“ und „pflegen“ zählt die App selbst, Regeln verbrauchen nichts.
 
 ### Steuerfelder neuer Belege
 

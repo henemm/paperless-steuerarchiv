@@ -45,6 +45,8 @@ def main():
         zeilen, monate = lies_protokoll(wahl.daten / "verbrauch")
     except PermissionError:
         sys.exit(f"Das Protokoll unter {wahl.daten} darf nur der Besitzer des Archivs lesen.")
+    except ValueError:
+        sys.exit(f"Die Monatssummen in {wahl.daten / 'verbrauch' / 'monate.json'} sind unlesbar.")
     if not zeilen and not monate:
         print("Noch keine Anfragen protokolliert.")
         return

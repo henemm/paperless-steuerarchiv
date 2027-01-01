@@ -251,7 +251,7 @@ The relay records one line per request: time, model, purpose (first pass, check,
 scripts/verbrauch.py            # or: scripts/verbrauch.py <data folder> --tage 31
 ```
 
-The log lives in `/srv/archiv/verbrauch`, that is on the encrypted drive, and only the owner of the archive can read it. Single lines are kept for the current month and the three before it, older months only as sums. If writing fails, the request is still answered. Only what goes through the relay is counted: conversations in the Claude app via "lesen" and "pflegen" are counted by the app itself, and rules use nothing.
+The log lives in `/srv/archiv/verbrauch`, that is on the encrypted drive, and only the owner of the archive can read it. Single lines are kept for the current month and the three before it, older months only as sums. The backup does not include the log: after a restore it starts afresh. If writing fails, the request is still answered. Only what goes through the relay is counted: conversations in the Claude app via "lesen" and "pflegen" are counted by the app itself, and rules use nothing.
 
 ### Tax fields of new documents
 

@@ -143,6 +143,40 @@ zeile = next(z for z in ausgabe.split("Je Monat")[1].splitlines() if "Prüfung" 
 pruefe(zeile.split()[1:] == ["haiku", "3", "1", "1", "40", "60", "80", "20", "30", "40", "2.7"], f"Summe und Durchschnitt ({zeile})")
 gut("ok   der Befehl fasst je Tag und Monat nach Zweck und Modell zusammen")
 
+# --- Eine spätere einzelne Zeile verkleinert keine Monatssumme ---
+datei.write_text(vor(5) + vor(5) + vor(0))
+monate.unlink(missing_ok=True)
+vermittler.verdichtet = None
+frage(geheim)
+voll = json.loads(monate.read_text())
+datei.write_text(vor(5) + vor(0))
+vermittler.verdichtet = None
+frage(geheim)
+pruefe(json.loads(monate.read_text()) == voll and len(zeilen()) == 2, f"Monatssumme bleibt ({monate.read_text()})")
+gut("ok   eine Monatssumme wird nie durch eine kleinere ersetzt")
+
+# --- Fremde Zeilen und unlesbare Monatssummen ---
+monate.unlink()
+datei.write_text('{}\n5\nnull\n[1]\n{"zeit": 5}\n' + vor(5) + vor(0))
+pruefe("Prüfung" in befehl(), "Zeilen ohne Pflichtfelder stören den Befehl nicht")
+vermittler.verdichtet = None
+frage(geheim)
+pruefe(len(zeilen()) == 2 and monate.exists(), "Zeilen ohne Pflichtfelder stören das Verdichten nicht")
+for inhalt in ("{halb", "[1]"):
+    monate.write_text(inhalt)
+    lauf = subprocess.run([sys.executable, "scripts/verbrauch.py", str(arbeit / "daten")], capture_output=True, text=True)
+    pruefe(lauf.returncode != 0 and "monate.json" in lauf.stderr and "Traceback" not in lauf.stderr,
+           f"unlesbare Monatssummen werden genannt ({lauf.stderr})")
+    vermittler.verdichtet = None
+    pruefe(frage(geheim)[0] == 200 and monate.read_text() == inhalt, "unlesbare Monatssummen bleiben unberührt")
+monate.unlink()
+gut("ok   fremde Zeilen zählen nicht, unlesbare Monatssummen werden gemeldet")
+
+# --- Unsinnige Zahlen ---
+for wert in ("1e999", '"viel"'):
+    pruefe(vermittler.gezaehlt('{"usage": {"input_tokens": %s}}' % wert, True)["ein"] is None, f"unbekannt bei {wert}")
+gut("ok   unsinnige Zahlen ergeben unbekannt")
+
 # --- Das Protokoll hält nie eine Anfrage auf ---
 datei.unlink()
 datei.mkdir()

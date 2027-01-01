@@ -28,6 +28,7 @@ MODELL = re.compile(r"haiku|sonnet|opus|claude-[a-z0-9.-]+")
 PROTOKOLL = Path(os.environ.get("VERMITTLER_PROTOKOLL", "/verbrauch"))
 # So viele volle Monate bleiben neben dem laufenden als einzelne Zeilen, ältere nur als Summen.
 MONATE_MIT_ZEILEN = 3
+FELDER = {"zeit", "modell", "zweck", "ein", "cache", "aus", "sekunden", "gelungen"}
 # Daran erkennt das Protokoll den Zweck. Beide stehen so in einordnen/apps.py.
 VORGABEN_ANFANG = "Rules of this archive. They come from the archive"
 PRUEFEN_ANFANG = "Already filed by simple rules"
@@ -147,7 +148,7 @@ def gezaehlt(ausgabe, gelungen):
             "cache": int(verbrauch.get("cache_read_input_tokens") or 0),
             "aus": int(verbrauch.get("output_tokens") or 0),
         }
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
         return unbekannt
     # Nach einem Fehlschlag heißen lauter Nullen nur, dass Claude nichts gezählt hat.
     return werte if gelungen or any(werte.values()) else unbekannt
@@ -170,16 +171,20 @@ def summiere(zeilen, laenge):
 
 
 def lies_protokoll(ordner):
-    """Gibt die einzelnen Zeilen und die Summen der älteren Monate zurück. Abgebrochene Zeilen zählen nicht."""
+    """Gibt die einzelnen Zeilen und die Summen der älteren Monate zurück. Abgebrochene und fremde Zeilen zählen nicht."""
     zeilen, monate = [], {}
     if (ordner / "anfragen.jsonl").exists():
         for roh in (ordner / "anfragen.jsonl").read_text(errors="replace").splitlines():
             try:
-                zeilen.append(json.loads(roh))
+                zeile = json.loads(roh)
             except ValueError:
                 continue
+            if isinstance(zeile, dict) and FELDER <= zeile.keys() and isinstance(zeile["zeit"], str):
+                zeilen.append(zeile)
     if (ordner / "monate.json").exists():
         monate = json.loads((ordner / "monate.json").read_text())
+        if not isinstance(monate, dict):
+            raise ValueError("monate.json enthält keine Monatssummen")
     return zeilen, monate
 
 
@@ -187,6 +192,10 @@ def ersetze(datei, inhalt):
     neu = datei.with_name(f"{datei.name}.neu")
     neu.write_text(inhalt)
     neu.replace(datei)
+
+
+def anfragen(monat):
+    return sum(summe["anfragen"] for summe in monat.values())
 
 
 def verdichte(jetzt):
@@ -197,7 +206,11 @@ def verdichte(jetzt):
     if not alte:
         return
     # Erst die Summen, dann die Zeilen kürzen: Bricht es dazwischen ab, rechnet der nächste Lauf dieselben Monate neu.
-    ersetze(PROTOKOLL / "monate.json", json.dumps(monate | summiere(alte, 7), ensure_ascii=False))
+    # Nie durch weniger ersetzen: Nachzügler zu einem schon verdichteten Monat löschten sonst dessen Summe.
+    for monat, summe in summiere(alte, 7).items():
+        if anfragen(summe) >= anfragen(monate.get(monat, {})):
+            monate[monat] = summe
+    ersetze(PROTOKOLL / "monate.json", json.dumps(monate, ensure_ascii=False))
     ersetze(PROTOKOLL / "anfragen.jsonl", "".join(json.dumps(z, ensure_ascii=False) + "\n" for z in zeilen if z["zeit"][:7] >= grenze))
 
 
