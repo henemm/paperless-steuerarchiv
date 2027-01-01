@@ -420,7 +420,7 @@ gut "Schlüssel lassen sich einzeln widerrufen"
 
 # --- Ohne passende Sperre kein Start ---
 mkdir "$ARBEIT/fremd"
-cp -r compose.yaml sperre einordnen steuerfelder "$ARBEIT/fremd/"
+cp -r compose.yaml sperre einordnen steuerfelder hinweis "$ARBEIT/fremd/"
 sed -i 's/^VERSION = .*/VERSION = "0.0.0"/' "$ARBEIT/fremd/sperre/apps.py"
 fremd() { docker compose -p "$PROJEKT" -f "$ARBEIT/fremd/compose.yaml" --env-file "$KONF" "$@"; }
 archiv rm -sf webserver >/dev/null 2>&1

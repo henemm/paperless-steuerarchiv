@@ -244,14 +244,11 @@ def nachholen():
 
 def und_steuerfelder(aktion, beleg, logging_group=None):
     try:
-        ergebnis = EINORDNEN(aktion, beleg, logging_group)
-    except Exception:
-        # Ohne Notiz kommt das Einordnen später noch einmal dran und danach die Felder. Mit Notiz ist es endgültig gescheitert.
+        return EINORDNEN(aktion, beleg, logging_group)
+    finally:
+        # Ohne Notiz ist nichts eingeordnet: Es kommt später noch einmal dran, oder ein „Hinweis an Claude“ hat schon gewirkt.
         if offene().filter(pk=beleg.pk).exists():
             lies_steuerfelder.delay(beleg.pk)
-        raise
-    lies_steuerfelder.delay(beleg.pk)
-    return ergebnis
 
 
 class Steuerfelder(AppConfig):
