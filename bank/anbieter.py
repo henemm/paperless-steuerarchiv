@@ -91,4 +91,7 @@ def rufe_geduldig(*angaben, vorher=lambda: None):
         except Stoerung as grund:
             if pause is None or not re.fullmatch("NETZ|ASPSP_ERROR|ASPSP_TIMEOUT|HTTP_5..", grund.kennung):
                 raise
-            time.sleep(pause)
+            # In kleinen Schritten, damit ein Widerruf die Pause beendet.
+            for _ in range(pause):
+                vorher()
+                time.sleep(1)

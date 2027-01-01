@@ -1,0 +1,57 @@
+# Zusatz zu compose.yaml: holt über Enable Banking die Umsätze der eigenen Konten, nur lesend.
+# Eigene Datei aus demselben Grund wie compose.claude.yaml: Eine Störung hier hält das Archiv nicht auf.
+# Der Container hat keinen Weg zum Archiv, und das Archiv keinen zu ihm.
+services:
+  bank:
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    # Protokolle lägen sonst unverschlüsselt auf der Systemplatte.
+    logging:
+      driver: none
+    ulimits:
+      core: 0
+    image: ${COMPOSE_PROJECT_NAME}-bank
+    build: ./bank
+    # Das Abbild entsteht nur auf dem Server, im Internet sucht Docker nie danach.
+    pull_policy: never
+    user: "${ARCHIV_UID:-1000}:${ARCHIV_GID:-1000}"
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    mem_limit: 256m
+    memswap_limit: 256m
+    networks: [bank-aussen]
+    # Die Netzsperre lässt nur öffentliche Namensdienste zu, der des Servers steht womöglich im eigenen Netz.
+    dns: [9.9.9.9, 149.112.112.112]
+    ports:
+      - "127.0.0.1:${ARCHIV_BANK_PORT:-8002}:8000"
+    environment:
+      TZ: ${ARCHIV_ZEITZONE:-Europe/Berlin}
+      BANK_URL: ${ARCHIV_BANK_URL:-}
+      BANK_APP: ${ARCHIV_BANK_APP:-}
+      BANK_NAME: ${ARCHIV_BANK_NAME:-}
+      BANK_LAND: ${ARCHIV_BANK_LAND:-DE}
+    secrets: [bank]
+    volumes:
+      - type: bind
+        source: ${ARCHIV_DATEN:?}/bank
+        target: /bank
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 5)"]
+      interval: 60s
+      timeout: 10s
+      start_period: 30s
+      start_interval: 2s
+
+secrets:
+  bank:
+    file: ${ARCHIV_DATEN:?}/geheimnisse/bank
+
+networks:
+  # Was von hier hinausdarf, regelt die Sperre aus scripts/dienst.sh.
+  bank-aussen:
+    driver_opts:
+      com.docker.network.bridge.name: ${ARCHIV_BRUECKE_BANK-br-archiv-bank}
