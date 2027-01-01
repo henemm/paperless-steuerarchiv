@@ -102,8 +102,9 @@ umsaetze += [roh(2, "2031-03-20", 102, "Werkstatt NAME", "Danke"), roh(3, "2032-
              roh(15, "2031-03-20", 115, "Werkstatt Irgendwo", "VISA Rechnung 710015"),
              roh(17, "2031-03-20", 117, "Werkstatt Irgendwo", "Rechnung 710017"),
              roh(90, "2031-01-02", 7, "Kiosk", ""), roh(91, "2032-03-01", 8, "Kiosk", "")]
-# So viele und so große wie in einer echten Ablage: Der Container hat keinen Platz für Zwischendateien. In fremder Währung zählen sie beim Abgleich nicht.
-umsaetze += [roh(n, "2031-04-01", 1, "Kiosk", "") | {"transaction_amount": {"amount": "1.00", "currency": "USD"}, "fuellung": "x" * 1200} for n in range(1000, 6000)]
+# So viele wie in einer echten Ablage und mit langen Zwecken: Der Container hat keinen Platz für Zwischendateien. In fremder Währung zählen sie beim Abgleich nicht.
+umsaetze += [roh(n, "2031-04-01", 1, "Kiosk", "".join(f"Position {i} laut Auftrag 302-{n:07}-{i:07}, Artikel {n * i}. " for i in range(1, 17))) | {"transaction_amount": {"amount": "1.00", "currency": "USD"}}
+             for n in range(1000, 6000)]
 with ablage.ablage() as db:
     db.execute("INSERT INTO konten VALUES ('k', 'u', 0, NULL, '{}')")
     ablage.uebernimm(db, "k", [ablage.deute(r) for r in umsaetze], "2031-01-01", True)
@@ -142,6 +143,9 @@ zugeordnet() { jq -r --arg b "$1" '[.umsaetze[] | select(.betrag == $b) | .beleg
 [ "$(jq '.umsaetze | length' "$KOPIE")" = "$(python3 -c 'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT count(*) FROM umsaetze").fetchone()[0])' "$DATEN/bank/umsaetze.sqlite")" ] || schlecht "die Kopie nennt jeden Umsatz"
 [ "$(zugeordnet 101) $(zugeordnet 102)" = "$(nr NUMMER) $(nr NAME)" ] || schlecht "die Kopie nennt zum Umsatz den Beleg"
 [ "$(zugeordnet 103) $(zugeordnet 7)" = "null null" ] || schlecht "ohne sichere Zahlung nennt die Kopie keinen Beleg"
+[ "$(jq '[.umsaetze[] | select(.waehrung == "USD" and (.zweck | length) > 800)] | length' "$KOPIE")" = 5000 ] || schlecht "auch eine große Ablage mit langen Zwecken steht ganz in der Kopie"
+# Einmal genügt, jede weitere Kopie dieser Größe dauert lange.
+python3 -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); db.execute("DELETE FROM umsaetze WHERE waehrung = ?", ("USD",)); db.commit()' "$DATEN/bank/umsaetze.sqlite" || schlecht "große Ablage wieder verkleinern"
 gut "nach dem Eintragen liegt die Kopie für Claude bereit, mit dem Beleg zur Zahlung"
 ist GEPRUEFT "-|-|" "Geprüftes bleibt"
 ist ANDERS "2031-03-11|-|" "widerspricht ein Wert der Zahlung, kommt auch das andere Feld nicht aus ihr"

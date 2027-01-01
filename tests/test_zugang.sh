@@ -162,6 +162,21 @@ for n in 3 4; do geht_nicht "$n" "eine Frage nach allen Umsätzen"; done
 geht_nicht 5 "ein Tag, der keiner ist"
 gut "lesen: Claude findet Umsätze nach Wort, Zeitraum, Betrag und Beleg, mit Summen, aber nie alle auf einmal"
 
+# So viele wie in einer echten Ablage, mit langen Zwecken: 5000 zu je 0,01, dazu die fünf von oben.
+jq '.umsaetze += [range(5000) | {tag: "2031-04-\(. % 28 + 101 | tostring[1:])", wertstellung: "2031-04-01", betrag: "0.01", waehrung: "EUR", eingang: (. % 5 == 0), name: "Laden \(. % 30)",
+    zweck: ("Position laut Auftrag 302-\(.), Artikel \(. * 7). " * 20), beleg: null, umbuchung: false}]' "$DATEN/lesekopie/umsaetze.json" > "$ARBEIT/gross.json"
+cat "$ARBEIT/gross.json" > "$DATEN/lesekopie/umsaetze.json"
+mcp lesen <<ENDE
+["search_bank_transactions",{"text":"auftrag"}]
+["search_bank_transactions",{"text":"302-4711"}]
+["search_bank_transactions",{"text":"strom"}]
+ENDE
+for n in 0 1 2; do geht "$n" "eine Frage in einer großen Kopie"; done
+[ "$(antwort '.antworten[0].inhalt | [.count, .shown, (.transactions | length), .truncated, .totals.EUR.outgoing.sum, .totals.EUR.incoming.sum, (.by_counterparty | length), .counterparties_truncated] | map(tostring) | join(" ")')" = \
+    "5000 50 50 true 40.00 10.00 20 true" ] || schlecht "Kürzung und Summen stimmen auch bei 5000 Treffern ($(antwort '.antworten[0].inhalt | del(.transactions)' | head -c 900))"
+[ "$(antwort '.antworten[1].inhalt.count') $(antwort '.antworten[2].inhalt.count')" = "1 4" ] || schlecht "in einer großen Kopie findet die Suche genau das Gesuchte"
+gut "auch 5000 Umsätze mit langen Zwecken sind durchsucht, summiert und auf 50 gekürzt (Spitzenspeicher $(($(archiv exec -T mcp-lesen cat /sys/fs/cgroup/memory.peak) / 1048576)) von 384 MB)"
+
 summe=$(sha256sum "$DATEN/lesekopie/umsaetze.json")
 archiv exec -T mcp-lesen python -c 'open("/lesekopie/umsaetze.json")' || schlecht "mcp-lesen liest die Kopie"
 for versuch in 'open("/lesekopie/umsaetze.json", "a")' 'open("/lesekopie/neu", "w")' 'import os; os.remove("/lesekopie/umsaetze.json")'; do
