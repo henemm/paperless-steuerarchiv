@@ -214,7 +214,9 @@ pruefe_beschaedigt() {
 
 pruefe_probe() {
     # Eine berichtigte Fassung ersetzt den ersten Beleg, die Suche kennt dann nur noch sie.
-    printf 'Musterfirma\nRechnungsberichtigung\n' > "$ARBEIT/neu.txt"
+    # Dazu Texterkennung ohne Leerzeichen: Ein Stück aus so einer Kette kennt die Suche nicht als Wort.
+    printf 'Musterfirma\nRechnungsberichtigung\n12Dachbodenausbauabschlagsrechnung34\n%s\n' \
+        diewartungderheizungsanlageerfolgteimdezemberohnebeanstandung > "$ARBEIT/neu.txt"
     curl -fsS -K "$ARBEIT/anmeldung" -F "document=@$ARBEIT/neu.txt" "$ADRESSE/api/documents/$BELEG/update_version/" >/dev/null
     finde Rechnungsberichtigung || schlecht "berichtigte Fassung wird eingelesen"
     # Eine Tabelle: Die Kopie wandelt nichts um, Text und Ansicht müssen aus dem Export kommen.
@@ -257,6 +259,12 @@ pruefe_probe() {
     weicht_ab "Datei fehlt oder ist beschädigt"
     cp "$ARBEIT/original" "$DATEI"
     gut "geänderter Titel, geänderter Betrag, fremder Eintrag und beschädigte Datei fallen auf"
+
+    archiv exec -T -w /usr/src/paperless/src webserver /command/with-contenv s6-setuidgid paperless \
+        python3 manage.py shell -c "from documents.search import get_backend
+get_backend().remove($BELEG)" >/dev/null
+    weicht_ab "$BELEG: wird von der Suche nicht gefunden"
+    gut "ein Beleg, der in der Suche fehlt, fällt auf"
 }
 
 # Das alte Archiv ist weg, es gibt nur einen neuen leeren Ordner.
