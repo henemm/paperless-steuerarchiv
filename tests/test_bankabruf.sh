@@ -195,9 +195,9 @@ protokoll "Beleg 7: eingetragen: Zahlungsdatum"
 echo "Zahlungsart steht schon da: 2 (Beleg 4, 7)" > "$ARBEIT/eintraege"
 traegt_ein gut
 protokoll "Keine neue Zahlung."
-echo "eingetragen, aber nicht mehr sicher, bitte prüfen: 1 (Beleg 7)" > "$ARBEIT/eintraege"
+printf '%s\n' "eingetragen, aber nicht mehr sicher, bitte prüfen: 1 (Beleg 7)" "Zahlungsdatum steht schon da, aber anders, bitte prüfen: 1 (Beleg 9)" > "$ARBEIT/eintraege"
 traegt_ein gut
-protokoll "eingetragen, aber nicht mehr sicher, bitte prüfen: 1 (Beleg 7)"
+protokoll "$(cat "$ARBEIT/eintraege")"
 gemeldet 0 "gelungenes Eintragen meldet nichts"
 gut "nach dem Abruf wird eingetragen, das Protokoll nennt nur Neues und Unsicheres"
 

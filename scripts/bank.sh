@@ -106,7 +106,7 @@ abrufen() {
     esac
 }
 
-# Ins Protokoll kommt nur, was neu eingetragen wurde oder nicht mehr sicher ist.
+# Ins Protokoll kommt nur, was neu eingetragen wurde oder ein Mensch prüfen soll.
 eintragen() {
     local ausgabe ende=0
     # Mit eigener Frist, denn der Abruf gelingt währenddessen weiter.
@@ -114,7 +114,7 @@ eintragen() {
     # Nur mit verbundener Bank kommen neue Umsätze.
     if [ -e "$STEMPEL" ]; then
         ausgabe=$(timeout -k 10 10m "$(dirname "$0")/abgleich.sh" eintragen) || ende=$?
-        grep -E '^Beleg |nicht mehr sicher' <<< "$ausgabe" || [ "$ende" != 0 ] || echo "Keine neue Zahlung."
+        grep -E '^Beleg |bitte prüfen' <<< "$ausgabe" || [ "$ende" != 0 ] || echo "Keine neue Zahlung."
     fi
     if [ "$ende" != 0 ]; then
         merke_stoerung "Im Dokumentenarchiv werden seit mehreren Tagen keine Zahlungen mehr an den Belegen eingetragen. Die Umsätze kommen weiter an."
