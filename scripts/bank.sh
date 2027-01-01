@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Bankverbindung: legt den Schlüssel für den Anbieter an und holt jeden Tag die Umsätze.
+# Bankverbindung: legt den Schlüssel für den Anbieter an, holt jeden Tag die Umsätze und trägt sichere Zahlungen an den Belegen ein.
 # Aufruf:
 #   bank.sh schluessel [Datenordner]  ohne sudo, einmalig. Vorhandenes bleibt unverändert
 #   bank.sh abrufen                   ruft der Zeitplan auf, von Hand: systemctl start steuerarchiv-bank
+#   bank.sh eintragen                 ruft der Zeitplan nach jedem gelungenen Abruf auf, siehe abgleich.sh
 set -euo pipefail
 umask 077
 
@@ -105,7 +106,24 @@ abrufen() {
     esac
 }
 
+# Ins Protokoll kommt nur, was neu eingetragen wurde oder nicht mehr sicher ist.
+eintragen() {
+    local ausgabe ende=0
+    # Mit eigener Frist, denn der Abruf gelingt währenddessen weiter.
+    STOERUNG=$STAND/bank-zahlungen
+    # Nur mit verbundener Bank kommen neue Umsätze.
+    if [ -e "$STEMPEL" ]; then
+        ausgabe=$(timeout -k 10 10m "$(dirname "$0")/abgleich.sh" eintragen) || ende=$?
+        grep -E '^Beleg |nicht mehr sicher' <<< "$ausgabe" || [ "$ende" != 0 ] || echo "Keine neue Zahlung."
+    fi
+    if [ "$ende" != 0 ]; then
+        merke_stoerung "Im Dokumentenarchiv werden seit mehreren Tagen keine Zahlungen mehr an den Belegen eingetragen. Die Umsätze kommen weiter an."
+        fehler "Das Eintragen der Zahlungen ist gescheitert"
+    fi
+    rm -f "$STOERUNG" "$STOERUNG.gemeldet"
+}
+
 case "${1:-}" in
-    schluessel|abrufen) "$@" ;;
-    *) fehler "Aufruf: bank.sh schluessel [Datenordner] oder bank.sh abrufen" ;;
+    schluessel|abrufen|eintragen) "$@" ;;
+    *) fehler "Aufruf: bank.sh schluessel [Datenordner], bank.sh abrufen oder bank.sh eintragen" ;;
 esac
