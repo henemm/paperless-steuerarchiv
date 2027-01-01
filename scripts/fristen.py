@@ -32,7 +32,8 @@ def bearbeite(nummer, feld):
         return "kein eindeutiges Zahlungsziel, bleibt", None
 
     aenderung = f"Frist entfernt: {zeile.value_date:%d.%m.%Y} ist ein Zahlungsziel"
-    if andere := regeln.frist([z.strip() for z in text.splitlines() if z.strip()]):
+    andere = regeln.frist([z.strip() for z in text.splitlines() if z.strip()])
+    if andere and andere != zeile.value_date:
         aenderung += f"; im Text steht die Frist {andere:%d.%m.%Y}, bitte prüfen"
     if SCHREIBEN:
         zeile.value_date = None

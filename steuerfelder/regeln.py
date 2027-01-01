@@ -26,8 +26,8 @@ SPAETESTENS = re.compile(r"\bbis\b|spätestens|frist|kündbar|kündigungstermin"
 ZAHLEN = re.compile(r"zahl(?:bar|en|ung)|begleich|überweis|fällig|skonto|\babzug\b|\bpayment\b|\bdue\b", re.I)
 # Breiter als TERMIN: Was davon in der Nähe steht, schützt einen Tag davor, als Zahlungsziel aus dem Archiv zu gehen.
 SCHUTZ = re.compile(
-    r"k[üu]nd(?:ig|bar)|einspr[uü]ch|widerspr|widerruf|klage\b|antrag|beantrag|erklärung|einreich|einzureich|\breichen sie|abgabe|abzugeben|vorzulegen"
-    r"|verlänger|\bcancel|\bobject|\bappeal|tax return|\bsubmit", re.I)
+    r"k(?:ü|ue?)nd(?:ig|bar)|einspr[uü]ch|widerspr|widerruf|klage\b|antrag|beantrag|erklärung|einreich|einzureich|\breichen sie|abgabe|abzugeben|vorzulegen"
+    r"|verlänger|rücktritt|zurück(?:zu)?tret|storn|beende|anmeldung|wahlrecht|\bformular|\bcancel|\bobject|\bappeal|tax return|\bsubmit", re.I)
 ARTEN = [(name, re.compile(muster, re.I)) for name, muster in (
     ("Lastschrift", r"lastschrift|abgebucht|abbuch|eingezogen|sepa-mandat|bankeinzug"),
     ("Onlinedienst", r"paypal|klarna|amazon pay|apple pay|google pay|giropay"),
@@ -128,7 +128,7 @@ def frist(zeilen):
 def ist_zahlungsziel(text, gesucht):
     """Steht der Tag im Satz mit einem Wort zur Zahlung und nirgends in der Nähe einer Kündigung, eines Einspruchs oder einer Abgabe?"""
     zeilen = [z.strip() for z in text.splitlines() if z.strip()]
-    umgebung = [" ".join(zeilen[max(n - 3, 0):n + 4]) for n, zeile in enumerate(zeilen) if gesucht in tage(zeile)]
+    umgebung = [" ".join(zeilen[max(n - 3, 0):n + 4]).replace("- ", "") for n, zeile in enumerate(zeilen) if gesucht in tage(zeile)]
     return any(tag == gesucht and ZAHLEN.search(satz) for tag, satz, _ in tage_im_satz(zeilen)) and not any(map(SCHUTZ.search, umgebung))
 
 
