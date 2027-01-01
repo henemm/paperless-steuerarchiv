@@ -18,7 +18,7 @@ def pruefe(gut, was):
     print(f"ok   {was}")
 
 
-for teil, mindestens, hoechstens in (("ueben", 121, 0), ("messen", 128, 7)):
+for teil, mindestens, hoechstens in (("ueben", 121, 0), ("messen", 131, 6)):
     belege = json.load(open(f"tests/steuerbelege_{teil}.json"))
     werte = {n: regeln.lies("\n".join(b["zeilen"]), date.fromisoformat(b["tag"]), b["steuer"]) for n, b in belege.items()}
     zahlen = vergleiche(belege, werte).values()
@@ -27,6 +27,49 @@ for teil, mindestens, hoechstens in (("ueben", 121, 0), ("messen", 128, 7)):
 
 pruefe("Betrag" not in regeln.lies("Gesamtbetrag 10,00 EUR\nGesamtbetrag 20,00 EUR"), "zwei verschiedene Summen: kein Betrag")
 pruefe("Steuerjahr" not in regeln.lies("Rechnungsbetrag 10,00 EUR", date(2025, 1, 2), steuer=False), "ohne „Steuer“ kein Steuerjahr")
+
+# Je Regel ein kurzer erfundener Beleg: Text, was darin stehen muss (None: das Feld bleibt leer).
+fach = lambda name: {"Steuerkategorie": name}  # noqa: E731
+LANGE_HINWEISE = "\nHinweise: Dividenden, Haftpflicht, Kita, Zuzahlung und Fortbildung sind hier nur Beispiele."
+for was, text, soll in (
+    ("„Zu zahlender Betrag“ geht vor „Gesamtbeitrag“", "Zu zahlender Betrag 42,10 EUR\nGesamtbeitrag 50,00 EUR", {"Betrag": "42.10"}),
+    ("„Bruttosumme“ ist eine Summe", "Bruttosumme 88,00 €\nBetrag 73,95 €", {"Betrag": "88.00"}),
+    ("„Mitgliedsbeitrag“ ist eine Summe", "Mitgliedsbeitrag 36,00 EUR", {"Betrag": "36.00"}),
+    ("Ladestrom: Menge und Betrag in einer Zeile", "Ladevorgang\n31,250 kWh 15,31 €", {"Betrag": "15.31"}),
+    ("null ist kein Betrag", "Gesamtbetrag 0,00 EUR\nzu zahlen 12,00 EUR", {"Betrag": "12.00"}),
+    ("„Summe der insgesamt …“ ist ein Gesamtstand", "Summe der insgesamt eingezahlten Beträge 9.876,54 EUR", {"Betrag": None}),
+    ("Zuwendung: der Betrag steht unter den Spaltenköpfen", "Gesamtbetrag der Zu- | Gesamtbetrag der Zeitraum\nwendungen (in Ziffern) | Zuwendungen (in Buchstaben)\n"
+     "*96,00* € *sechsundneunzig* 01.01.-31.12.\nMonatsbeitrag: Gesamtbetrag 8,00 EUR", {"Betrag": "96.00"}),
+    ("drei Zuwendungen in einem Scan: kein Betrag", "Gesamtbetrag der Zuwendung\n20,00 EUR\nBetrag der Zuwendung\n30,00 EUR\nSumme 20,00 EUR", {"Betrag": None}),
+    ("Steuerbescheinigung: der erste Betrag ab „Höhe der Kapitalerträge“", "Höhe der Kapitalerträge\nZeile 7 Anlage KAP\nEUR 21,40\nGesamtbetrag 3,00 EUR", {"Betrag": "21.40"}),
+    ("Kapitalerträge von null sind kein Betrag, ein anderer gilt nicht dafür", "Höhe der Kapitalerträge EUR 0,00\\nGesamtbetrag 3,00 EUR", {"Betrag": None}),
+    ("Lohnsteuerbescheinigung: Euro und Cent kleben zusammen", "Lohnsteuerbescheinigung\n3. Bruttoarbeitslohn 31.24550", {"Betrag": "31245.50"}),
+    ("Lohnkosten vor dem Wort", "Darin sind 123,45 € Lohnkosten enthalten, Material 80,00 €", {"Lohnanteil": "123.45"}),
+    ("Spende: „des Zuwendenden“", "Name und Anschrift des Zuwendenden: Max Beispiel", fach("Spenden")),
+    ("Beteiligung: Gesellschafterliste", "Liste der Gesellschafter der Probe GmbH", fach("Beteiligungen")),
+    ("Kinder: Lerntherapie und Schulessen", "Mensaverein der Musterschule, Schulverpflegung", fach("Kinder")),
+    ("Arbeit: Verpflegungsmehraufwand", "Aufstellung Verpflegungsmehraufwand", fach("Arbeit")),
+    ("Vorsorge: Krankenkasse", "Ihre Krankenkasse: Beitrag 2023", fach("Versicherung und Vorsorge")),
+    ("Steuerberatung hat kein eigenes Fach", "Steuerberatung Muster: Einkommensteuererklärung", fach("Sonstiges oder unklar")),
+    ("Wallbox hat kein eigenes Fach", "Montage einer Wallbox", fach("Sonstiges oder unklar")),
+    ("Grundbesitzabgaben sind kein Handwerk", "Grundbesitzabgaben: Straßenreinigung 40,00 EUR", fach(None)),
+    ("der Hinweis auf Altgeräte ist kein Handwerk", "Elektro- und Elektronikgeräte gehören nicht in den Hausmüll", fach(None)),
+    ("Zinsen für ein Darlehen sind kein Kapitalertrag", "Zinsbescheinigung für Ihr Darlehen", fach(None)),
+    ("Steuerbescheinigung bleibt Kapitalertrag, auch mit langen Hinweisen", "Jahressteuerbescheinigung\nHöhe der Kapitalerträge EUR 21,40" + LANGE_HINWEISE, fach("Kapitalerträge")),
+    ("ohne diese Überschrift bleibt es bei mehreren Fächern offen", "Kundenbrief" + LANGE_HINWEISE, fach(None)),
+    ("Kapitalerträge aus einem Vorsorgevertrag bleiben offen", "Höhe der Kapitalerträge EUR 9,00\\nVersicherungsnummer 1\\nAltersvorsorgebeiträge", fach(None)),
+    ("„Vereinigung“ ist keine Reinigung", "Vereinigung der Musterstädter Anwälte", fach(None)),
+    ("eine Urkunde, die Steuerberatung nur erwähnt, ist keine", "Urkunde des Notars: Er übernimmt keine steuerliche Beratung.", fach(None)),
+    ("energetische Arbeiten im Briefkopf sagen nichts über die Rechnung", "Holzbau Muster, Energetische Sanierung\\nMonteur 2 Std. 90,00 EUR", fach(None)),
+    ("Wärmedämmung mit Nachweis nach § 35c ist energetische Sanierung", "Wärmedämmung der Fassade, Bescheinigung nach § 35c EStG", fach("Energetische Sanierung")),
+    ("Rente ist Einkommen, nicht Vorsorge", "Jahresbruttobetrag der Rente 9.000,00 EUR\nBeiträge zur Krankenversicherung 700,00 EUR", fach("Einkommen und Lohn")),
+    ("der Stempel einer Praxis allein sagt nichts", "Dr. med. Erika Muster, Ärztin\nReinigung, Krankenkasse", fach(None)),
+    ("Praxis und Behandlung sind Gesundheit", "Dr. med. Erika Muster, Ärztin\nBehandlung vom 03.02.2023", fach("Gesundheit")),
+    ("ein Autor mit Doktortitel macht aus einem Fachbuch keine Arztrechnung", "Fachbuch von Dr. med. Erika Muster", fach("Arbeit")),
+):
+    ist = regeln.lies(text)
+    falsch = {feld: ist.get(feld) for feld, wert in soll.items() if ist.get(feld) != wert}
+    pruefe(not falsch, f"{was}: {falsch}" if falsch else was)
 
 ja = lambda wert, sicher=True: {"wert": wert, "sicher": sicher}  # noqa: E731
 leer = dict.fromkeys(pruefen.FELDER, ja(None))
