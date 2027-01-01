@@ -38,7 +38,7 @@ def mit_wortteilen():
 
     text = Annotated[str | None, Field(pattern=r"\S", max_length=4096, description=(
         "Plain words, found in title and content also inside longer words, ignoring case: 'rinne' finds 'Dachrinne'. "
-        "Several words must all occur. Prefer this over query for ordinary words, above all in German; "
+        "Several words must all occur; next to other words a number only matches from its first digit. Prefer this over query for ordinary words, above all in German; "
         "use query for operators, fields and phrases. Combines with all filters except more_like_id."
     ))]
 

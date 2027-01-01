@@ -100,6 +100,9 @@ $aendern
 ["search_documents",{"query":"rinne"}]
 ["search_documents",{"text":" "}]
 ["search_documents",{"text":"rinne","page_size":101}]
+["search_documents",{"text":"rinne","query":"Ziegel"}]
+["search_documents",{"text":"rinne","query":"Spendenbescheinigung"}]
+["search_documents",{"text":"rinne","more_like_id":$D}]
 ENDE
 WERKZEUGE=download_document,get_document,get_document_content,get_document_pages,get_document_thumbnail,get_instance_overview,list_taxonomy,search_documents
 [ "$(antwort '.werkzeuge | join(",")')" = "$WERKZEUGE" ] || schlecht "Werkzeuge von lesen ($(antwort '.werkzeuge | join(",")'))"
@@ -122,6 +125,9 @@ nur_der_beleg 10 "lesen findet einen Wortteil im Titel, auch zusammen mit Tag un
 [ "$(antwort '.antworten[12].inhalt.count')" = 0 ] || schlecht "die Abfragesuche sucht weiter nach ganzen Wörtern"
 geht_nicht 13 "eine leere Suche nach Wortteilen"
 geht_nicht 14 "mehr als 100 Belege je Seite"
+nur_der_beleg 15 "Wortteil und Abfrage gelten zusammen"
+[ "$(antwort '.antworten[16].inhalt.count')" = 0 ] || schlecht "die Abfrage grenzt die Suche nach Wortteilen ein"
+geht_nicht 17 "ein Wortteil zusammen mit der Suche nach ähnlichen Belegen"
 gut "lesen: ein Wort wird auch als Teil eines längeren Wortes gefunden, Filter und Abfragesuche bleiben"
 
 # --- Pflegen ---
