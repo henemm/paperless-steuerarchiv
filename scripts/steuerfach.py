@@ -1,6 +1,7 @@
 """Trägt die Steuerkategorie an vorhandenen Belegen nach. Läuft in Paperless selbst, aufgerufen von steuerfach.sh.
 
-Es gilt dieselbe Reihenfolge wie bei neuen Belegen: Regeln, dann Zuordnungsliste. Finden beide nichts, bleibt der Beleg.
+Es gilt dieselbe Reihenfolge wie bei neuen Belegen: eindeutige Regeln, Zuordnungsliste, was Claude schon eingetragen hat,
+zuletzt Regeln mit allgemeinen Wörtern an Belegen mit dem Schlagwort „Steuer“. Passt nichts davon, bleibt der Beleg.
 Jede Änderung steht mit dem alten Wert als Notiz am Beleg. Ein zweiter Lauf ändert nichts mehr.
 """
 
@@ -39,15 +40,17 @@ def trage_nach(nummer, felder, liste):
     text = beleg.get_effective_content() or ""
     gelesen = regeln.lies(text, beleg.created)
     wer, art = (getattr(angabe, "name", None) for angabe in (beleg.correspondent, beleg.document_type))
-    regel, alt = gelesen.get(FACH), werte.get(felder[FACH].pk)
-    fach = regel or zuordnung.fach(liste, wer, art, text)
+    hat_steuer = beleg.tags.filter(name__iexact="Steuer").exists()
+    (regel, eindeutig), alt = regeln.kategorie(text), werte.get(felder[FACH].pk)
+    gelistet = None if eindeutig else zuordnung.fach(liste, wer, art, text)
+    # Ein allgemeines Wort füllt nur, was offen ist, oder bestätigt, was schon dasteht.
+    fach = gelistet or (regel if eindeutig or hat_steuer and alt in (None, pruefen.UNKLAR, regel) else None)
     if not fach:
         bleibt = alt if alt == pruefen.UNKLAR else "das bisherige Fach" if alt else "leer"
-        return f"weder Regel noch Liste, es bleibt {bleibt}", None
+        return f"keine Regel und kein Eintrag passt, es bleibt {bleibt}", None
     if fach not in apps.auswahl(felder[FACH]):
         return "Fach steht im Archiv nicht zur Wahl", None
 
-    hat_steuer = beleg.tags.filter(name__iexact="Steuer").exists()
     von_hand = felder_von_hand(beleg, zeilen)
     neu = {FACH: fach} if fach != alt else {}
     if JAHR in felder and felder[JAHR].pk not in werte and felder[JAHR].pk not in von_hand:
@@ -61,7 +64,7 @@ def trage_nach(nummer, felder, liste):
     if felder[FACH].pk in von_hand or not hat_steuer and "tags" in von_hand_geaendert(beleg):
         return "von Hand geändert, bleibt", None
 
-    teile = [f"{FACH} {fach}{'' if regel else ' laut Liste'}, vorher {alt or 'leer'}"] if FACH in neu else []
+    teile = [f"{FACH} {fach}{' laut Liste' if gelistet else ''}, vorher {alt or 'leer'}"] if FACH in neu else []
     teile += [] if hat_steuer else ["Schlagwort „Steuer“ ergänzt"]
     teile += [f"{JAHR} {neu[JAHR]}"] if JAHR in neu else []
     if SCHREIBEN:

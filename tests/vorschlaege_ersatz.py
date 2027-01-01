@@ -37,7 +37,7 @@ else:
         time.sleep(0.2)
     if kennwort == "KENNWORTSPAET" and erste:
         ergebnis |= {"is_error": True, "result": "Kontingent aufgebraucht", "api_error_status": 429}
-    elif kennwort != "KENNWORTKAPUTT":
+    elif kennwort not in ("KENNWORTKAPUTT", "KENNWORTSTUMM"):
         felder = json.loads(sys.argv[sys.argv.index("--json-schema") + 1])["properties"]
         ergebnis["structured_output"] = {f: {"wert": (VOLL | UNSICHER).get(f), "sicher": f not in UNSICHER} for f in felder}
 print(json.dumps(ergebnis))

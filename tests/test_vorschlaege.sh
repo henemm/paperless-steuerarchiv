@@ -66,6 +66,8 @@ lege_ab alles <<< $'KENNWORTALLES Dachrinne erneuert\nRechnungsbetrag 1.000,00 E
 lege_ab privat <<< $'KENNWORTPRIVAT Dachrinne erneuert\nRechnungsbetrag 1.143,00 EUR'
 lege_ab spaet <<< $'KENNWORTSPAET Dachrinne erneuert\nRechnungsbetrag 1.143,00 EUR'
 lege_ab kaputt <<< $'KENNWORTKAPUTT Dachrinne erneuert\nRechnungsbetrag 1.143,00 EUR'
+# Auch hier antwortet Claude unbrauchbar, das Fach bleibt deshalb bis zum Nachtrag leer.
+lege_ab stumm <<< $'KENNWORTSTUMM Wartung der Heizung\nRechnungsbetrag 1.143,00 EUR'
 erwarte KENNWORTALLES "$VOLL" "sichere Werte stehen in den Feldern"
 erwarte_notiz KENNWORTALLES "Claude, Steuerfelder: Betrag 1.143,00 €, die Regeln lesen 1.000,00 €; Frist offen, unsicher gelesen: 28.03.2025." "Abweichung und Unsicheres stehen am Beleg"
 jq -r .text "$ARBEIT/protokoll/KENNWORTALLES" | grep -qF '"Betrag": "1000.00"' || schlecht "Claude sieht die Werte der Regeln"
@@ -79,7 +81,7 @@ LISTE=$DATEN/konfiguration/steuerfach/zuordnung.json
 (umask 077; cat > "$LISTE") <<< '[{"absender": "Musterfirma Dachbau", "art": "Rechnung", "fach": "Arbeit", "produkte": ["Musterprogramm Plus"]}]'
 lege_ab liste <<< $'KENNWORTOHNELISTE Monatsabo Musterprogramm\nPlus\nRechnungsbetrag 1.143,00 EUR'
 lege_ab anderes <<< $'KENNWORTOHNEPRODUKT Monatsabo Musterspiel\nRechnungsbetrag 1.143,00 EUR'
-lege_ab strasse <<< $'KENNWORTOHNESTRASSE Monatsabo Musterspiel\nGartenstraße 1\nRechnungsbetrag 1.143,00 EUR'
+lege_ab strasse <<< $'KENNWORTOHNESTRASSE Monatsabo Musterzeitung\nGartenstraße 1\nRechnungsbetrag 1.143,00 EUR'
 lege_ab regel <<< $'KENNWORTOHNEREGEL Zuwendungsbestätigung\nRechnungsbetrag 1.143,00 EUR'
 OHNE_FACH="EUR1143.00|EUR803.25|2025-03-20|Überweisung|-"
 erwarte KENNWORTOHNELISTE "$OHNE_FACH|2025|Arbeit|false" "das Fach aus der Liste gilt"
@@ -154,6 +156,7 @@ erwarte_notiz KENNWORTGEPRUEFT "Claude, Steuerfelder: Betrag bleibt 5,00 €, Cl
 gut "wird ein Beleg geprüft, während Claude liest, ändert sich nichts, er bekommt nur die Notiz"
 
 # --- Steuerfach an vorhandenen Belegen nachtragen, ohne Claude ---
+erwarte_notiz KENNWORTSTUMM "Claude, Steuerfelder: nicht gelesen, Claude gab keine brauchbare Antwort." "ohne Antwort bleibt das Fach leer"
 archiv stop vermittler 2>/dev/null
 nachtrag() { ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/steuerfach.sh "$@" 2>"$ARBEIT/nachtrag"; }
 # Felder, Schlagwörter und Notizen aller Belege, ohne den Zeitpunkt der letzten Änderung.
@@ -182,6 +185,8 @@ liste=$(nachtrag zeigen) || { tail -n 5 "$ARBEIT/nachtrag" >&2; schlecht "Nachtr
 nr() { beleg "$1" | jq .id; }
 grep -qxF "Beleg $(nr KENNWORTOHNEPRODUKT): Steuerkategorie Arbeit laut Liste, vorher leer; Schlagwort „Steuer“ ergänzt; Steuerjahr 2025" <<< "$liste" || schlecht "zeigen nennt Fach, Schlagwort und Jahr ($liste)"
 grep -qxF "Beleg $(nr KENNWORTALLES): Steuerkategorie Arbeit laut Liste, vorher Handwerker und Haushaltshilfe" <<< "$liste" || schlecht "zeigen nennt das bisherige Fach ($liste)"
+grep -qxF "Beleg $(nr KENNWORTSTUMM): Steuerkategorie Handwerker und Haushaltshilfe, vorher leer; Steuerjahr 2025" <<< "$liste" || schlecht "ein allgemeines Wort füllt das leere Fach eines Steuerbelegs ($liste)"
+! grep -q "^Beleg $(nr KENNWORTOHNESTRASSE):" <<< "$liste" || schlecht "ein allgemeines Wort macht auch beim Nachtragen keinen Steuerbeleg"
 ! grep -qi "musterfirma\|titel" <<< "$liste" || schlecht "die Ausgabe nennt keine Namen"
 gut "zeigen nennt jede Änderung und ändert nichts"
 
