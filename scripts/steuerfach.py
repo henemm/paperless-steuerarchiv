@@ -11,6 +11,7 @@ from collections import Counter
 
 from django.core.management.base import CommandError
 from django.db import transaction
+from django.utils import timezone
 
 from auditlog.models import LogEntry
 from documents.models import CustomFieldInstance, Document, Note, Tag
@@ -26,6 +27,11 @@ def laesst_offen(beleg):
     """Claude war schon an dem Beleg und hat auch unsicher kein anderes Fach gelesen."""
     notizen = list(beleg.notes.filter(note__startswith=apps.NOTIZ).values_list("note", flat=True))
     return bool(notizen) and not any(ANDERES_FACH.search(n) for n in notizen)
+
+
+def belegdatum(beleg):
+    """Das Datum des Belegs. Fand Paperless keines, steht dort der Tag des Einlesens, und der sagt nichts über das Steuerjahr."""
+    return None if beleg.created == timezone.localdate(beleg.added) else beleg.created
 
 
 def felder_von_hand(beleg, zeilen):
@@ -46,7 +52,7 @@ def trage_nach(nummer, felder, liste):
     zeilen = list(CustomFieldInstance.objects.select_for_update(of=("self",)).select_related("field").filter(document=beleg))
     werte = {z.field_id: apps.lesbar(z) for z in zeilen if z.value not in (None, "")}
     text = beleg.get_effective_content() or ""
-    gelesen = regeln.lies(text, beleg.created)
+    gelesen = regeln.lies(text, belegdatum(beleg))
     wer, art = (getattr(angabe, "name", None) for angabe in (beleg.correspondent, beleg.document_type))
     hat_steuer = beleg.tags.filter(name__iexact="Steuer").exists()
     (regel, eindeutig), alt = regeln.kategorie(text), werte.get(felder[FACH].pk)
@@ -62,7 +68,9 @@ def trage_nach(nummer, felder, liste):
 
     von_hand = felder_von_hand(beleg, zeilen)
     neu = {FACH: fach} if fach != alt else {}
-    if JAHR in felder and felder[JAHR].pk not in werte and felder[JAHR].pk not in von_hand:
+    # Ließ Claude das Jahr offen, bleibt es das wie bei einem neuen Beleg.
+    jahr_offen = beleg.notes.filter(note__startswith=apps.NOTIZ, note__contains=f"{JAHR} offen").exists()
+    if JAHR in felder and felder[JAHR].pk not in werte and felder[JAHR].pk not in von_hand and not jahr_offen:
         gezahlt = werte.get(felder["Zahlungsdatum"].pk) if "Zahlungsdatum" in felder else None
         jahr = int(gezahlt[:4]) if gezahlt else gelesen.get(JAHR)
         neu |= {JAHR: jahr} if jahr else {}
