@@ -22,8 +22,9 @@ def feld(beleg, name):
 belege = []
 for beleg in Document.objects.filter(root_document__isnull=True).select_related("correspondent", "document_type").order_by("pk"):
     # Fand Paperless kein Datum, steht dort der Tag des Einlesens, und der sagt nichts über die Zahlung.
-    tag = None if beleg.created == timezone.localdate(beleg.added) else beleg.created.isoformat()
-    belege.append({"nummer": beleg.pk, "tag": tag, "betrag": feld(beleg, "Betrag"), "fach": feld(beleg, "Steuerkategorie"),
+    gelesen = timezone.localdate(beleg.added)
+    tag = None if beleg.created == gelesen else beleg.created.isoformat()
+    belege.append({"nummer": beleg.pk, "tag": tag, "gelesen": gelesen.isoformat(), "betrag": feld(beleg, "Betrag"), "fach": feld(beleg, "Steuerkategorie"),
                    "absender": getattr(beleg.correspondent, "name", None), "art": getattr(beleg.document_type, "name", None),
                    "text": beleg.get_effective_content() or ""})
 print(json.dumps(belege))
