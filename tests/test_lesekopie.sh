@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prüft mit erfundenen Umsätzen, was Claude davon zu lesen bekommt. Ohne Docker, ohne Archiv, ohne Bank.
+# Prüft mit erfundenen Umsätzen, was Claude davon zu lesen bekommt und wie die Suche darin rechnet. Ohne Docker, ohne Archiv, ohne Bank.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -10,9 +10,10 @@ PYTHONDONTWRITEBYTECODE=1 python3 - "$ARBEIT" <<'PY'
 import json, stat, subprocess, sys, time
 from pathlib import Path
 
-sys.path[:0] = ["scripts", "bank"]
+sys.path[:0] = ["scripts", "bank", "claude"]
 import ablage
 import lesekopie
+import umsaetze
 
 arbeit = Path(sys.argv[1])
 
@@ -185,5 +186,76 @@ for eingabe, quelle in (("", "umsaetze.sqlite"), ("[{}]", "umsaetze.sqlite"), ("
     kaputt = kopiere(eingabe, quelle)
     pruefe(kaputt.returncode != 0 and kaputt.stderr.startswith("ABGLEICH: ") and "Traceback" not in kaputt.stderr and datei.read_text() == text, "scheitert sie, bleibt die alte Kopie")
 gut("scheitert das Schreiben, bleibt die vorige Kopie stehen")
+
+# --- Die Suche ---
+def suche(**filter):
+    return umsaetze.suche(daten, **filter)
+
+
+def tage(**filter):
+    return [t["date"] for t in suche(**filter)["transactions"]]
+
+
+for wort in ("krümel", "KRUEMEL", "Bäckerei Krümel", "krümel baeck"):
+    pruefe(suche(text=wort)["count"] == (4 if wort.lower() in ("krümel", "kruemel") else 3), f"„{wort}“ findet beide Schreibweisen ({suche(text=wort)})")
+for wort in ("e.on", "EON", "E ON", "dachrinne", "rinnenheizung", "471108150"):
+    pruefe(tage(text=wort) == ["2031-12-31"], f"„{wort}“ findet den Strom ({tage(text=wort)})")
+pruefe(tage(text="krümel rinne") == [] and tage(text="Konto") == ["2031-12-31"], "alle Wörter müssen vorkommen, der Platzhalter zählt nicht als Text")
+pruefe(tage(date_from="2031-02-05", date_to="2031-02-20") == ["2031-02-20", "2031-02-05"], "beide Grenztage zählen mit, Neueste zuerst")
+pruefe(tage(amount_min=42, amount_max=80.05) == ["2031-12-31", "2031-07-01"] and tage(amount_min=0.1, amount_max=0.1) == ["2031-02-20", "2031-01-05"], "Beträge gelten auf den Cent")
+pruefe(tage(text="krümel", direction="incoming") == ["2031-02-20"] and "2031-02-20" not in tage(text="krümel", direction="outgoing"), "Ein- und Ausgänge getrennt")
+pruefe(tage(document_id=901) == ["2031-01-05"] and tage(document_id=902) == [], "zum Beleg findet sich die Zahlung")
+gut("gesucht wird nach Wortteil, Zeitraum, Betrag, Richtung und Beleg")
+
+ergebnis = suche(text="krümel")
+pruefe(ergebnis["totals"]["EUR"] == {
+    "outgoing": {"count": 2, "sum": "0.30"}, "incoming": {"count": 1, "sum": "0.10"}, "net": "-0.20",
+    "without_own_transfers": {"outgoing": {"count": 2, "sum": "0.30"}, "incoming": {"count": 1, "sum": "0.10"}, "net": "-0.20"}}, f"Summen auf den Cent ({ergebnis['totals']})")
+pruefe([t["amount"] for t in suche(text="krümel", date_to="2031-02-05")["transactions"]] == ["0.20", "0.10"], "auch einzelne Beträge haben zwei Stellen")
+pruefe(ergebnis["totals"]["USD"]["outgoing"] == {"count": 1, "sum": "20.00"}, "jede Währung zählt für sich")
+alles = suche(date_from="2031-01-01")
+pruefe(alles["totals"]["EUR"]["outgoing"] == {"count": 5, "sum": "622.35"} and alles["totals"]["EUR"]["without_own_transfers"]["outgoing"] == {"count": 4, "sum": "122.35"},
+       f"Umbuchungen zwischen eigenen Konten stehen auch herausgerechnet da ({alles['totals']})")
+pruefe(alles["by_counterparty"][0] == {"name": "E.ON Beispielstrom", "currency": "EUR", "outgoing": "80.05", "incoming": "0.00", "count": 1}
+       and {"name": "Bäckerei Krümel", "currency": "EUR", "outgoing": "0.30", "incoming": "0.10", "count": 3} in alles["by_counterparty"]
+       and "Erika Beispiel" not in [e["name"] for e in alles["by_counterparty"]], f"Summen je Empfänger, zwei Schreibweisen sind einer ({alles['by_counterparty']})")
+pruefe((alles["data_from"], alles["data_to"], alles["updated"]) == ("2031-01-05", "2031-12-31", "2032-01-01T00:00:00+00:00"), f"Zeitraum und Stand stehen dabei ({alles})")
+pruefe(suche(text="gibtesnicht") | {"data_from": 0, "data_to": 0, "updated": 0} == {"count": 0, "shown": 0, "truncated": False, "totals": {}, "by_counterparty": [], "counterparties_truncated": False,
+       "transactions": [], "data_from": 0, "data_to": 0, "updated": 0}, "ohne Treffer ist die Antwort leer, der Zeitraum steht trotzdem da")
+gut("Summen stimmen auf den Cent, getrennt nach Richtung und Währung, Umbuchungen auch herausgerechnet")
+
+viele = {"stand": None, "umsaetze": [dict(erster, tag=f"2031-{1 + n // 28:02}-{1 + n % 28:02}", name=f"Laden Nummer{n}", betrag="0.01", beleg=None) for n in range(130)]}
+ergebnis = umsaetze.suche(viele, text="laden")
+pruefe((ergebnis["count"], ergebnis["shown"], len(ergebnis["transactions"]), ergebnis["truncated"]) == (130, 50, 50, True) and ergebnis["totals"]["EUR"]["outgoing"]["sum"] == "1.30",
+       "höchstens 50 Treffer, gekürzt ist genannt, die Summe gilt für alle")
+pruefe(len(ergebnis["by_counterparty"]) == 20 and ergebnis["counterparties_truncated"] and ergebnis["updated"] is None, "höchstens 20 Empfänger")
+fremd = {"stand": None, "umsaetze": [dict(erster, name=name, betrag=betrag) for name, betrag in (("Иванов", "1"), ("Петров", "5"), ("王伟", "100"), ("", "2"), ("", "3"), ("***", "7"))]}
+ergebnis = umsaetze.suche(fremd, amount_min=0)
+pruefe({e["name"]: e["outgoing"] for e in ergebnis["by_counterparty"]} == {"王伟": "100.00", "***": "7.00", "Петров": "5.00", "": "5.00", "Иванов": "1.00"}, f"Empfänger in anderer Schrift zählen einzeln, alle ohne Namen zusammen ({ergebnis['by_counterparty']})")
+pruefe(umsaetze.suche(fremd, text="ПЕТРОВ")["count"] == 1, "gesucht wird auch in anderer Schrift")
+pruefe(len(ergebnis["by_counterparty"]) == 5 and sum(e["count"] for e in ergebnis["by_counterparty"]) == 6, "jeder Empfänger steht genau einmal da, kein Umsatz fehlt")
+gut("lange Listen sind gekürzt und sagen es, die Summen gelten für alle Treffer")
+
+for falsch in ({}, {"direction": "outgoing"}, {"text": " "}, {"text": "!?"}, {"date_from": "2031-02-02", "date_to": "2031-02-01"}, {"amount_min": 2, "amount_max": 1}):
+    try:
+        suche(**falsch)
+    except umsaetze.Ungueltig:
+        continue
+    sys.exit(f"FEHLT abgelehnt wird {falsch}")
+gut("ohne Suchangabe gibt es nichts, der ganze Bestand lässt sich so nicht abrufen")
+
+umsaetze.DATEI = ordner / "fehlt.json"
+for inhalt in (None, "{", "[]"):
+    if inhalt:
+        umsaetze.DATEI.write_text(inhalt)
+    try:
+        umsaetze.lies()
+    except umsaetze.Ungueltig as fehler:
+        pruefe("No bank transactions" in str(fehler), "die Meldung nennt den Grund")
+        continue
+    sys.exit("FEHLT eine fehlende oder kaputte Kopie wird gemeldet")
+umsaetze.DATEI = datei
+pruefe(umsaetze.lies() == daten, "die Suche liest die Kopie")
+gut("fehlt die Kopie oder ist sie kaputt, sagt die Suche das")
 PY
 echo "Alle Prüfungen bestanden."

@@ -12,6 +12,8 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated
 
+import umsaetze
+
 # Für diese Fassung ist die Ergänzung in mit_wortteilen geprüft.
 GEPRUEFT = "0.6.3"
 NIE = "add_note,delete_note,delete_document,upload_document,create_taxonomy_item,update_taxonomy_item,delete_taxonomy_item"
@@ -76,6 +78,10 @@ def main():
     os.environ.clear()
     os.environ.update(umgebung)
     mit_wortteilen()
+    if rolle == "lesen":
+        from mcp_server_paperless.tools import core
+
+        umsaetze.haenge_ein(core)
     from mcp_server_paperless.cli import main_http
 
     main_http()
