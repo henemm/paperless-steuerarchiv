@@ -313,6 +313,17 @@ klappt json pflegen PATCH "documents/$H/" "$(setze "$alt" "$geprueft" false)"
 [ ${#offen[@]} = 0 ] || schlecht "${offen[*]}"
 gut "„geprüft“ setzt und nimmt nur ein Mensch, auch an geprüften Belegen bleibt das Pflegen möglich"
 
+# Setzt ein Mensch den Haken, während „pflegen“ mit dem alten Stand speichert, gilt der Haken.
+alt=$(felder "$H")
+innen mensch_hakt "BELEG=$H" "FELD=$geprueft" > "$ARBEIT/mensch" &
+mensch=$!
+for _ in $(seq 60); do grep -q gesperrt "$ARBEIT/mensch" && break; sleep 0.5; done
+grep -q gesperrt "$ARBEIT/mensch" || schlecht "der Mensch setzt den Haken"
+verboten json pflegen PATCH "documents/$H/" "$(setze "$alt" "$geprueft" false)"
+wait "$mensch" || schlecht "der Mensch speichert den Haken"
+[ "$(lies test "documents/$H/" ".custom_fields[] | select(.field == $geprueft) | .value")" = true ] || offen+=("der gleichzeitig gesetzte Haken ist weg")
+gut "ein gleichzeitig gesetzter Haken bleibt"
+
 klappt json test POST workflows/ '{"name":"Aufräumen","order":9,"enabled":true,"triggers":[{"type":3}],"actions":[{"type":6}]}'
 gefahr=$(jq .id "$ARBEIT/antwort")
 verboten json pflegen PATCH "documents/$D/" "{\"tags\":[$steuer]}"

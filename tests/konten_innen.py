@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import time
 from pathlib import Path
 
 from auditlog.models import LogEntry
@@ -11,6 +12,7 @@ from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_K
 from django.contrib.auth.models import Group, User
 from django.contrib.sessions.backends.cached_db import SessionStore
 from django.core import serializers
+from django.db import transaction
 from django.http import HttpRequest
 from guardian.models import GroupObjectPermission, UserObjectPermission
 from rest_framework.authtoken.models import Token
@@ -67,4 +69,14 @@ def urheber():
     print(max(eintraege, key=lambda e: e.timestamp).actor)
 
 
-{f.__name__: f for f in (stand, sitzung, kennwort, umbenennen, urheber)}[os.environ["AUFGABE"]]()
+def mensch_hakt():
+    """Ein Mensch setzt an BELEG den Haken FELD und speichert noch nicht fertig, während ein anderer Aufruf kommt."""
+    with transaction.atomic():
+        zeile = m.CustomFieldInstance.objects.get(document_id=os.environ["BELEG"], field_id=os.environ["FELD"])
+        zeile.value_bool = True
+        zeile.save(update_fields=["value_bool"])
+        print("gesperrt", flush=True)
+        time.sleep(15)
+
+
+{f.__name__: f for f in (stand, sitzung, kennwort, umbenennen, urheber, mensch_hakt)}[os.environ["AUFGABE"]]()
