@@ -21,7 +21,8 @@ GEZAHLT = re.compile(r"abgebucht|abbuchung|eingezogen|einzug|bezahlt|gezahlt|zah
 ZEITRAUM = re.compile(r"zeitraum|\d\s*(?:-|–|bis)\s*\d{1,2}\.\s?\d{1,2}\.", re.I)
 KEINE_ZAHLUNG = re.compile(r"\bbis\b|spätestens|fällig|kündbar|kündigung|einspruch|zahlungsziel", re.I)
 # Eine Frist ist nur, was ohne Handeln verfällt. Ein Zahlungsziel ist keine.
-TERMIN = re.compile(r"kündbar|kündigung|kündigen|gekündigt werden|einspr[uü]ch|widerspr[uü]ch|einzureichen|einreich|abgabefrist|abgabe bis|abzugeben|vorzulegen", re.I)
+TERMIN = re.compile(r"kündbar|kündigung|kündigen|gekündigt werden|einspr[uü]ch|widerspr[uü]ch|einzureichen|einreich|abgabefrist|abgabe bis|abzugeben|vorzulegen"
+                    r"|widerrufen|widerrufsfrist|stornier|rücktritt|zurücktreten|anmeldung|\bantrag\b|\bklage\b|\breichen sie\b|\bgeben sie\b.*\bab\b", re.I)
 SPAETESTENS = re.compile(r"\bbis\b|spätestens|frist|kündbar|kündigungstermin", re.I)
 ZAHLEN = re.compile(r"zahl(?:bar|en|ung)|begleich|überweis|fällig|skonto|\babzug\b|\bpayment\b|\bdue\b", re.I)
 # Breiter als TERMIN: Was davon in der Nähe steht, schützt einen Tag davor, als Zahlungsziel aus dem Archiv zu gehen.
@@ -126,10 +127,13 @@ def frist(zeilen):
 
 
 def ist_zahlungsziel(text, gesucht):
-    """Steht der Tag im Satz mit einem Wort zur Zahlung und nirgends in der Nähe einer Kündigung, eines Einspruchs oder einer Abgabe?"""
+    """Steht der Tag im selben Satzteil wie ein Wort zur Zahlung und nirgends in der Nähe einer Kündigung, eines Einspruchs oder einer Abgabe?"""
     zeilen = [z.strip() for z in text.splitlines() if z.strip()]
     umgebung = [" ".join(zeilen[max(n - 3, 0):n + 4]).replace("- ", "") for n, zeile in enumerate(zeilen) if gesucht in tage(zeile)]
-    return any(tag == gesucht and ZAHLEN.search(satz) for tag, satz, _ in tage_im_satz(zeilen)) and not any(map(SCHUTZ.search, umgebung))
+    # „Sagen Sie bis … ab, sonst wird der Beitrag fällig“: Was hinter dem Komma fällig wird, macht den Tag davor nicht zum Zahlungsziel.
+    satzteile = [re.split(r"[.,;!?](?:\s|$)", satz[:t.start()])[-1] + " " + re.split(r"[.,;!?](?:\s|$)", satz[t.end():])[0]
+                 for tag, satz, _ in tage_im_satz(zeilen) if tag == gesucht for t in TAG.finditer(satz) if gesucht in tage(t[0])]
+    return any(map(ZAHLEN.search, satzteile)) and not any(map(SCHUTZ.search, umgebung))
 
 
 def kategorie(text):

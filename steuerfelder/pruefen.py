@@ -24,9 +24,10 @@ Fields:
 - Zahlungsdatum: the day the money moved or will be debited, format YYYY-MM-DD. Only if the document names that day as the
   payment. A due date or invoice date is not a payment date.
 - Zahlungsart: one of {arten}. How it was or is to be paid. Null if the document does not say.
-- Frist: the last day on which the recipient can still cancel a contract, object to a decision or hand in documents, format
-  YYYY-MM-DD. A day by which to pay (zahlbar bis, fällig am, Zahlungsziel, Skonto, payment due date) is never a Frist: null.
-  Only if it is written as a date, never calculated from a number of days. Null if the recipient has nothing to do.
+- Frist: the last day on which the recipient can still cancel or withdraw from a contract, object to a decision, apply, register,
+  hand in documents or do something similar that is no longer possible afterwards, format YYYY-MM-DD. A day by which to pay
+  (zahlbar bis, fällig am, Zahlungsziel, Skonto, payment due date) is never a Frist: null. Only if it is written as a date,
+  never calculated from a number of days. Null if the recipient has nothing to do.
 - Steuerjahr: year of the Zahlungsdatum; without one, the year a certificate or assessment is about; otherwise the year of issue.
 - Steuerkategorie: one of {kategorien}. A sorting tray, no tax advice. Pick what the document is about, not who sent it.
 

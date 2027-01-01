@@ -79,6 +79,11 @@ for was, text, soll in (
     ("ein Ende ohne Handlung ist keine Frist", "Preisgarantie bis 31.10.2025", {"Frist": None}),
     ("ein gekündigter Vertrag hat keine Frist mehr", "Ihr Vertrag ist gekündigt und läuft bis 31.12.2025", {"Frist": None}),
     ("„gekündigt werden“ zählt wie „kündigen“", "Der Vertrag kann bis 30.11.2025 gekündigt werden.", {"Frist": "2025-11-30"}),
+    *((f"auch das ist eine Frist: {text}", text, {"Frist": "2025-09-15"}) for text in (
+        "Sie können den Vertrag bis 15.09.2025 widerrufen.", "Kostenlose Stornierung bis 15.09.2025.", "Anmeldung bis 15.09.2025",
+        "Der Rücktritt vom Reisevertrag ist bis 15.09.2025 kostenfrei möglich.", "Der Antrag ist bis spätestens 15.09.2025 zu stellen.",
+        "Klage kann bis 15.09.2025 erhoben werden.", "Bitte reichen Sie die Unterlagen bis 15.09.2025 bei uns ein.",
+        "Bitte geben Sie die Erklärung bis zum 15.09.2025 ab.")),
     ("„Bitte zahlen Sie“ in der Zeile davor macht daraus ein Zahlungsziel", "Bitte zahlen Sie\nspätestens bis zum 15.09.2025 20,00\nlaut eingereichter Erklärung", {"Frist": None}),
     ("Zahlung und Kündigung direkt um den Tag herum: offen lassen", "Bitte begleichen Sie den Beitrag\nbis zum 31.08.2025.\nKündigung siehe Rückseite", {"Frist": None}),
 ):
@@ -90,6 +95,7 @@ for was, text, soll in (
 for was, text, soll in (
     ("„zahlbar bis“ ist ein Zahlungsziel", "Zahlbar bis 15.09.2025 ohne Abzug", True),
     ("auch mit dem Tag in der nächsten Zeile", "Bitte überweisen Sie bis zum\n15.09.2025 den Betrag", True),
+    ("auch mit dem Wort zur Zahlung hinter dem Tag", "Der Betrag von 20,00 EUR ist bis 15.09.2025 zu zahlen.", True),
     ("auch mit „Bitte zahlen Sie“ in der Zeile davor", "Bitte zahlen Sie\nspätestens bis zum 15.09.2025 20,00", True),
     ("ein abgeschlossener Satz davor zählt nicht", "Danke für Ihre Zahlung.\nBis 15.09.2025 gilt der alte Preis", False),
     ("ein Einspruch ist keines", "Einspruch möglich bis 15.09.2025", False),
@@ -122,6 +128,14 @@ for text in (
     "Cancel by 15.09.2025 to avoid the next payment.",
     "Gegen die Festsetzung ist der Einspruch\nmöglich. Die Frist endet für Sie\nmit Ablauf des\n15.09.2025. Eine Zahlung ist nicht erforderlich.",
     "Kündigungsfrist\nMindestlaufzeit 12 Monate\nBis 15.09.2025, danach Zahlung monatlich",
+    "Wenn Sie der Beitragserhöhung nicht bis 15.09.2025 ablehnen, zahlen Sie ab Oktober mehr.",
+    "Einwendungen gegen die Abrechnung sind bis 15.09.2025 möglich. Die Nachzahlung ist sofort fällig.",
+    "Sie können sich bis 15.09.2025 kostenfrei abmelden, danach ist der Vereinsbeitrag fällig.",
+    "Melden Sie sich bis 15.09.2025 ab, sonst wird der Jahresbeitrag fällig.",
+    "Wenn Sie nicht bis 15.09.2025 absagen, wird die Reisezahlung fällig.",
+    "Bitte melden Sie Ihr Kind bis 15.09.2025 an. Der Beitrag ist bei Kursbeginn fällig.",
+    "Bitte legen Sie die Nachweise bis 15.09.2025 vor, sonst stellen wir die Zahlung ein.",
+    "Melden Sie den Schaden bis 15.09.2025, sonst entfällt die Zahlung.",
 ):
     pruefe(not regeln.ist_zahlungsziel(text, date(2025, 9, 15)), f"bleibt: {text!r}")
 
