@@ -49,13 +49,14 @@ def abweichungen(soll, ist):
                     yield (*schluessel, f"Feld {feld} weicht ab")
 
 
-# Sucht jedes Dokument über sein längstes Wort, wie es die Oberfläche täte. Von mehreren Fassungen
+# Sucht jedes Dokument über sein längstes Wort, wie es die Oberfläche täte. Nur ganze Wörter: Ein Stück aus
+# einer längeren Kette von Buchstaben und Ziffern kennt die Suche nicht. Von mehreren Fassungen
 # eines Dokuments kennt die Suche nur den Text der neuesten, unter der Nummer der ersten.
 def nicht_auffindbar():
     zugang = APIClient(SERVER_NAME="localhost")
     zugang.force_authenticate(User.objects.filter(is_superuser=True).first())
     for dokument in Document.objects.filter(root_document__isnull=True):
-        woerter = re.findall(r"[^\W\d_]{6,40}", dokument.get_effective_content() or "")
+        woerter = re.findall(r"(?<![^\W_])[^\W\d_]{6,40}(?![^\W_])", dokument.get_effective_content() or "")
         if not woerter:
             continue
         wort = max(woerter, key=len)
