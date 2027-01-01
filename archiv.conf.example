@@ -33,6 +33,17 @@ ARCHIV_CLAUDE_APP=
 # Möglich: haiku, sonnet, opus oder der volle Name eines Modells, etwa claude-sonnet-5-6
 ARCHIV_KI_MODELL=
 
+# Umsätze von der Bank, siehe README. Ohne Adresse bleibt die Verbindung aus.
+# Adresse der Seite dazu, nur im eigenen Netz, ohne Schrägstrich am Ende, etwa https://<server>.<dein-netz>.ts.net:<Port>
+ARCHIV_BANK_URL=
+# Port auf dem Server, nur über 127.0.0.1 erreichbar
+ARCHIV_BANK_PORT=8002
+# „Application ID“ der eigenen Anwendung bei Enable Banking
+ARCHIV_BANK_APP=
+# Name der Bank genau wie bei Enable Banking, und ihr Land
+ARCHIV_BANK_NAME=
+ARCHIV_BANK_LAND=DE
+
 # Belegdatum, siehe README.
 # Daten, die nie das Datum eines Belegs sind, etwa Geburtstage: TT.MM.JJJJ, mit Komma getrennt. Nur hier eintragen.
 ARCHIV_IGNORIERTE_DATEN=

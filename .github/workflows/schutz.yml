@@ -38,6 +38,8 @@ jobs:
         run: tests/test_zustimmung.sh
       - name: Test der Seite zur Bankverbindung
         run: tests/test_bankseite.sh
+      - name: Test des täglichen Abrufs bei der Bank
+        run: tests/test_bankabruf.sh
       - name: Ganze Historie prüfen
         run: |
           touch /tmp/leer.txt

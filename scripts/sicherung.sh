@@ -161,7 +161,7 @@ PY
 }
 
 sichern() {
-    local ungeprueft=''
+    local ungeprueft='' bank=()
     pruefe_zugehoerigkeit
     # Umbenannte Belege schreibt der Export neu, bevor er die alten löscht, schlimmstenfalls alle.
     braucht_platz $(( $(groesse "$ARCHIV_DATEN/dokumente") + 500 ))
@@ -178,7 +178,9 @@ sichern() {
     # Mit Prüfsummen, sonst bliebe eine beschädigte Datei im Export unbemerkt.
     leise docker compose exec -T webserver document_exporter --delete --compare-checksums --no-progress-bar /usr/src/paperless/export ||
         scheitert "Paperless kann die Dokumente nicht exportieren"
-    leise restic backup --host archiv --exclude geheimnisse/sicherung export sicherung/datenbank.sql konfiguration geheimnisse ||
+    # Umsätze von der Bank, falls es welche gibt: nur die fertige Kopie, die Hauptdatei ändert sich womöglich gerade.
+    [ ! -e bank/kopie.sqlite ] || bank=(bank/kopie.sqlite)
+    leise restic backup --host archiv --exclude geheimnisse/sicherung export sicherung/datenbank.sql konfiguration geheimnisse "${bank[@]}" ||
         scheitert "Die Übertragung ist unvollständig"
     leise restic check || scheitert "Die Sicherung am Ziel ist beschädigt"
     mkdir -p "$(dirname "$STEMPEL")"
@@ -224,6 +226,7 @@ hole_zurueck() {
     # Den Ordner der Probe hat root angelegt, der Benutzer muss hinein.
     chown "$kennung:$gruppe" "$NEU"
     chown -R "$kennung:$gruppe" "$NEU/export" "$NEU/konfiguration" "$NEU/geheimnisse"
+    [ ! -e "$NEU/bank" ] || chown -R "$kennung:$gruppe" "$NEU/bank"
     sed -i -e "s|^ARCHIV_DATEN=.*|ARCHIV_DATEN=$NEU|" -e "s|^ARCHIV_UID=.*|ARCHIV_UID=$kennung|" \
         -e "s|^ARCHIV_GID=.*|ARCHIV_GID=$gruppe|" "$NEU/konfiguration/archiv.conf"
     if [ "$(id -u)" = 0 ]; then als=(setpriv --reuid "$kennung" --regid "$gruppe" --clear-groups); fi
