@@ -265,6 +265,15 @@ After filing, Claude reads the document a second time and fills in the tax field
 
 Without the file only the rules and Claude apply. If two matching entries contradict each other, neither counts. If the file is faulty, Claude still reads on, and the note on the document says so.
 
+**Updating existing documents:** New rules and list entries apply by themselves only to new documents. For the old ones there is a separate run, without Claude. The first command shows, by document number, what would change, the second one writes it:
+
+```bash
+sudo scripts/steuerfach.sh zeigen
+sudo scripts/steuerfach.sh eintragen
+```
+
+Make a backup first; undoing it is only possible by hand or from the backup. The run writes the tax category, even in place of one from Claude, the tag "Steuer" and an empty tax year. The old value is then noted on the document: „Steuerfach nachgetragen: …“. Checked documents, fields you changed or emptied and tags you chose yourself stay. If rules and list find nothing, the document stays as it is. If the list is faulty, the run changes nothing.
+
 All of these are suggestions until you set "geprüft" (checked). Whatever Claude cannot read with certainty stays empty. This and every difference from the rules is noted on the document, in German, for example „Claude, Steuerfelder: Betrag 1.143,00 €, die Regeln lesen 1.000,00 €; Frist offen, unsicher gelesen: 28.03.2025.“ Whatever you entered yourself stays; if Claude reads something else there, the note says so. Claude no longer changes a document you have already set to "geprüft" and only writes the note. If Claude cannot be reached, filing waits first until it can. If Claude only fails after that, the archive catches up on the fields later, even after a restart. If you take a document out of the inbox yourself during an outage, before Claude has filed it, its tax fields stay empty. If Claude still reports errors seven days after filing, the document says that the fields were not read. Every document that has been read carries a note „Claude, Steuerfelder: …“, if nothing else „gelesen, nichts Auffälliges“ (read, nothing unusual). Delete it and Claude reads the fields again.
 
 ## Bank transactions

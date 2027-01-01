@@ -152,4 +152,60 @@ touch "$ARBEIT/protokoll/weiter"
 erwarte_notiz KENNWORTGEPRUEFT "Claude, Steuerfelder: Betrag bleibt 5,00 €, Claude liest 1.143,00 €; Lohnanteil offen, gelesen: 803,25 €; Zahlungsdatum offen, gelesen: 20.03.2025; Zahlungsart offen, gelesen: Überweisung; Frist offen, unsicher gelesen: 28.03.2025; Steuerjahr offen, gelesen: 2025; Steuerkategorie offen, gelesen: Handwerker und Haushaltshilfe." "Lesart am geprüften Beleg"
 [ "$(felder KENNWORTGEPRUEFT)" = "EUR5.00|-|-|-|-|-|-|true" ] || schlecht "ein geprüfter Beleg bleibt, wie er war ($(felder KENNWORTGEPRUEFT))"
 gut "wird ein Beleg geprüft, während Claude liest, ändert sich nichts, er bekommt nur die Notiz"
+
+# --- Steuerfach an vorhandenen Belegen nachtragen, ohne Claude ---
+archiv stop vermittler 2>/dev/null
+nachtrag() { ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/steuerfach.sh "$@" 2>"$ARBEIT/nachtrag"; }
+# Felder, Schlagwörter und Notizen aller Belege, ohne den Zeitpunkt der letzten Änderung.
+stand() { api 'documents/?page_size=100' | jq -S '[.results[] | {id, tags, custom_fields, notes: [.notes[].note]}] | sort_by(.id)'; }
+nachgetragen() { beleg "$1" | jq -r '[.notes[].note | select(startswith("Steuerfach nachgetragen: "))] | join(" / ")'; }
+von_hand KENNWORTOHNELESBARE Steuerkategorie "$(api 'custom_fields/?page_size=100' | jq '.results[] | select(.name == "Steuerkategorie") | .extra_data.select_options[] | select(.label == "Kinder") | .id')"
+von_hand KENNWORTOHNEREGEL Steuerkategorie null
+von_hand KENNWORTSPAET Steuerjahr null
+# Bei diesem Beleg hat ein Mensch das Feld ganz entfernt.
+api "documents/$(beleg KENNWORTHAND | jq .id)/" -X PATCH -H 'Content-Type: application/json' \
+    -d "$(beleg KENNWORTHAND | jq --argjson feld "$(kennung Steuerkategorie)" '{custom_fields: [.custom_fields[] | select(.field != $feld)]}')" >/dev/null || schlecht "Feld entfernen"
+vorher=$(stand)
+
+echo '[{"absender": "Musterfirma Dachbau"' > "$LISTE"
+if nachtrag eintragen >/dev/null; then schlecht "eine kaputte Liste bricht den Nachtrag ab"; fi
+grep -q "Zuordnungsliste nicht lesbar, nichts geändert" "$ARBEIT/nachtrag" || schlecht "die kaputte Liste wird genannt"
+echo '[{"absender": "Musterfirma Dachbau", "art": "Rechnung", "fach": "Abreit"}]' > "$LISTE"
+if nachtrag eintragen >/dev/null; then schlecht "ein unbekanntes Fach bricht den Nachtrag ab"; fi
+grep -q "unbekannte Fächer, nichts geändert: Abreit" "$ARBEIT/nachtrag" || schlecht "das unbekannte Fach wird genannt"
+[ "$(stand)" = "$vorher" ] || schlecht "mit einer falschen Liste ändert sich nichts"
+gut "mit einer falschen Zuordnungsliste trägt der Nachtrag nichts ein und nennt den Grund"
+
+echo '[{"absender": "Musterfirma Dachbau", "art": "Rechnung", "fach": "Arbeit", "produkte": ["Musterspiel", "Dachrinne"]}]' > "$LISTE"
+liste=$(nachtrag zeigen) || { tail -n 5 "$ARBEIT/nachtrag" >&2; schlecht "Nachtrag zeigen"; }
+[ "$(stand)" = "$vorher" ] || schlecht "zeigen ändert nichts"
+nr() { beleg "$1" | jq .id; }
+grep -qxF "Beleg $(nr KENNWORTOHNEPRODUKT): Steuerkategorie Arbeit laut Liste, vorher leer; Schlagwort „Steuer“ ergänzt; Steuerjahr 2025" <<< "$liste" || schlecht "zeigen nennt Fach, Schlagwort und Jahr ($liste)"
+grep -qxF "Beleg $(nr KENNWORTALLES): Steuerkategorie Arbeit laut Liste, vorher Handwerker und Haushaltshilfe" <<< "$liste" || schlecht "zeigen nennt das bisherige Fach ($liste)"
+! grep -qi "musterfirma\|titel" <<< "$liste" || schlecht "die Ausgabe nennt keine Namen"
+gut "zeigen nennt jede Änderung und ändert nichts"
+
+getan=$(nachtrag eintragen) || { tail -n 5 "$ARBEIT/nachtrag" >&2; schlecht "Nachtrag eintragen"; }
+[ "$(grep '^Beleg' <<< "$getan")" = "$(grep '^Beleg' <<< "$liste")" ] || schlecht "eingetragen wird genau das Gezeigte"
+[ "$(felder KENNWORTOHNEPRODUKT)" = "$OHNE_FACH|2025|Arbeit|false" ] || schlecht "das Fach der Liste steht am Beleg ($(felder KENNWORTOHNEPRODUKT))"
+[ "$(steuer KENNWORTOHNEPRODUKT)" = true ] || schlecht "„Steuer“ kommt dazu"
+[ "$(nachgetragen KENNWORTOHNEPRODUKT)" = "Steuerfach nachgetragen: Steuerkategorie Arbeit laut Liste, vorher leer; Schlagwort „Steuer“ ergänzt; Steuerjahr 2025." ] || schlecht "die Notiz nennt den alten Wert ($(nachgetragen KENNWORTOHNEPRODUKT))"
+[ "$(felder KENNWORTALLES)" = "${VOLL%|Handwerker*}|Arbeit|false" ] || schlecht "das Fach der Liste ersetzt das von Claude ($(felder KENNWORTALLES))"
+gut "eintragen schreibt Fach, „Steuer“ und Steuerjahr und hält den alten Wert am Beleg fest"
+
+[ "$(felder KENNWORTOHNELESBARE)" = "$OHNE_FACH|2025|Kinder|false" ] || schlecht "ein von Hand gewähltes Fach bleibt ($(felder KENNWORTOHNELESBARE))"
+[ "$(felder KENNWORTOHNEREGEL)" = "$OHNE_FACH|2025|-|false" ] || schlecht "ein von Hand geleertes Fach bleibt leer ($(felder KENNWORTOHNEREGEL))"
+[ "$(felder KENNWORTHAND)" = "EUR5.00|EUR803.25|2025-03-20|Überweisung|-|2025|fehlt|false" ] || schlecht "ein von Hand entferntes Feld kommt nicht zurück ($(felder KENNWORTHAND))"
+[ "$(felder KENNWORTSPAET)" = "$OHNE_FACH|-|Arbeit|false" ] || schlecht "ein von Hand geleertes Steuerjahr bleibt leer ($(felder KENNWORTSPAET))"
+[ "$(felder KENNWORTOHNESTEUER)" = "$OHNE_FACH|-|-|false" ] || schlecht "ohne „Steuer“ nach Wahl eines Menschen kein Fach ($(felder KENNWORTOHNESTEUER))"
+[ "$(felder KENNWORTGEPRUEFT)" = "EUR5.00|-|-|-|-|-|-|true" ] || schlecht "Geprüftes bleibt ($(felder KENNWORTGEPRUEFT))"
+for wort in KENNWORTOHNELESBARE KENNWORTOHNEREGEL KENNWORTHAND KENNWORTOHNESTEUER KENNWORTGEPRUEFT; do
+    [ -z "$(nachgetragen "$wort")" ] || schlecht "$wort bekommt keine Notiz"
+done
+gut "Geprüftes und von Hand Geändertes, Geleertes oder Entferntes bleibt"
+
+nachher=$(stand)
+if nachtrag eintragen | grep '^Beleg'; then schlecht "ein zweiter Lauf ändert nichts mehr"; fi
+[ "$(stand)" = "$nachher" ] || schlecht "nach einem zweiten Lauf ist alles gleich"
+gut "ein zweiter Lauf ändert nichts mehr"
 echo "Alle Prüfungen bestanden."
