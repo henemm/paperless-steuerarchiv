@@ -206,7 +206,50 @@ lesung = lambda name: {"correspondents": name, "document_types": None, "tags": s
 for a, b in ("Kanzlei Probe", "Kanzlei Probe GmbH"), ("Gemeinde Probe, Steueramt", "Gemeinde Probe"), ("Praxis Dr. Meier", "Praxis Dr. Maier"), ("Probe AG", "Kanzlei Probe"):
     print("einig" if einig(lesung(a), lesung(b)) else "uneinig")' 2>/dev/null | grep einig | paste -sd,)" = einig,einig,uneinig,uneinig ] || schlecht "Vergleich neuer Absender"
     gut "ähnliche Namen gelten nicht als derselbe Absender"
-    ungeprueft 8
+
+    # --- Felder und Ansicht für Hinweise an Claude ---
+    feldnummer() { api 'custom_fields/?page_size=100' | jq --arg name "$1" '.results[] | select(.name == $name) | .id'; }
+    # Je Beleg, was in „Hinweis an Claude“ und „Antwort von Claude“ steht; „fehlt“, wenn das Feld nicht am Beleg hängt.
+    hinweise() {
+        api 'documents/?page_size=100' | jq -r --argjson h "$(feldnummer 'Hinweis an Claude')" --argjson a "$(feldnummer 'Antwort von Claude')" '
+            .results[] | .custom_fields as $f | [$h, $a | . as $n | [$f[] | select(.field == $n) | .value // "leer"][0] // "fehlt"] | join("|")' | sort | uniq -c | sed 's/^ *//'
+    }
+    [ "$(hinweise)" = "8 leer|leer" ] || schlecht "neue Belege bekommen beide Felder leer ($(hinweise))"
+    # Ein Archiv von früher: Belege und Ablauf gibt es schon, die Felder und die Ansicht nicht. Ein Beleg liegt im Papierkorb.
+    verwalte shell -c "
+from documents.models import CustomField, SavedView
+CustomField.objects.filter(name__in=['Hinweis an Claude', 'Antwort von Claude']).delete()
+SavedView.objects.filter(name='Rückfragen von Claude').delete()" >/dev/null 2>&1 || schlecht "früheren Stand herstellen"
+    fremd=$(nummer KENNWORTFREMD)
+    api "documents/$fremd/" -X DELETE >/dev/null || schlecht "Beleg in den Papierkorb legen"
+    [ "$(ordnung | paste -sd,)" = "neu: Hinweis an Claude,neu: Antwort von Claude,neu: Rückfragen von Claude,Die Ordnung ist eingerichtet." ] || schlecht "Felder und Ansicht werden nachgetragen"
+    sende POST trash/ "{\"action\":\"restore\",\"documents\":[$fremd]}" >/dev/null
+    [ "$(hinweise)" = "8 leer|leer" ] || schlecht "vorhandene Belege bekommen beide Felder leer ($(hinweise))"
+    [ "$(verwalte shell -c "
+from auditlog.models import LogEntry
+from documents.models import CustomField, CustomFieldInstance
+felder = CustomField.objects.filter(name__in=['Hinweis an Claude', 'Antwort von Claude'])
+nummern = CustomFieldInstance.objects.filter(field__in=felder).values_list('pk', flat=True)
+print('Einträge:', LogEntry.objects.get_for_model(CustomFieldInstance).filter(object_id__in=nummern).count())" 2>/dev/null | grep Einträge)" = "Einträge: 0" ] ||
+        schlecht "das Nachtragen steht nicht als Änderung im Verlauf der Belege"
+    lege_ab neu <<< "KENNWORTNEU Dachrinne bestellt"
+    finde KENNWORTNEU || schlecht "ein neuer Beleg kommt ins Archiv"
+    for _ in $(seq 30); do [ "$(hinweise)" != "9 leer|leer" ] || break; sleep 2; done
+    [ "$(hinweise)" = "9 leer|leer" ] || schlecht "auch danach bekommen neue Belege beide Felder ($(hinweise))"
+    gut "die Felder für Hinweis und Antwort hängen leer an neuen und vorhandenen Belegen"
+
+    # Was jemand wegnimmt, kommt nicht wieder; was drinsteht, bleibt.
+    setze_antwort() { sende PATCH "documents/$1/" "$(jq -nc --argjson a "$(feldnummer 'Antwort von Claude')" --arg text "$2" '{custom_fields: [{field: $a, value: $text}]}')" >/dev/null; }
+    setze_antwort "$fremd" "Rückfrage: Welches der beiden Daten gilt?"
+    setze_antwort "$kaputt" "Geändert: Titel. Keine Rückfragen."
+    [ "$(ordnung)" = "Die Ordnung ist eingerichtet." ] || schlecht "noch einmal einrichten legt nichts an"
+    [ "$(hinweise | paste -sd,)" = "1 fehlt|Geändert: Titel. Keine Rückfragen.,1 fehlt|Rückfrage: Welches der beiden Daten gilt?,7 leer|leer" ] || schlecht "noch einmal einrichten ändert keinen Beleg ($(hinweise))"
+    gut "ein weggenommenes Feld kommt beim nächsten Einrichten nicht wieder"
+    ansicht=$(api 'saved_views/?page_size=100' | jq -c '.results[] | select(.name == "Rückfragen von Claude")')
+    [ "$(jq -c '[.filter_rules[].rule_type]' <<< "$ansicht")" = '[42]' ] || schlecht "Filter der Ansicht ($ansicht)"
+    [ "$(api documents/ -G --data-urlencode "custom_field_query=$(jq -r '.filter_rules[0].value' <<< "$ansicht")" | jq -c '[.results[].id]')" = "[$fremd]" ] || schlecht "die Ansicht zeigt genau die Belege mit Rückfrage"
+    gut "die Ansicht „Rückfragen von Claude“ zeigt nur Belege, zu denen Claude etwas fragt"
+    ungeprueft 7
     exit
 fi
 

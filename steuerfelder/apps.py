@@ -50,7 +50,8 @@ def lesbar(zeile):
     return f"{float(text.lstrip(ascii_uppercase)):.2f}" if zeile.field.data_type == "monetary" else text
 
 
-def frage(text, ausgestellt, gelesen, arten, kategorien):
+def rufe(werkzeug, auftrag, text, form):
+    """Eine Frage an Claude über den Vermittler, die Antwort in der verlangten Form."""
     import httpx
     from paperless.config import AIConfig
     from paperless_ai.db import db_connection_released
@@ -58,16 +59,18 @@ def frage(text, ausgestellt, gelesen, arten, kategorien):
     ki = AIConfig()
     anfrage = {
         "model": ki.llm_model,
-        "messages": [
-            {"role": "system", "content": pruefen.auftrag(arten, kategorien)},
-            {"role": "user", "content": pruefen.frage(text, ausgestellt, gelesen)},
-        ],
-        "tools": [{"type": "function", "function": {"name": "steuerfelder", "parameters": pruefen.form(arten, kategorien)}}],
+        "messages": [{"role": "system", "content": auftrag}, {"role": "user", "content": text}],
+        "tools": [{"type": "function", "function": {"name": werkzeug, "parameters": form}}],
     }
     with db_connection_released():
         antwort = httpx.post(f"{ki.llm_endpoint}/chat/completions", json=anfrage, timeout=ki.llm_request_timeout)
     antwort.raise_for_status()
-    return pruefen.lies(json.loads(antwort.json()["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"]))
+    return json.loads(antwort.json()["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
+
+
+def frage(text, ausgestellt, gelesen, arten, kategorien):
+    return pruefen.lies(rufe(
+        "steuerfelder", pruefen.auftrag(arten, kategorien), pruefen.frage(text, ausgestellt, gelesen), pruefen.form(arten, kategorien)))
 
 
 def geht_spaeter(fehler):
@@ -132,6 +135,21 @@ def ist_steuerbeleg(beleg, fach, geprueft):
         return False
     beleg.tags.add(steuer)
     return True
+
+
+def felder_von_hand(beleg, zeilen):
+    """Nummern der eigenen Felder, die laut Verlauf ein Mensch gefüllt, geändert, geleert oder entfernt hat."""
+    from auditlog.models import LogEntry
+    from documents.models import CustomFieldInstance
+
+    verlauf = LogEntry.objects.get_for_model(CustomFieldInstance)
+    angefasst = set(verlauf.filter(actor__isnull=False).values_list("object_pk", flat=True))
+    nummern = {z.field_id for z in zeilen if str(z.pk) in angefasst}
+    # Eine entfernte Zeile gibt es nicht mehr. Zu welchem Beleg und Feld sie gehörte, steht beim Anlegen und Entfernen.
+    for angaben in verlauf.filter(object_pk__in=angefasst).exclude(action=LogEntry.Action.UPDATE).values_list("changes", flat=True):
+        if str(beleg.pk) in map(str, (angaben or {}).get("document", [])):
+            nummern |= {int(n) for n in angaben.get("field", []) if str(n).isdigit()}
+    return nummern
 
 
 def trage_ein(nummer, gelesen, antwort, eindeutig):
@@ -226,14 +244,11 @@ def nachholen():
 
 def und_steuerfelder(aktion, beleg, logging_group=None):
     try:
-        ergebnis = EINORDNEN(aktion, beleg, logging_group)
-    except Exception:
-        # Ohne Notiz kommt das Einordnen später noch einmal dran und danach die Felder. Mit Notiz ist es endgültig gescheitert.
+        return EINORDNEN(aktion, beleg, logging_group)
+    finally:
+        # Ohne Notiz ist nichts eingeordnet: Es kommt später noch einmal dran, oder ein „Hinweis an Claude“ hat schon gewirkt.
         if offene().filter(pk=beleg.pk).exists():
             lies_steuerfelder.delay(beleg.pk)
-        raise
-    lies_steuerfelder.delay(beleg.pk)
-    return ergebnis
 
 
 class Steuerfelder(AppConfig):

@@ -13,7 +13,6 @@ from django.core.management.base import CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from auditlog.models import LogEntry
 from documents.models import CustomFieldInstance, Document, Note, Tag
 from steuerarchiv_einordnen.apps import von_hand_geaendert
 from steuerarchiv_steuerfelder import apps, pruefen, regeln, zuordnung
@@ -32,18 +31,6 @@ def laesst_offen(beleg):
 def belegdatum(beleg):
     """Das Datum des Belegs. Fand Paperless keines, steht dort der Tag des Einlesens, und der sagt nichts über das Steuerjahr."""
     return None if beleg.created == timezone.localdate(beleg.added) else beleg.created
-
-
-def felder_von_hand(beleg, zeilen):
-    """Nummern der eigenen Felder, die laut Verlauf ein Mensch gefüllt, geändert, geleert oder entfernt hat."""
-    verlauf = LogEntry.objects.get_for_model(CustomFieldInstance)
-    angefasst = set(verlauf.filter(actor__isnull=False).values_list("object_pk", flat=True))
-    nummern = {z.field_id for z in zeilen if str(z.pk) in angefasst}
-    # Eine entfernte Zeile gibt es nicht mehr. Zu welchem Beleg und Feld sie gehörte, steht beim Anlegen und Entfernen.
-    for angaben in verlauf.filter(object_pk__in=angefasst).exclude(action=LogEntry.Action.UPDATE).values_list("changes", flat=True):
-        if str(beleg.pk) in map(str, (angaben or {}).get("document", [])):
-            nummern |= {int(n) for n in angaben.get("field", []) if str(n).isdigit()}
-    return nummern
 
 
 def trage_nach(nummer, felder, liste):
@@ -66,7 +53,7 @@ def trage_nach(nummer, felder, liste):
     if fach not in apps.auswahl(felder[FACH]):
         return "Fach steht im Archiv nicht zur Wahl", None
 
-    von_hand = felder_von_hand(beleg, zeilen)
+    von_hand = apps.felder_von_hand(beleg, zeilen)
     neu = {FACH: fach} if fach != alt else {}
     # Ließ Claude das Jahr offen, bleibt es das wie bei einem neuen Beleg.
     jahr_offen = beleg.notes.filter(note__startswith=apps.NOTIZ, note__contains=f"{JAHR} offen").exists()

@@ -13,7 +13,9 @@ STEUER = f"Steuer {STEUERJAHR}"
 BERATER = "Für den Steuerberater"
 LUECKEN = "Ohne Absender oder Art"
 STARTSEITE = [FRISTEN, PRUEFEN]
-ANSICHTEN = [*STARTSEITE, STEUER, BERATER, LUECKEN]
+# Nur mit Claude, die Seitenleiste zeigt die Anzahl.
+RUECKFRAGEN = "Rückfragen von Claude"
+ANSICHTEN = [*STARTSEITE, STEUER, BERATER, LUECKEN, RUECKFRAGEN]
 # Steht in den Einstellungen je Konto, die Oberfläche schickt den Eintrag beim Speichern unverändert zurück.
 MERKER = "steuerarchiv_ansichten"
 MERKER_VORSCHLAEGE = "steuerarchiv_vorschlaege"

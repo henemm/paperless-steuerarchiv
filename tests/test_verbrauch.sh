@@ -81,10 +81,11 @@ gut("ok   eine Anfrage erzeugt genau eine Zeile mit den Werten aus der Antwort")
 frage(f"{geheim}\n{vermittler.VORGABEN_ANFANG}:\n{vermittler.PRUEFEN_ANFANG}, which are often wrong: {{}}")
 frage(geheim)
 frage(geheim, "steuerfelder")
+frage(geheim, "hinweis")
 frage(geheim, None, "sonnet")
 # Steht das Merkmal der Prüfung nur im Beleg, bleibt es beim ersten Durchgang.
 frage(f"{vermittler.PRUEFEN_ANFANG}\n{vermittler.VORGABEN_ANFANG}:\n- title: kurz")
-pruefe([z["zweck"] for z in zeilen()[1:]] == ["Prüfung", "Vorschläge", "Steuerfelder", "sonstiges", "erster Durchgang"],
+pruefe([z["zweck"] for z in zeilen()[1:]] == ["Prüfung", "Vorschläge", "Steuerfelder", "Hinweis", "sonstiges", "erster Durchgang"],
        f"Zweck ({[z['zweck'] for z in zeilen()]})")
 gut("ok   der Zweck kommt aus den Merkmalen der Anfrage")
 

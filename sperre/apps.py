@@ -17,8 +17,9 @@ VERSION = "3.6.3"
 LESEN, PFLEGEN = "claude-lesen", "claude-pflegen"
 # Die Gruppe der Alltagskonten, angelegt von scripts/konten.py.
 ALLTAG = "alltag"
-# Das Feld, angelegt von scripts/ordnung.py.
+# Die Felder, angelegt von scripts/ordnung.py.
 GEPRUEFT = "geprüft"
+HINWEIS, ANTWORT = "Hinweis an Claude", "Antwort von Claude"
 
 # Nur GET. Bewusst ohne Verlauf, Freigabelinks, Papierkorb, Profil (nennt den Zugangsschlüssel) und Einstellungen.
 LESBAR = re.compile(
@@ -95,6 +96,11 @@ def pruefe_felder(beleg, felder):
         erlaubt = (repr(vorhanden[nummer].value),) if nummer in vorhanden else ("False", "None")
         if repr(neu[nummer]) not in erlaubt:
             raise PermissionDenied("„geprüft“ setzt und nimmt nur ein Mensch. Bitte so mitsenden, wie es am Beleg steht.")
+    for name in (HINWEIS, ANTWORT):
+        for nummer in CustomField.objects.filter(pk__in=neu, name__iexact=name).values_list("pk", flat=True):
+            erlaubt = (repr(vorhanden[nummer].value),) if nummer in vorhanden else ("None", "''")
+            if repr(neu[nummer]) not in erlaubt:
+                raise PermissionDenied(f"„{name}“ ändert dieses Konto nicht. Bitte so mitsenden, wie es am Beleg steht.")
 
 
 def ist_fassung(beleg, nummer):
