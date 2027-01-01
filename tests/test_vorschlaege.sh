@@ -79,6 +79,7 @@ LISTE=$DATEN/konfiguration/steuerfach/zuordnung.json
 (umask 077; cat > "$LISTE") <<< '[{"absender": "Musterfirma Dachbau", "art": "Rechnung", "fach": "Arbeit", "produkte": ["Musterprogramm Plus"]}]'
 lege_ab liste <<< $'KENNWORTOHNELISTE Monatsabo Musterprogramm\nPlus\nRechnungsbetrag 1.143,00 EUR'
 lege_ab anderes <<< $'KENNWORTOHNEPRODUKT Monatsabo Musterspiel\nRechnungsbetrag 1.143,00 EUR'
+lege_ab strasse <<< $'KENNWORTOHNESTRASSE Monatsabo Musterspiel\nGartenstraße 1\nRechnungsbetrag 1.143,00 EUR'
 lege_ab regel <<< $'KENNWORTOHNEREGEL Zuwendungsbestätigung\nRechnungsbetrag 1.143,00 EUR'
 OHNE_FACH="EUR1143.00|EUR803.25|2025-03-20|Überweisung|-"
 erwarte KENNWORTOHNELISTE "$OHNE_FACH|2025|Arbeit|false" "das Fach aus der Liste gilt"
@@ -89,6 +90,8 @@ erwarte_notiz KENNWORTOHNEREGEL "Claude, Steuerfelder: Frist offen, unsicher gel
 [ "$(steuer KENNWORTOHNEREGEL)" = true ] || schlecht "mit dem Fach der Regeln kommt das Schlagwort „Steuer“"
 erwarte KENNWORTOHNEPRODUKT "$OHNE_FACH|-|-|false" "ein anderes Produkt desselben Absenders bleibt ohne Fach"
 [ "$(steuer KENNWORTOHNEPRODUKT)" = false ] || schlecht "ein anderes Produkt bekommt kein „Steuer“"
+erwarte KENNWORTOHNESTRASSE "$OHNE_FACH|-|-|false" "ein allgemeines Wort wie „Garten“ macht noch keinen Steuerbeleg"
+[ "$(steuer KENNWORTOHNESTRASSE)" = false ] || schlecht "ein allgemeines Wort bringt kein „Steuer“"
 gut "das Fach kommt aus Regeln und Liste vor Claude und bringt „Steuer“ und das Steuerjahr mit"
 
 echo '[{"absender": "Musterfirma Dachbau"' > "$LISTE"

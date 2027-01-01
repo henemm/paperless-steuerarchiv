@@ -245,14 +245,14 @@ A small add-on next to the archive takes questions from Paperless and has the Cl
 
 ### Tax fields of new documents
 
-After filing, Claude reads the document a second time and fills in the tax fields. Before that, fixed rules look for amounts, dates and category in the text. Claude is given their values, checks them and adds what is missing. For the tax category the rules come first, then your assignment list, and only then Claude.
+After filing, Claude reads the document a second time and fills in the tax fields. Before that, fixed rules look for amounts, dates and category in the text. Claude is given their values, checks them and adds what is missing. For the tax category clear-cut rules come first (such as "Zuwendungsbestätigung", a donation receipt), then your assignment list, then Claude. General words such as "Garten" (garden) or "Wartung" (maintenance) count last, and only if the document already has the tag "Steuer" (tax).
 
 - **Betrag** (amount): gross total, without early-payment discount.
 - **Lohnanteil** (labour share): only if the document states it gross. Nothing is calculated.
 - **Zahlungsdatum** (payment date): only a day the document names as payment or debit, never the invoice date.
 - **Frist** (deadline): the latest day given as a date, for example for paying, objecting or cancelling.
 - **Steuerjahr** (tax year): year of payment, otherwise the year the document is about, otherwise the year of issue.
-- **Steuerkategorie** (tax category): if the rules or the list find one, the document also gets the tag "Steuer" (tax) if it is missing. This does not apply if you changed its tags yourself. Without "Steuer", tax year and tax category stay empty. Claude does not fill in "Sonstiges oder unklar" (other or unclear), that only appears in the note.
+- **Steuerkategorie** (tax category): if a clear-cut rule or the list finds one, the document also gets the tag "Steuer" if it is missing. This does not apply if you changed its tags yourself. Without "Steuer", tax year and tax category stay empty. Claude does not fill in "Sonstiges oder unklar" (other or unclear), that only appears in the note.
 
 **Assignment list:** Some things the document itself does not say, for example that you use a program for work. Write them into `/srv/archiv/konfiguration/steuerfach/zuordnung.json`. The list applies from the next document on, without a restart, and is part of the backup. An entry names sender (`absender`), document type (`art`) and tax category (`fach`) exactly as they are called in the archive. With `produkte` (products) it only applies if one of these texts is on the document:
 
