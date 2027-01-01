@@ -25,7 +25,7 @@ if [ "$pruefen" = ja ]; then
     lsblk -n -s -o TYPE "$quelle" | grep -x crypt >/dev/null || fehler "$DATEN liegt nicht auf einem verschlüsselten Laufwerk"
 fi
 
-ORDNER=(anmeldung arbeit bank daten datenbank dokumente eingang export geheimnisse konfiguration konfiguration/steuerfach verbrauch warteschlange)
+ORDNER=(anmeldung arbeit bank daten datenbank dokumente eingang export geheimnisse konfiguration konfiguration/steuerfach lesekopie verbrauch warteschlange)
 KONF=$DATEN/konfiguration/archiv.conf
 
 # --- Erst alles prüfen, dann schreiben ---

@@ -33,6 +33,14 @@ services:
     command: [lesen]
     networks: [mcp, anmeldung]
     secrets: [archiv-lesen, intern-lesen]
+    # Nur hier: Über pflegen könnten Umsätze in Belege geraten, die auch andere Konten im Archiv sehen.
+    volumes:
+      - type: bind
+        source: ${ARCHIV_DATEN:?}/lesekopie
+        target: /lesekopie
+        read_only: true
+        bind:
+          create_host_path: false
 
   mcp-pflegen:
     <<: *claude

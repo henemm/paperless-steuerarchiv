@@ -117,8 +117,8 @@ eintragen() {
         grep -E '^Beleg |bitte prüfen' <<< "$ausgabe" || [ "$ende" != 0 ] || echo "Keine neue Zahlung."
     fi
     if [ "$ende" != 0 ]; then
-        merke_stoerung "Im Dokumentenarchiv werden seit mehreren Tagen keine Zahlungen mehr an den Belegen eingetragen. Die Umsätze kommen weiter an."
-        fehler "Das Eintragen der Zahlungen ist gescheitert"
+        merke_stoerung "Im Dokumentenarchiv werden neue Umsätze seit mehreren Tagen nicht verarbeitet: Zahlungen fehlen an den Belegen, oder Claude findet sie nicht. Die Umsätze kommen weiter an."
+        fehler "Das Eintragen der Zahlungen oder die Kopie für Claude ist gescheitert"
     fi
     rm -f "$STOERUNG" "$STOERUNG.gemeldet"
 }

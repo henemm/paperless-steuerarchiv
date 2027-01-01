@@ -6,7 +6,7 @@ COPY pakete.txt /app/
 RUN pip install --no-cache-dir --disable-pip-version-check --root-user-action=ignore --require-hashes --only-binary :all: -r /app/pakete.txt \
     && rm -rf /usr/local/lib/python3.14/site-packages/pip* /usr/local/lib/python3.14/ensurepip /usr/local/bin/pip*
 # Im Projektordner darf womöglich nur der Besitzer lesen.
-COPY starten.py anmeldung.py /app/
+COPY starten.py anmeldung.py umsaetze.py /app/
 RUN chmod 644 /app/*
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER 1000:1000

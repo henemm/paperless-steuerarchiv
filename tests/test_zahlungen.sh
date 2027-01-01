@@ -119,6 +119,7 @@ lauf zeigen
 [ "$(stand genau)" = "$anfang_genau" ] || schlecht "zeigen ändert nichts"
 grep -qxF "Beleg $(nr NUMMER): Zahlungsdatum 20.03.2031, Zahlungsart Onlinedienst eingetragen (Stufe 1, Rechnungsnummer)" "$ARBEIT/lauf" || schlecht "zeigen nennt, was käme ($(cat "$ARBEIT/lauf"))"
 grep '^Beleg' "$ARBEIT/lauf" > "$ARBEIT/gezeigt"
+[ ! -e "$DATEN/lesekopie/umsaetze.json" ] || schlecht "zeigen schreibt keine Kopie für Claude"
 gut "zeigen nennt die geplanten Einträge und ändert nichts"
 
 # --- Eintragen ---
@@ -132,6 +133,14 @@ ist WECHSEL "-|Onlinedienst|Bank: Zahlungsart Onlinedienst eingetragen; Zahlungs
 ist SCHONDA "2031-03-20|Onlinedienst|Bank: Zahlungsdatum 20.03.2031 eingetragen (Stufe 1, Rechnungsnummer)." "nur Leeres wird gefüllt"
 ist OHNEFELD "2031-03-20|fehlt|Bank: Zahlungsdatum 20.03.2031 eingetragen (Stufe 1, Rechnungsnummer)." "ein fehlendes Feld kommt nicht dazu"
 gut "sichere Zahlungen stehen mit Datum, Art und Herkunft am Beleg"
+KOPIE=$DATEN/lesekopie/umsaetze.json
+[ "$(stat -c '%a %u' "$KOPIE")" = "600 $(stat -c %u "$DATEN/bank/umsaetze.sqlite")" ] || schlecht "die Kopie für Claude gehört dem Besitzer der Umsätze allein"
+# zugeordnet <Betrag>: der Beleg, den die Kopie zu diesem Umsatz nennt
+zugeordnet() { jq -r --arg b "$1" '[.umsaetze[] | select(.betrag == $b) | .beleg | tostring] | join(" ")' "$KOPIE"; }
+[ "$(jq '.umsaetze | length' "$KOPIE")" = "$(python3 -c 'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT count(*) FROM umsaetze").fetchone()[0])' "$DATEN/bank/umsaetze.sqlite")" ] || schlecht "die Kopie nennt jeden Umsatz"
+[ "$(zugeordnet 101) $(zugeordnet 102)" = "$(nr NUMMER) $(nr NAME)" ] || schlecht "die Kopie nennt zum Umsatz den Beleg"
+[ "$(zugeordnet 103) $(zugeordnet 7)" = "null null" ] || schlecht "ohne sichere Zahlung nennt die Kopie keinen Beleg"
+gut "nach dem Eintragen liegt die Kopie für Claude bereit, mit dem Beleg zur Zahlung"
 ist GEPRUEFT "-|-|" "Geprüftes bleibt"
 ist ANDERS "2031-03-11|-|" "widerspricht ein Wert der Zahlung, kommt auch das andere Feld nicht aus ihr"
 ist BAR "-|Bar|" "was bar bezahlt ist, steht nicht auf dem Konto"
@@ -157,7 +166,7 @@ gut "ein zweiter Lauf ändert nichts"
 
 # --- Ein unbrauchbarer Plan ---
 mkdir "$ARBEIT/kaputt"
-cp scripts/abgleich.sh scripts/abgleich_belege.py scripts/zahlungen.py "$ARBEIT/kaputt/"
+cp scripts/abgleich.sh scripts/abgleich_belege.py scripts/zahlungen.py scripts/lesekopie.py "$ARBEIT/kaputt/"
 gueltig="{'beleg': $(nr OFFEN), 'tag': '2031-03-20', 'wertstellung': None, 'art': None, 'stufe': 1, 'grund': 'Name', 'warten': False}"
 for plan in "[$gueltig, {'beleg': 1}]" "[$gueltig, 5]" "{}"; do
     # Erst alles lesen, sonst bricht schon das Lesen der Belege ab und nicht der Plan.
@@ -214,7 +223,7 @@ gut "ein Fehler in der Datenbank ändert nichts und verrät keinen Inhalt"
 von_hand SPAETER Zahlungsart "\"$(art Karte)\""
 von_hand KARTE geprüft true
 api "documents/$(nr GELOESCHT)/notes/?id=$(notiznummer GELOESCHT)" -X DELETE >/dev/null || schlecht "Notiz löschen"
-vor_rueck=$(stand)
+vor_rueck=$(stand) kopie_vorher=$(stat -c '%i %Y' "$KOPIE")
 lauf zuruecknehmen "$(nr NUMMER)"
 ist NUMMER "-|-|" "ein genannter Beleg ist wieder leer"
 [ "$(stand | jq --argjson n "$(nr NUMMER)" 'map(select(.id != $n))')" = "$(jq -S --argjson n "$(nr NUMMER)" 'map(select(.id != $n))' <<< "$vor_rueck")" ] || schlecht "die anderen bleiben, wie sie sind"
@@ -229,6 +238,7 @@ nennt "schon zurückgenommen" NUMMER
 ausser=$(jq -n --argjson a "$(nr SPAETER)" --argjson b "$(nr KARTE)" --argjson c "$(nr GELOESCHT)" '[$a, $b, $c]')
 ohne() { jq -S --argjson a "$ausser" 'map(select(.id as $i | $a | index($i) | not))'; }
 [ "$(stand | ohne)" = "$(ohne <<< "$anfang")" ] || schlecht "alle anderen Belege sind genau wie vor dem Eintragen"
+[ "$(stat -c '%i %Y' "$KOPIE")" = "$kopie_vorher" ] || schlecht "die Rücknahme lässt die Kopie für Claude, wie sie ist"
 gut "die Rücknahme stellt den Stand davor her, Arbeit von Menschen bleibt"
 
 nachher=$(stand genau)

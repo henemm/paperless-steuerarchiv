@@ -105,7 +105,7 @@ $aendern
 ["search_documents",{"text":"rinne","more_like_id":$D}]
 ENDE
 WERKZEUGE=download_document,get_document,get_document_content,get_document_pages,get_document_thumbnail,get_instance_overview,list_taxonomy,search_documents
-[ "$(antwort '.werkzeuge | join(",")')" = "$WERKZEUGE" ] || schlecht "Werkzeuge von lesen ($(antwort '.werkzeuge | join(",")'))"
+[ "$(antwort '.werkzeuge | join(",")')" = "${WERKZEUGE/search_documents/search_bank_transactions,search_documents}" ] || schlecht "Werkzeuge von lesen ($(antwort '.werkzeuge | join(",")'))"
 for paar in "0 Suchen" "1 Angaben lesen" "2 Text lesen" "3 nach Feldern suchen" "4 Felder auflisten" "5 Überblick" "6 Seiten ansehen" "7 Herunterladen"; do
     geht "${paar%% *}" "${paar#* }"
 done
@@ -130,6 +130,53 @@ nur_der_beleg 15 "Wortteil und Abfrage gelten zusammen"
 geht_nicht 17 "ein Wortteil zusammen mit der Suche nach ähnlichen Belegen"
 gut "lesen: ein Wort wird auch als Teil eines längeren Wortes gefunden, Filter und Abfragesuche bleiben"
 
+# --- Kontoumsätze: nur über lesen, nur aus der Kopie ---
+umsaetze() { mcp lesen <<< "[\"search_bank_transactions\",$1]"; }
+umsaetze '{"text":"Strom"}'
+geht_nicht 0 "eine Frage nach Umsätzen ohne Kopie"
+[[ "$(antwort '.antworten[0].inhalt')" == *"No bank transactions are available"* ]] || schlecht "ohne Kopie steht der Grund da ($(antwort '.antworten[0].inhalt' | head -c 600))"
+[ -d "$DATEN/lesekopie" ] || schlecht "einrichten.sh legt den Ordner der Kopie an"
+(umask 077; jq -n --argjson d "$D" '
+    def u($tag; $betrag; $eingang; $name; $zweck; $beleg; $umbuchung): {tag: $tag, wertstellung: $tag, betrag: $betrag, waehrung: "EUR", eingang: $eingang,
+        name: $name, zweck: $zweck, beleg: $beleg, umbuchung: $umbuchung};
+    {stand: 1940000000, umsaetze: [
+        u("2031-01-05"; "0.10"; false; "Stadtwerke Probe"; "Strom Januar"; null; false),
+        u("2031-02-05"; "0.20"; false; "STADTWERKE PROBE"; "Strom Februar von [Konto]"; null; false),
+        u("2031-02-20"; "1190.00"; false; "Dachdeckerei Probe"; "Rechnung"; $d; false),
+        u("2031-03-01"; "500.00"; false; "Probe"; "Sparen Strom"; null; true),
+        u("2031-03-05"; "50.00"; true; "Stadtwerke Probe"; "Strom Gutschrift"; null; false)]}' > "$DATEN/lesekopie/umsaetze.json")
+mcp lesen <<ENDE
+["search_bank_transactions",{"text":"strom"}]
+["search_bank_transactions",{"document_id":$D}]
+["search_bank_transactions",{"text":"stadtwerke","date_from":"2031-02-01","date_to":"2031-02-28","direction":"outgoing","amount_max":1}]
+["search_bank_transactions",{}]
+["search_bank_transactions",{"direction":"outgoing"}]
+["search_bank_transactions",{"date_from":"gestern"}]
+ENDE
+for paar in "0 Umsätze nach Wort" "1 Umsatz zum Beleg" "2 Umsätze nach Zeitraum, Richtung und Betrag"; do geht "${paar%% *}" "${paar#* }"; done
+[ "$(antwort '.antworten[0].inhalt | [.count, .truncated, .totals.EUR.outgoing.sum, .totals.EUR.incoming.sum, .totals.EUR.without_own_transfers.outgoing.sum, .data_from, .data_to, (.by_counterparty | length)] | map(tostring) | join(" ")')" = \
+    "4 false 500.30 50.00 0.30 2031-01-05 2031-03-05 1" ] || schlecht "Treffer, Summen und Zeitraum stimmen ($(antwort '.antworten[0].inhalt' | head -c 900))"
+[ "$(antwort '.antworten[1].inhalt | [.count, .transactions[0].amount, .transactions[0].document_id] | map(tostring) | join(" ")')" = "1 1190.00 $D" ] || schlecht "der Umsatz nennt seinen Beleg"
+[ "$(antwort '.antworten[2].inhalt | [.count, .transactions[0].date] | map(tostring) | join(" ")')" = "1 2031-02-05" ] || schlecht "alle Filter gelten zusammen"
+for n in 3 4; do geht_nicht "$n" "eine Frage nach allen Umsätzen"; done
+geht_nicht 5 "ein Tag, der keiner ist"
+gut "lesen: Claude findet Umsätze nach Wort, Zeitraum, Betrag und Beleg, mit Summen, aber nie alle auf einmal"
+
+summe=$(sha256sum "$DATEN/lesekopie/umsaetze.json")
+archiv exec -T mcp-lesen python -c 'open("/lesekopie/umsaetze.json")' || schlecht "mcp-lesen liest die Kopie"
+for versuch in 'open("/lesekopie/umsaetze.json", "a")' 'open("/lesekopie/neu", "w")' 'import os; os.remove("/lesekopie/umsaetze.json")'; do
+    if archiv exec -T mcp-lesen python -c "$versuch" 2>/dev/null; then schlecht "mcp-lesen ändert nichts an der Kopie"; fi
+done
+[ "$(sha256sum "$DATEN/lesekopie/umsaetze.json")" = "$summe" ] || schlecht "die Kopie ist unverändert"
+for teil in mcp-pflegen anmeldung; do
+    archiv exec -T "$teil" python -c 'import os, sys; sys.exit(os.path.exists("/lesekopie"))' || schlecht "$teil sieht die Kopie nicht"
+done
+archiv exec -T webserver sh -c '! test -e /lesekopie' || schlecht "das Archiv sieht die Kopie nicht"
+for container in $(archiv ps -aq); do docker inspect "$container" | jq -r '.[0] | .Name as $n | .Mounts[] | "\($n) \(.Source)"'; done | grep -F "$DATEN/lesekopie" > "$ARBEIT/mit_kopie"
+[ "$(cat "$ARBEIT/mit_kopie")" = "/$PROJEKT-mcp-lesen-1 $DATEN/lesekopie" ] || schlecht "nur mcp-lesen bekommt die Kopie ($(cat "$ARBEIT/mit_kopie"))"
+if archiv exec -T mcp-lesen python -c 'import os, sys; sys.exit(not any(os.path.exists(p) for p in ("/bank", "/run/secrets/bank", "/lesekopie/umsaetze.sqlite")))'; then schlecht "mcp-lesen sieht nichts von der Bank"; fi
+gut "die Kopie der Umsätze sieht nur der Zugang lesen, und er kann sie nicht ändern"
+
 # --- Pflegen ---
 verlauf > "$ARBEIT/verlauf"
 mcp pflegen <<ENDE
@@ -138,6 +185,7 @@ mcp pflegen <<ENDE
 ["update_document",{"document_id":$D,"tags_add":["Neuer Tag"],"create_missing_tags":true}]
 ["delete_document",{"document_id":$D}]
 ["search_documents",{"text":"rinne"}]
+["search_bank_transactions",{"text":"strom"}]
 ENDE
 [ "$(antwort '.werkzeuge | join(",")')" = "$WERKZEUGE,update_document" ] || schlecht "Werkzeuge von pflegen ($(antwort '.werkzeuge | join(",")'))"
 geht 0 "Tag und Felder ändern"
@@ -145,6 +193,7 @@ geht_nicht 1 "Titel ändern"
 geht_nicht 2 "Tag anlegen"
 geht_nicht 3 "Löschen"
 nur_der_beleg 4 "pflegen findet einen Wortteil"
+geht_nicht 5 "eine Frage nach Umsätzen über pflegen"
 api 'tags/?page_size=100' > "$ARBEIT/tags"
 api 'custom_fields/?page_size=100' > "$ARBEIT/felder"
 # Dieselbe Änderung am alten Stand, der Rest muss genau gleich bleiben.
@@ -229,4 +278,14 @@ jq -e --argjson d "$D" --argjson v "$V" --arg heute "$(api "documents/$D/" | jq 
     and (.[] | select(.nummer == $v) | .tag == null and .betrag == null and .fach == null and .absender == null and .art == "Vertrag")' "$ARBEIT/abgleich" >/dev/null ||
     schlecht "Datum, Betrag, Fach, Absender, Art und Text stimmen ($(jq -c 'map(del(.text))' "$ARBEIT/abgleich"))"
 gut "für den Abgleich nennt das Archiv Datum, Tag des Einlesens, Betrag, Fach, Absender, Art und Text, und ein Tag des Einlesens gilt nicht als Datum"
+# --- Sperren ---
+scripts/konten.sh widerrufen lesen >/dev/null || schlecht "Widerrufen von lesen"
+mcp lesen <<ENDE
+["search_documents",{"text":"rinne"}]
+["search_bank_transactions",{"text":"strom"}]
+ENDE
+geht_nicht 0 "nach dem Widerruf eine Suche im Archiv"
+geht_nicht 1 "nach dem Widerruf eine Frage nach Umsätzen"
+if [[ "$(antwort '.antworten[1].inhalt')" == *"Stadtwerke"* ]]; then schlecht "die Ablehnung nennt keinen Umsatz"; fi
+gut "ein Widerruf sperrt lesen sofort, auch für die Umsätze"
 echo "Alle Prüfungen bestanden."
