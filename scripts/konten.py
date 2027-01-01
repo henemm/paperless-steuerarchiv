@@ -99,6 +99,7 @@ def alltag():
     ablauf_ohne_besitzer()
     uebernimm()
     zeige_ansichten([konto])
+    zeige_vorschlaege([konto])
     print("Das Alltagskonto ist eingerichtet.")
 
 

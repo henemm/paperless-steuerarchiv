@@ -102,12 +102,15 @@ pruefe_sperre() {
     grep -q "nichts geändert" <<< "$ausgabe" || schlecht "Meldung zur unlesbaren Konfiguration ($ausgabe)"
     if [ "$(fassung)" != "$vorher" ] || ! laeuft; then schlecht "mit unlesbarer Konfiguration läuft das Archiv unverändert weiter"; fi
 
+    # So kommt ein älteres Archiv an: ohne den Ordner für die Zuordnungsliste der Steuerfächer.
+    rmdir "$DATEN/konfiguration/steuerfach"
     echo "# geändert" >> sperre/apps.py
     sudo scripts/dienst.sh einrichten >/dev/null || schlecht "Einrichten mit geänderter Sperre"
     docker exec "$(docker ps -q --filter label=com.docker.compose.project=steuerarchiv --filter label=com.docker.compose.service=webserver)" \
         tail -n 1 /usr/src/paperless/src/steuerarchiv_sperre/apps.py | grep -q "# geändert" || schlecht "eine geänderte Sperre gilt nach dem Einrichten"
     [ "$(container | sort)" != "$(tail -n +2 <<< "$vorher" | sort)" ] || schlecht "mit geänderter Sperre startet Paperless neu"
     sed -i '$d' sperre/apps.py
+    [ "$(stat -c '%u %a' "$DATEN/konfiguration/steuerfach")" = "$(stat -c %u "$DATEN/konfiguration") 700" ] || schlecht "der fehlende Ordner für die Zuordnungsliste entsteht beim Start"
     gut "eine unpassende Sperre und eine unlesbare Konfiguration werden abgelehnt, ohne das laufende Archiv anzuhalten, eine geänderte gilt sofort"
 }
 

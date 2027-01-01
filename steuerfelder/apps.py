@@ -5,6 +5,9 @@ den Text, Claude prüft ihre Werte und ergänzt. Gefüllt werden nur leere Felde
 Abweichung stehen als Notiz am Beleg. „geprüft“ setzt nur ein Mensch, alle Werte sind bis dahin Vorschläge. An einem
 geprüften Beleg ändert sich nichts mehr, er bekommt nur die Notiz.
 
+Beim Fach gelten eindeutige Regeln, dann die Zuordnungsliste des Archivs (zuordnung.py), dann Claude, zuletzt Regeln mit
+allgemeinen Wörtern. Finden die ersten beiden eines, ist es ein Steuerbeleg und bekommt auch das Schlagwort „Steuer“.
+
 Was noch offen ist, steht wie beim Einordnen am Beleg und nicht in der Warteschlange, die ein Absturz leeren kann: Er trägt
 die Notiz vom Einordnen, aber noch keine zu den Steuerfeldern. Solche Belege holt ein regelmäßiger Lauf nach.
 """
@@ -17,7 +20,7 @@ from string import ascii_uppercase
 from celery import shared_task
 from django.apps import AppConfig
 
-from . import pruefen, regeln
+from . import pruefen, regeln, zuordnung
 
 # Wie beim Einordnen: Sekunden zwischen zwei Läufen, die Offenes nachholen.
 WARTEN = int(os.environ.get("EINORDNEN_WARTEN", "900"))
@@ -103,7 +106,35 @@ def offene():
     return Document.objects.filter(pk__in=mit(EINGEORDNET)).exclude(pk__in=mit(NOTIZ)).exclude(content="")
 
 
-def trage_ein(nummer, gelesen, antwort):
+def aus_der_liste(beleg, kategorien):
+    """Das Fach aus der Zuordnungsliste und ein Hinweis, falls an ihr etwas nicht stimmt. Sie hält das Lesen nie auf."""
+    try:
+        liste = zuordnung.lade()
+    except (OSError, ValueError) as fehler:
+        logging.getLogger("paperless.workflows.ai").warning("Zuordnungsliste der Steuerfächer nicht lesbar: %s", fehler)
+        return None, ["die Zuordnungsliste ist nicht lesbar"]
+    wer, art = (getattr(angabe, "name", None) for angabe in (beleg.correspondent, beleg.document_type))
+    fach = zuordnung.fach(liste, wer, art, beleg.get_effective_content() or "")
+    if fach and fach not in kategorien:
+        return None, [f"die Zuordnungsliste nennt das unbekannte Fach „{fach}“"]
+    return fach, []
+
+
+def ist_steuerbeleg(beleg, fach, geprueft):
+    """Trägt das Schlagwort „Steuer“ oder bekommt es hier, weil ein Fach feststeht und kein Mensch die Schlagwörter geändert hat."""
+    from documents.models import Tag
+    from steuerarchiv_einordnen.apps import von_hand_geaendert
+
+    if beleg.tags.filter(name__iexact="Steuer").exists():
+        return True
+    steuer = Tag.objects.filter(name__iexact="Steuer").first()
+    if not fach or not steuer or geprueft or "tags" in von_hand_geaendert(beleg):
+        return False
+    beleg.tags.add(steuer)
+    return True
+
+
+def trage_ein(nummer, gelesen, antwort, eindeutig):
     from django.db import transaction
     from documents.models import CustomFieldInstance, Document
 
@@ -119,7 +150,11 @@ def trage_ein(nummer, gelesen, antwort):
         gefuellt = {z.field_id: z for z in zeilen if z.value not in (None, "")}
         vorhanden = {name: lesbar(gefuellt[f.pk]) for name, f in felder.items() if f.pk in gefuellt}
         geprueft = any(z.value is True and z.field.name.lower() == "geprüft" for z in zeilen)
-        neu, notiz = pruefen.vergleiche(gelesen, antwort, vorhanden, wahl, geprueft)
+        fach, hinweise = aus_der_liste(beleg, wahl[pruefen.FACH]) if pruefen.FACH in wahl else (None, [])
+        if not ist_steuerbeleg(beleg, eindeutig and gelesen.get(pruefen.FACH) or fach, geprueft):
+            wahl = {name: w for name, w in wahl.items() if name not in pruefen.NUR_STEUER}
+        neu, notiz = pruefen.vergleiche(gelesen, antwort, vorhanden, wahl, geprueft, fach, eindeutig)
+        notiz += hinweise
         leer = {z.field_id: z for z in zeilen}
         for name, wert in neu.items():
             feld = felder[name]
@@ -157,18 +192,14 @@ def lies_steuerfelder(nummer):
     felder = felder_im_archiv()
     if not AIConfig().ai_enabled or not text or not felder:
         return
-    steuer = beleg.tags.filter(name__iexact="Steuer").exists()
     arten, kategorien = auswahl(felder.get("Zahlungsart")), auswahl(felder.get("Steuerkategorie"))
-
-    def erlaubt(werte):
-        return {f: w for f, w in werte.items() if f in felder and (steuer or f not in pruefen.NUR_STEUER)}
-
-    gelesen = erlaubt(regeln.lies(text, beleg.created, steuer))
+    # Ob es ein Steuerbeleg ist, entscheidet sich erst beim Eintragen. Was dann nicht dazugehört, fällt dort weg.
+    gelesen = {f: w for f, w in regeln.lies(text, beleg.created).items() if f in felder}
     for feld, liste in (("Zahlungsart", arten), ("Steuerkategorie", kategorien)):
         if gelesen.get(feld) not in liste:
             gelesen.pop(feld, None)
     try:
-        antwort = erlaubt(frage(text, beleg.created, gelesen, arten, kategorien))
+        antwort = frage(text, beleg.created, gelesen, arten, kategorien)
     except Exception as fehler:
         spaeter = geht_spaeter(fehler)
         if not spaeter or vergeblich(nummer, fehler):
@@ -176,7 +207,7 @@ def lies_steuerfelder(nummer):
             vermerke(beleg, f"nicht gelesen, Claude meldet seit {TAGE} Tagen Fehler" if spaeter else "nicht gelesen, Claude gab keine brauchbare Antwort")
             mache_sichtbar(nummer)
         raise
-    trage_ein(nummer, gelesen, antwort)
+    trage_ein(nummer, gelesen, antwort, regeln.kategorie(text)[1])
     mache_sichtbar(nummer)
 
 

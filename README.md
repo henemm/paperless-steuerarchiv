@@ -109,9 +109,13 @@ Suchen, Ansehen und Hochladen am iPhone, ohne eigene App: [Anleitung](ANLEITUNG-
 
 Das Steuerjahr in der Ansicht ist fest: Umgestellt wird es, wenn die Erklärung abgegeben ist, in der Oberfläche über den Filter der Ansicht.
 
-Bereich und Dokumenttyp schlägt Paperless mit der Zeit selbst vor. Es lernt dabei nur aus deinen eingeordneten Belegen, auf dem Server und ohne KI-Dienst. Bis genug davon da sind, ordnest du von Hand ein oder überlässt es [Claude](#vermittler-zu-claude). Die Steuerkategorien sind Sortierfächer und sagen nichts darüber, wie etwas steuerlich zu behandeln ist.
+Bereich und Dokumenttyp schlägt Paperless mit der Zeit selbst vor. Es lernt dabei nur aus deinen eingeordneten Belegen, auf dem Server und ohne KI-Dienst. Bis genug davon da sind, ordnest du von Hand ein oder überlässt es [Claude](#vermittler-zu-claude).
 
-Alles lässt sich in der Oberfläche anpassen. Ein erneuter Aufruf ändert nichts Vorhandenes, auch keine Auswahllisten. Er ergänzt aber, was dem Namen nach fehlt: Gelöschtes und Umbenanntes legt er wieder an.
+Ist es sich beim Absender nicht sicher genug, bleibt das Feld leer statt falsch. Öffnest du einen solchen Beleg im Eingang, steht der vermutete Absender als Vorschlag unter dem Feld, ein Klick übernimmt ihn. Liegt der Beleg nicht mehr im Eingang oder gibt es keinen Eingang, weil Claude nie eingerichtet war, holt der Knopf „Vorschlagen“ die Vorschläge. Was das Lernen vorschlägt, zeigt die Oberfläche auch, wenn Claude eingeschaltet oder gerade nicht erreichbar ist: Der Befehl oben stellt dafür jedes Alltags- und Verwalterkonto einmal auf beide Quellen, außer du hast dort nur das Lernen gewählt; ändern kannst du das in deinen Einstellungen. In einem Archiv, das schon länger läuft, und nach jedem neuen Verwalterkonto ruf ihn dafür noch einmal auf.
+
+Die Steuerkategorien sind Sortierfächer und sagen nichts darüber, wie etwas steuerlich zu behandeln ist.
+
+Alles lässt sich in der Oberfläche anpassen. Ein erneuter Aufruf ändert bis auf diese einmalige Umstellung nichts Vorhandenes, auch keine Auswahllisten. Er ergänzt aber, was dem Namen nach fehlt: Gelöschtes und Umbenanntes legt er wieder an.
 
 ## Belegdatum
 
@@ -227,7 +231,7 @@ Claude kann das Archiv durchsuchen, Belege lesen und auf Wunsch Tags und Felder 
 
 Ein kleiner Zusatz neben dem Archiv nimmt Fragen von Paperless entgegen und lässt sie das Programm Claude Code beantworten, über dein Claude-Abo statt über einen Schlüssel mit Abrechnung je Anfrage. Claude bekommt dabei nur den Text der Frage, keine Werkzeuge und keinen Zugriff auf das Archiv. Paperless selbst bleibt ohne Internet. Damit ordnet Claude neue Belege ein:
 
-- **Zuerst die Regeln:** Paperless trägt ein, was seine Zuordnungsregeln und das eingebaute Lernen wissen.
+- **Zuerst die Regeln:** Paperless trägt ein, was seine Zuordnungsregeln und das eingebaute Lernen wissen. Einen unsicheren Absender lässt es leer.
 - **Dann Claude:** Es liest den Beleg, ohne diese Werte zu kennen, und ergänzt Titel und Datum. Weicht seine Lesart ab, prüft ein zweiter Durchgang beides am Beleg, und dessen Ergebnis gilt. Ändern sich dabei Absender, Art oder Schlagwörter, steht das als Notiz am Beleg, zum Beispiel „Claude: Geändert: Art „Bescheid“ statt „Rechnung“.“ Titel und Datum setzt Claude ohne Notiz, die alten Werte stehen im Verlauf des Belegs.
 - **Eingang:** Jeder neue Beleg trägt das Schlagwort „Eingang“. Es fällt weg, wenn der erste Durchgang das Ergebnis bestätigt; erst dann lernt Paperless aus dem Beleg. Was im Eingang bleibt, ist unsicher, der Grund steht in der Notiz. Ordne es selbst ein und nimm das Schlagwort weg.
 - **Grenzen:** Neu anlegen kann Claude nur Absender. „geprüft“ und „für Steuerberater“ setzt es beim Einordnen nie; das Konto „pflegen“ aus „Zugang für Claude“ kann beides nach wie vor. Was du beim Hochladen gewählt oder inzwischen selbst geändert oder geleert hast, bleibt.
@@ -244,13 +248,34 @@ Ein kleiner Zusatz neben dem Archiv nimmt Fragen von Paperless entgegen und läs
 
 ### Steuerfelder neuer Belege
 
-Nach dem Einordnen liest Claude den Beleg ein zweites Mal und füllt die Felder für die Steuer. Feste Regeln suchen vorher Beträge, Tage und Kategorie im Text. Claude bekommt ihre Werte dazu, prüft sie und ergänzt, was fehlt.
+Nach dem Einordnen liest Claude den Beleg ein zweites Mal und füllt die Felder für die Steuer. Feste Regeln suchen vorher Beträge, Tage und Kategorie im Text. Claude bekommt ihre Werte dazu, prüft sie und ergänzt, was fehlt. Bei der Steuerkategorie gelten eindeutige Regeln (etwa „Zuwendungsbestätigung“), dann deine Zuordnungsliste, dann Claude. Zuletzt zählen allgemeine Wörter wie „Garten“ oder „Wartung“, und nur, wenn der Beleg schon das Schlagwort „Steuer“ trägt.
 
 - **Betrag:** Gesamtbetrag brutto, ohne Skonto.
 - **Lohnanteil:** nur, wenn der Beleg ihn brutto nennt. Gerechnet wird nichts.
 - **Zahlungsdatum:** nur ein Tag, den der Beleg als Zahlung oder Abbuchung nennt, nie das Rechnungsdatum.
 - **Frist:** der späteste als Datum genannte Tag, zum Beispiel zum Zahlen, für einen Einspruch oder eine Kündigung.
-- **Steuerjahr:** Jahr der Zahlung, sonst das Jahr, um das es im Beleg geht, sonst das der Ausstellung. Steuerjahr und Steuerkategorie nur bei Belegen mit dem Schlagwort „Steuer“.
+- **Steuerjahr:** Jahr der Zahlung, sonst das Jahr, um das es im Beleg geht, sonst das der Ausstellung.
+- **Steuerkategorie:** Findet eine eindeutige Regel oder die Liste eine, bekommt der Beleg auch das Schlagwort „Steuer“, falls es fehlt. Das gilt nicht, wenn du seine Schlagwörter selbst geändert hast. Ohne „Steuer“ bleiben Steuerjahr und Steuerkategorie leer. „Sonstiges oder unklar“ trägt Claude nicht ein, das steht nur in der Notiz.
+
+**Zuordnungsliste:** Manches sagt der Beleg selbst nicht, etwa dass du ein Programm für die Arbeit nutzt. Das schreibst du in `/srv/archiv/konfiguration/steuerfach/zuordnung.json`. Sie gilt ab dem nächsten Beleg ohne Neustart und ist in der Sicherung enthalten. Ein Eintrag nennt Absender, Dokumenttyp und Steuerkategorie genau so, wie sie im Archiv heißen. Mit `produkte` gilt er nur, wenn einer dieser Texte auf dem Beleg steht:
+
+```json
+[
+  {"absender": "Musterverein", "art": "Rechnung", "fach": "Kinder"},
+  {"absender": "Musterladen", "art": "Rechnung", "fach": "Arbeit", "produkte": ["Musterprogramm Plus"]}
+]
+```
+
+Ohne Datei gelten nur Regeln und Claude. Widersprechen sich zwei passende Einträge, zählt keiner. Ist die Datei fehlerhaft, liest Claude trotzdem weiter, und die Notiz am Beleg sagt es.
+
+**Vorhandene Belege nachtragen:** Neue Regeln und Einträge in der Liste gelten von selbst nur für neue Belege. Für die alten gibt es einen eigenen Lauf, ohne Claude. Der erste Befehl zeigt je Belegnummer, was sich ändern würde, der zweite trägt es ein:
+
+```bash
+sudo scripts/steuerfach.sh zeigen
+sudo scripts/steuerfach.sh eintragen
+```
+
+Sichere vorher, rückgängig geht es nur von Hand oder aus der Sicherung. Eingetragen werden die Steuerkategorie, auch anstelle einer von Claude, das Schlagwort „Steuer“ und ein leeres Steuerjahr. Das Steuerjahr bleibt leer, wenn Claude es offen gelassen hat oder der Beleg kein eigenes Datum trägt. Der alte Wert steht danach als Notiz am Beleg: „Steuerfach nachgetragen: …“. Geprüfte Belege, von dir geänderte oder geleerte Felder und selbst gewählte Schlagwörter bleiben. Ein allgemeines Wort füllt nur ein leeres oder unklares Fach an Belegen mit „Steuer“. Passt nichts, bleibt der Beleg, wie er ist. Ist die Liste fehlerhaft, ändert der Lauf nichts.
 
 Alles sind Vorschläge, bis du „geprüft“ setzt. Was Claude nicht sicher liest, bleibt leer. Das und jede Abweichung von den Regeln steht als Notiz am Beleg, zum Beispiel „Claude, Steuerfelder: Betrag 1.143,00 €, die Regeln lesen 1.000,00 €; Frist offen, unsicher gelesen: 28.03.2025.“ Was du selbst eingetragen hast, bleibt; liest Claude dort etwas anderes, nennt es die Notiz. An einem Beleg, den du schon auf „geprüft“ gesetzt hast, ändert Claude nichts mehr und schreibt nur die Notiz. Ist Claude nicht erreichbar, wartet zuerst das Einordnen, bis es wieder geht. Fällt Claude erst danach aus, holt das Archiv die Felder nach, auch nach einem Neustart. Nimmst du einen Beleg während eines Ausfalls selbst aus dem Eingang, bevor Claude ihn eingeordnet hat, bleiben seine Steuerfelder leer. Meldet Claude sieben Tage nach dem Einordnen immer noch Fehler, steht am Beleg, dass die Felder nicht gelesen wurden. Jeder gelesene Beleg trägt eine Notiz „Claude, Steuerfelder: …“, notfalls „gelesen, nichts Auffälliges“. Löschst du sie, liest Claude die Felder noch einmal.
 

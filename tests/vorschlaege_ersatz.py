@@ -20,7 +20,7 @@ text = sys.stdin.read()
 kennwort = re.search("KENNWORT[A-Z]+", text)[0]
 ergebnis = {"type": "result", "subtype": "success", "is_error": False, "result": ""}
 if '"Steuerjahr"' not in " ".join(sys.argv):
-    tags = [] if kennwort == "KENNWORTPRIVAT" else ["Steuer"]
+    tags = [] if kennwort.startswith(("KENNWORTPRIVAT", "KENNWORTOHNE")) else ["Steuer"]
     nummern = {name: int(nummer) for nummer, name in re.findall(r'\{"id": (\d+), "name": "([^"]+)"\}', text)}
     ergebnis["structured_output"] = {"title": f"Titel {kennwort}", "dates": ["2025-03-14"], "storage_paths": []}
     for ziel, einzahl, liste in (("correspondents", "correspondent", ["Musterfirma Dachbau"]), ("document_types", "document_type", ["Rechnung"]), ("tags", "tag", tags)):
@@ -37,7 +37,7 @@ else:
         time.sleep(0.2)
     if kennwort == "KENNWORTSPAET" and erste:
         ergebnis |= {"is_error": True, "result": "Kontingent aufgebraucht", "api_error_status": 429}
-    elif kennwort != "KENNWORTKAPUTT":
+    elif kennwort not in ("KENNWORTKAPUTT", "KENNWORTSTUMM"):
         felder = json.loads(sys.argv[sys.argv.index("--json-schema") + 1])["properties"]
         ergebnis["structured_output"] = {f: {"wert": (VOLL | UNSICHER).get(f), "sicher": f not in UNSICHER} for f in felder}
 print(json.dumps(ergebnis))
