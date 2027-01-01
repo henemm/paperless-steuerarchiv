@@ -342,11 +342,20 @@ konf SERVER=archivserver "$ORDNER"
 gelingt liste
 enthaelt " 0 schon übernommen"
 cp "$ARBEIT/konf" "$EIGEN/uebernahme.conf"
+# Was im Archiv in den Papierkorb kam, liegt auf dem Mac noch im Ordner und kommt trotzdem nicht zurück.
+weg=$(frage Kirchensteuer | jq '.results[0].id')
+curl -sS -f -K "$ARBEIT/anmeldung" -X DELETE "$ADRESSE/api/documents/$weg/" || schlecht "Beleg in den Papierkorb legen"
+gelingt lauf
+enthaelt "0 eingelesen, 0 schon vorhanden"
+[ "$(anzahl)" = 5 ] || schlecht "Verschobenes kommt mit Merkzettel nicht zurück"
 rm "$EIGEN/uebernommen-$MAC_CONTAINER"
 gelingt lauf
 enthaelt "0 eingelesen"
+enthaelt "schon vorhanden: $DOK/Unterlagen 2026/Neu"
+[ "$(anzahl)" = 5 ] || schlecht "Verschobenes kommt auch ohne Merkzettel nicht zurück"
+curl -sS -f -K "$ARBEIT/anmeldung" --json "{\"action\":\"restore\",\"documents\":[$weg]}" "$ADRESSE/api/trash/" >/dev/null || schlecht "Beleg wiederherstellen"
 [ "$(anzahl)" = 6 ] || schlecht "auch ohne Merkzettel nichts doppelt"
-gut "ein neuer Jahresordner kommt von selbst dazu, Doppeltes bleibt aus, auch ohne Merkzettel; jedes Archiv hat seinen eigenen"
+gut "ein neuer Jahresordner kommt von selbst dazu, Doppeltes bleibt aus, auch ohne Merkzettel und nach dem Papierkorb; jedes Archiv hat seinen eigenen"
 
 # --- Gescheitertes, leere Datei, Server nicht erreichbar ---
 # Vier hängende Dateien vor einer gesunden: Der erste Lauf gibt auf, der zweite versucht die hängenden zuletzt.
