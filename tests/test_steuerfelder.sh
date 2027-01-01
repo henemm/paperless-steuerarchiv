@@ -343,6 +343,7 @@ for zeile in (
     "Mit freundlichen Grüßen\nIhre Gesundkasse\n\nAnlage\nVersicherte Person: Erika Beispiel", "Viele Grüße\nIhr Team\n\nBescheinigung für Erika Beispiel", "Viele Grüße\nIhr Team\nBescheinigung für Erika Beispiel",
     "Behandlung in unserer Praxis\nErika Beispiel", "Patient Anna", "Patientin\nAnna", "für das Kind Anna", "für Ihre Tochter Anna", "Rechnung für die Behandlung von Anna", "Behandelte Person: Anna",
     "Schüler: Max", "Reisende: Anna Muster", "versichert: Anna Muster", "Patientin, geb. am 1.1.2000: Anna Muster", "für Émilie Beispiel", "Kind: Şule Beispiel", "Rechnung an\nAnna\nBeispiel",
+    "Rechnung des Patienten Anna Muster", "Name des Patienten: Anna", "Patientenname: Anna Muster", "Betreuung Ihres Sohnes Paul", "Pat.: Anna Muster", "Pat.-Name: Anna Muster", "Rechnung für Frau Anna Muster",
 ):
     ist = person.person(wir, None, None, None, brief + zeile)
     pruefe(ist in (None, "Erika") if "Versicherte Person: Erika" in zeile else ist is None, f"Person, der Brief an Tom meint jemand anderen: {zeile!r}" + (f": {ist}" if ist else ""))
@@ -354,6 +355,10 @@ for text, fach_, soll in (
     ("Zuwendender:\nTom Beispiel\nund Erika Beispiel", None, "gemeinsam"), ("Versicherte Person\nErika Beispiel", None, "Erika"), ("Versicherte Person: Erika Beispiel\nIhr Kind Anna ist mitversichert", None, None),
     ("Versicherte Person: Erika Beispiel\nDie versicherte Person zahlt nichts.", None, "Erika"),
     (brief + "Sehr geehrter Herr Beispiel,\nwir danken für Ihren Auftrag.\nMit freundlichen Grüßen\nMax Muster", None, "Tom"), (brief + "Mitglied: Tom Beispiel", None, "Tom"),
+    # Nicht jede Angabe nach so einem Wort ist ein Mensch.
+    (brief + "Mitglied: 12345", None, "Tom"), (brief + "Mitglied seit 2010: 12345", None, "Tom"), (brief + "Versichert: Birkenpfad 3", None, "Tom"), (brief + "Leistung für Ihre Wohnung", None, "Tom"),
+    (brief + "Patient/in: Erika Beispiel", None, "Erika"), (brief + "Versicherte(r): Erika Beispiel", None, "Erika"), (brief + "Patientenname: Erika Beispiel", None, "Erika"),
+    ("Lohnabrechnung\nBeispiel Erika\nBirkenpfad 3", None, "Erika"), ("Hans Beispiel Erika Muster", None, None), ("Beispiel Erika Marie", None, None),
 ):
     ist = person.person(wir, None, None, fach_, text)
     pruefe(ist == soll, f"Person, wer gemeint ist: {text!r}" + ("" if ist == soll else f": {ist}"))

@@ -25,15 +25,16 @@ FUELL = r"(?:[^\w\n\ue000-\uf8ff]|\n|\b(?:Name|Herrn?|Frau)\b){0,20}"
 GRUPPE = rf"{WER}(?:(?:[^\S\n]|\n(?![^\S\n]*\n)|[,;&+/]|\bund\b|\bu\.|\bHerrn?\b|\bFrau\b)*{WER})*"
 LUECKE = r"(?:[^\S\n]+|[^\S\n]*\n[^\S\n]*)"
 UND = r"(?:und\b|u\.|&|\+)"
-ROLLE = r"Versicherte[rn]?(?: Person)?|Patient(?:in)?|Arbeitnehmer(?:in)?|Teilnehmer(?:in)?|Spender(?:in)?|Zuwendende[nr]?"
+ROLLE = r"Versicherte[rn]?(?: Person)?|Patient(?:in|en)?(?:name)?|Pat|Arbeitnehmer(?:in)?|Teilnehmer(?:in)?|Spender(?:in)?|Zuwendende[nr]?"
 # Nennt der Beleg nach einem dieser Wörter niemanden, den die Einstellung kennt, geht der Brief womöglich nur an ein Mitglied.
-KIND = r"Kind(?:es)?|(?<!&)(?<!& )(?<!&  )Sohn|Tochter|Schüler(?:in)?"
-WEM = rf"{ROLLE}|{KIND}|Reisende[rn]?|Mitglied|Behandelte[rn]?(?: Person)?|Behandlung von|(?:Leistung(?:en)?|Bescheinigung) für|Leistungsempfänger(?:in)?|versichert(?=\s*:)"
+KIND = r"Kind(?:es)?|(?<!&)(?<!& )(?<!&  )Sohn(?:es)?|Tochter|Schüler(?:in)?"
+WEM = rf"{ROLLE}|{KIND}|Reisende[rn]?|Mitglied|Behandelte[rn]?(?: Person)?|Behandlung von|(?:Leistung(?:en)?|Bescheinigung) für|für (?:Frau|Herrn?)|Leistungsempfänger(?:in)?|versichert(?=\s*:)"
 # Steht ein anderes großes Wort vor dem Namen, ist es wohl ein weiterer Vorname: „Hans Tom Beispiel“.
 ANREDE = rf"An|Für|Von|Bei|Zu|Mit|Herrn?|Frau|Familie|Fam\.|Eheleute|Tag|Hallo|Liebe[rs]?|Passenger|Name|Kind|Sohn|Tochter|Kund(?:e|in)|Mitglied|Empfänger(?:in)?|Rechnung|{ROLLE}"
 GROSS = "".join(z for z in map(chr, range(0x1F00)) if z.isupper())
 WORT = rf"[{GROSS}][\w’'-]*\.?"
-ZWEIFEL = rf"\b(?:{WEM})\b(?!-|{FUELL}{WER})(?:[^\n]{{0,60}}:|{LUECKE}(?-i:[{GROSS}]))"
+NAMENLOS = r"Ihre?\b|\w+\.?\s*\d"
+ZWEIFEL = rf"\b(?:{WEM})\b(?!-(?!Name)|{FUELL}{WER})(?:[^\n]{{0,60}}:{FUELL}|{LUECKE})(?!{NAMENLOS})(?-i:[{GROSS}])"
 DAVOR = rf"(?<![\w-])(?!(?i:{ANREDE})[^\S\n]){WORT}(?:[^\S\n]{{1,2}}|{LUECKE}{UND}{LUECKE})"
 DANACH = r"[^\S\n]*[-–—‐‑]\s*(?!\w+\.?\s*\d)[^\W\d_]"
 # Wer für den Absender steht, dem gehört der Beleg wohl nicht.
@@ -147,6 +148,7 @@ def _markiere(einstellung, text):
             if eintrag["person"] != GEMEINSAM and not kurz.split()[0].endswith("."):
                 vornamen[kurz.split()[0], kurz.split()[-1]] = zeichen
     text = re.sub(f"[{FREMD}-\uf8ff]", " ", unicodedata.normalize("NFC", text))
+    text = re.sub(r"(?<=\w)(?:[/:*]-?in|\(in\)|\([rn]\)|/-?[rn])(?!\w)", "", text)  # „Patient/in“, „Versicherte(r)“
     # „Tom und Erika Beispiel“: Der Nachname steht nur einmal da.
     for (vorname, nachname), zeichen in vornamen.items():
         andere = "|".join(_wort(v) for v, n in vornamen if n == nachname and v != vorname)
@@ -157,8 +159,8 @@ def _markiere(einstellung, text):
     umgekehrt = [(f"{n} {v}", z) for (v, n), z in vornamen.items()]
     # „Beispiel, Erika Marie“ ist jemand anderes, „BEISPIEL/TOM MR“ nicht.
     mehr = r"(?-i:(?=[^\S\n]{1,2}(?!MRS?\b|MS\b)[A-ZÄÖÜ][\w-]*(?!\w|\.?\s*\d)))"
-    text = _ersetze(text, [(n, FREMD) for n, _ in umgekehrt], lambda name: r"\s*[,/]\s*".join(map(_wort, name.split())) + mehr)
-    return _ersetze(text, umgekehrt, lambda name: r"\s*[,/]\s*".join(map(_wort, name.split()))), wer, vornamen
+    text = _ersetze(text, [(n, FREMD) for n, _ in umgekehrt], lambda name: r"(?:\s*[,/]\s*|[^\S\n]{1,2})".join(map(_wort, name.split())) + mehr)
+    return _ersetze(text, umgekehrt, lambda name: r"(?:\s*[,/]\s*|[^\S\n]{1,2})".join(map(_wort, name.split()))), wer, vornamen
 
 
 def _trenne_fremde(text, vornamen):
@@ -184,10 +186,11 @@ def _trenne_fremde(text, vornamen):
 
 
 def _nennt(text, vorname, nachname):
-    """Steht der Vorname allein da? „Erika Muster“ ist eine Fremde, „für Erika“ und „Erika B.“ nicht."""
+    """Steht der Vorname allein da? „Erika Muster“ ist eine Fremde, „für Erika“ und „Erika B.“ nicht. „Kurs Erika Töpfern“
+    sieht aus wie eine Fremde; auch deshalb gelten die Namen im Beleg nur, wenn Claude dasselbe liest."""
     name = rf"(?:{re.escape(vorname)}|{re.escape(vorname.upper())})(?:s|[’']s?)?"
     allein = rf"(?<![\w-]){name}(?![\w-])(?![^\S\n]+(?!{re.escape(nachname[0])}\.)[A-ZÄÖÜ])"
-    gemeint = rf"\b(?i:für|Kind(?:es)?|Sohn|Tochter|Schüler(?:in)?)\b\W{{1,3}}(?i:{name})(?![\w-])"
+    gemeint = rf"\b(?i:für|Kind(?:es)?|Sohn(?:es)?|Tochter|Schüler(?:in)?)\b\W{{1,3}}(?i:{name})(?![\w-])"
     return re.search(f"{allein}|{gemeint}", text)
 
 
