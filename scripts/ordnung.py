@@ -13,7 +13,9 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils.crypto import get_random_string
 
-from documents.models import CustomField, DocumentType, SavedView, SavedViewFilterRule, Tag, Workflow, WorkflowAction, WorkflowTrigger
+from documents.models import (
+    CustomField, CustomFieldInstance, Document, DocumentType, SavedView, SavedViewFilterRule, Tag, Workflow, WorkflowAction, WorkflowTrigger,
+)
 
 # Paperless lernt aus den bereits eingeordneten Belegen, rein örtlich und ohne KI-Dienst.
 LERNEN = Tag.MATCH_AUTO
@@ -47,6 +49,10 @@ FELDER = [
     ("Frist", "date", None),
     (GEPRUEFT, "boolean", None),
 ]
+# Nur mit Claude. Die Namen stehen auch in sperre/apps.py.
+HINWEIS, ANTWORT = "Hinweis an Claude", "Antwort von Claude"
+# Damit beginnt eine Antwort, in der Claude etwas fragt. Die Oberfläche kennt den Vergleich „beginnt mit“ nicht.
+RUECKFRAGE = "Rückfrage:"
 ABLAUF = "Neue Belege: Felder anlegen, ungeprüft"
 EINGANG = "Eingang"
 ABLAUF_KI = "Neue Belege: Claude prüft die Einordnung"
@@ -70,6 +76,26 @@ def ergaenze(modell, name, **werte):
         eintrag = modell.objects.create(name=name, **werte)
         print(f"neu: {name}")
     return eintrag
+
+
+def lege_feld_an(name, art, auswahl=None):
+    feld = ergaenze(CustomField, name, data_type=art, extra_data=zusatz(art, auswahl))
+    if feld.data_type != art:
+        raise CommandError(f"Das Feld „{feld.name}“ gibt es schon mit anderer Art ({feld.data_type}). Nichts geändert.")
+    return feld
+
+
+def lege_hinweisfelder_an():
+    """Auch vorhandene Belege bekommen sie, aber nur beim Anlegen: Was jemand danach wegnimmt, bleibt weg."""
+    neu = [name for name in (HINWEIS, ANTWORT) if not CustomField.objects.filter(name__iexact=name).exists()]
+    felder = {name: lege_feld_an(name, "longtext") for name in (HINWEIS, ANTWORT)}
+    for name in neu:
+        for aktion in WorkflowAction.objects.filter(workflows__name__iexact=ABLAUF, type=WorkflowAction.WorkflowActionType.ASSIGNMENT):
+            aktion.assign_custom_fields.add(felder[name])
+        # Auch im Papierkorb, denn von dort kommen Belege zurück. So angelegt steht es nicht als Änderung im Verlauf.
+        belege = Document.global_objects.filter(root_document=None)
+        CustomFieldInstance.objects.bulk_create([CustomFieldInstance(document=beleg, field=felder[name]) for beleg in belege.only("pk")])
+    return list(felder.values())
 
 
 def feld_ist(feld, *bedingungen):
@@ -105,9 +131,12 @@ def lege_ansichten_an(felder, tags):
         LUECKEN: ([(SUCHE, "(NOT correspondent:*) OR (NOT document_type:*)")],
                   ["created", "title", "correspondent", "documenttype"], "created", True),
     }
+    if ANTWORT.lower() in feld:
+        antwort = ANTWORT.lower()
+        inhalt[RUECKFRAGEN] = [feld_ist(feld[antwort], ("icontains", RUECKFRAGE))], ["created", "title", spalte[antwort]], "created", True
     stelle_fristen_um(feld["frist"])
     for name in ANSICHTEN:
-        if SavedView.objects.filter(name__iexact=name).exists():
+        if name not in inhalt or SavedView.objects.filter(name__iexact=name).exists():
             continue
         regeln, spalten, sortierung, absteigend = inhalt[name]
         ansicht = SavedView.objects.create(name=name, display_mode="table", display_fields=spalten,
@@ -123,12 +152,7 @@ with transaction.atomic():
     for name in TYPEN:
         ergaenze(DocumentType, name, matching_algorithm=LERNEN)
 
-    felder = []
-    for name, art, auswahl in FELDER:
-        feld = ergaenze(CustomField, name, data_type=art, extra_data=zusatz(art, auswahl))
-        if feld.data_type != art:
-            raise CommandError(f"Das Feld „{feld.name}“ gibt es schon mit anderer Art ({feld.data_type}). Nichts geändert.")
-        felder.append(feld)
+    felder = [lege_feld_an(name, art, auswahl) for name, art, auswahl in FELDER]
 
     if not Workflow.objects.filter(name__iexact=ABLAUF).exists():
         ausloeser = WorkflowTrigger.objects.create(type=WorkflowTrigger.WorkflowTriggerType.DOCUMENT_ADDED)
@@ -163,6 +187,7 @@ with transaction.atomic():
             ablauf.triggers.add(WorkflowTrigger.objects.create(type=WorkflowTrigger.WorkflowTriggerType.DOCUMENT_ADDED))
             ablauf.actions.add(aktion)
             print(f"neu: {ABLAUF_KI}")
+        felder += lege_hinweisfelder_an()
 
     lege_ansichten_an(felder, tags)
     zeige_ansichten(User.objects.filter(groups__name="alltag"))

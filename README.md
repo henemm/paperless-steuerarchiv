@@ -189,7 +189,7 @@ Der Code wird nur bei der Anmeldung verlangt. Schon angemeldete Geräte und Zuga
 `sudo scripts/konten.sh einrichten` legt im laufenden Archiv zwei Konten an, die Claude über die Schnittstelle von Paperless benutzen kann:
 
 - **„claude-lesen“** sucht und liest alle Belege samt Text, Vorschau, Notizen und Original. Es ändert nichts.
-- **„claude-pflegen“** kann dazu Tags und Felder eines einzelnen Belegs setzen, nur „geprüft“ nicht: Das setzt und nimmt allein ein Mensch. Dabei muss es immer alle Felder des Belegs mitsenden, weil Paperless fehlende löscht; sonst wird der Aufruf abgelehnt. Verweise auf andere Belege kann es nicht ändern. Der Änderungsverlauf des Belegs nennt dann dieses Konto.
+- **„claude-pflegen“** kann dazu Tags und Felder eines einzelnen Belegs setzen, nur „geprüft“ nicht: Das setzt und nimmt allein ein Mensch. Auch „Hinweis an Claude“ und „Antwort von Claude“ ändert es nicht. Dabei muss es immer alle Felder des Belegs mitsenden, weil Paperless fehlende löscht; sonst wird der Aufruf abgelehnt. Verweise auf andere Belege kann es nicht ändern. Der Änderungsverlauf des Belegs nennt dann dieses Konto.
 
 Alles andere ist für beide gesperrt: hochladen, löschen, Papierkorb, Titel, Text, Datum, Besitzer und Rechte ändern, Seiten drehen oder entfernen, neue Fassungen, erneutes Verarbeiten, Sammelbearbeitung, Einstellungen, Anmeldung in der Oberfläche. Weil Paperless das nicht selbst trennt, läuft darin eine eigene Sperre mit einer festen Liste des Erlaubten ([sperre/apps.py](sperre/apps.py)). Andere Konten betrifft sie nicht.
 
