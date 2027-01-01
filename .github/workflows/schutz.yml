@@ -44,6 +44,8 @@ jobs:
         run: tests/test_bankabruf.sh
       - name: Test des Abgleichs von Belegen und Umsätzen
         run: tests/test_abgleich.sh
+      - name: Test der Umsätze, die Claude lesen darf
+        run: tests/test_lesekopie.sh
       - name: Ganze Historie prüfen
         run: |
           touch /tmp/leer.txt
