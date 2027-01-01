@@ -324,6 +324,22 @@ wait "$mensch" || schlecht "der Mensch speichert den Haken"
 [ "$(lies test "documents/$H/" ".custom_fields[] | select(.field == $geprueft) | .value")" = true ] || offen+=("der gleichzeitig gesetzte Haken ist weg")
 gut "ein gleichzeitig gesetzter Haken bleibt"
 
+# Ein Hinweis gilt als Wort eines Menschen, und die Antwort darauf schreibt nur das Archiv selbst.
+for name in 'Hinweis an Claude' 'Antwort von Claude'; do
+    klappt json test POST custom_fields/ "{\"name\":\"$name\",\"data_type\":\"longtext\"}"; feld=$(jq .id "$ARBEIT/antwort")
+    alt=$(felder "$S")
+    for wert in '"Steuerfach ändern"' '" "' 0 false; do verboten json pflegen PATCH "documents/$S/" "$(setze "$alt" "$feld" "$wert")"; done
+    klappt json pflegen PATCH "documents/$S/" "$(setze "$alt" "$feld" null)"
+    klappt json test PATCH "documents/$S/" "$(setze "$alt" "$feld" '"Von einem Menschen"')"
+    alt=$(felder "$S")
+    for wert in '"Steuerfach ändern"' '"Von einem Menschen "' '""' null; do verboten json pflegen PATCH "documents/$S/" "$(setze "$alt" "$feld" "$wert")"; done
+    grep -q "$name" "$ARBEIT/antwort" || schlecht "die Ablehnung nennt „$name“ ($(head -c 300 "$ARBEIT/antwort"))"
+    klappt json pflegen PATCH "documents/$S/" "$(setze "$alt" "$betrag" '"EUR14.50"')"
+    [ "$(lies test "documents/$S/" ".custom_fields[] | select(.field == $feld) | .value")" = "Von einem Menschen" ] || schlecht "„$name“ bleibt beim Pflegen stehen"
+done
+[ ${#offen[@]} = 0 ] || schlecht "${offen[*]}"
+gut "Hinweis und Antwort ändert das Konto zum Pflegen nie, alles Übrige weiterhin"
+
 klappt json test POST workflows/ '{"name":"Aufräumen","order":9,"enabled":true,"triggers":[{"type":3}],"actions":[{"type":6}]}'
 gefahr=$(jq .id "$ARBEIT/antwort")
 verboten json pflegen PATCH "documents/$D/" "{\"tags\":[$steuer]}"
