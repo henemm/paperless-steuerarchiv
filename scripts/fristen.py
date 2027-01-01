@@ -1,6 +1,6 @@
 """Nimmt Zahlungsziele aus dem Feld „Frist“ vorhandener Belege. Läuft in Paperless selbst, aufgerufen von fristen.sh.
 
-Nur was im Text eindeutig ein Zahlungsziel ist, geht heraus. Der Tag steht danach als Notiz am Beleg. Ein zweiter Lauf ändert nichts mehr.
+Nur was im Text eindeutig ein Zahlungsziel ist oder wessen Nummer genannt wurde, geht heraus. Der Tag steht danach als Notiz am Beleg. Ein zweiter Lauf ändert nichts mehr.
 """
 
 import os
@@ -14,6 +14,7 @@ from documents.models import CustomFieldInstance, Document, Note
 from steuerarchiv_steuerfelder import apps, regeln
 
 SCHREIBEN = os.environ["FRISTEN"] == "entfernen"
+GENANNT = {int(nummer) for nummer in os.environ.get("FRISTEN_BELEGE", "").split()}
 
 
 def bearbeite(nummer, feld):
@@ -27,7 +28,7 @@ def bearbeite(nummer, feld):
     if LogEntry.objects.get_for_object(zeile).filter(actor__isnull=False).exists():
         return "von Hand eingetragen, bleibt", None
     text = beleg.get_effective_content() or ""
-    if not regeln.ist_zahlungsziel(text, zeile.value_date):
+    if nummer not in GENANNT and not regeln.ist_zahlungsziel(text, zeile.value_date):
         return "kein eindeutiges Zahlungsziel, bleibt", None
 
     aenderung = f"Frist entfernt: {zeile.value_date:%d.%m.%Y} ist ein Zahlungsziel"

@@ -246,7 +246,7 @@ lege_ab zielgeprueft <<< $'KENNWORTBEZAHLT Dachrinne\nZahlbar bis 15.09.2025 ohn
 lege_ab zielhand <<< $'KENNWORTSELBST Dachrinne\nZahlbar bis 15.09.2025 ohne Abzug'
 lege_ab einspruch <<< $'KENNWORTEINSPRUCH Bescheid\nEinspruch möglich bis 15.09.2025'
 lege_ab garantie <<< $'KENNWORTGARANTIE Vertrag\nPreisgarantie bis 15.09.2025'
-lege_ab beides <<< $'KENNWORTBEIDES Bescheid\nEinspruch möglich bis 01.09.2025\nVielen Dank\nZahlbar bis 15.09.2025 ohne Abzug'
+lege_ab beides <<< $'KENNWORTBEIDES Bescheid\nEinspruch möglich bis 01.09.2025\nVielen Dank\nIhr Team\nRechnung\nDachrinne\nZahlbar bis 15.09.2025 ohne Abzug'
 FRISTBELEGE="KENNWORTZIEL KENNWORTBEZAHLT KENNWORTSELBST KENNWORTEINSPRUCH KENNWORTGARANTIE KENNWORTBEIDES"
 for wort in $FRISTBELEGE; do finde "$wort" || schlecht "ohne Vermittler kommen Belege ins Archiv"; done
 # So trägt das Archiv selbst einen Wert ein: ohne Benutzer im Verlauf.
@@ -276,5 +276,14 @@ nachher=$(stand)
 getan=$(fristen entfernen) || schlecht "zweiter Lauf"
 ! grep -q '^Beleg' <<< "$getan" || schlecht "ein zweiter Lauf entfernt nichts mehr"
 [ "$(stand)" = "$nachher" ] || schlecht "nach einem zweiten Lauf ist alles gleich"
+if fristen entfernen "$(nr KENNWORTGARANTIE)x" >/dev/null; then schlecht "nur Belegnummern sind erlaubt"; fi
+genannt=$(fristen zeigen "$(nr KENNWORTGARANTIE)" "$(nr KENNWORTSELBST)" "$(nr KENNWORTBEZAHLT)") || schlecht "zeigen mit Nummern"
+[ "$(grep '^Beleg' <<< "$genannt")" = "Beleg $(nr KENNWORTGARANTIE): Frist entfernt: 15.09.2025 ist ein Zahlungsziel" ] || schlecht "zeigen nennt den genannten Beleg ($genannt)"
+[ "$(stand)" = "$nachher" ] || schlecht "zeigen mit Nummern ändert nichts"
+fristen entfernen "$(nr KENNWORTGARANTIE)" "$(nr KENNWORTSELBST)" "$(nr KENNWORTBEZAHLT)" >/dev/null || schlecht "entfernen mit Nummern"
+[ "$(frist KENNWORTGARANTIE)|$(entfernt KENNWORTGARANTIE)" = "-|Frist entfernt: 15.09.2025 ist ein Zahlungsziel." ] || schlecht "ein genannter Beleg verliert das Zahlungsziel"
+for wort in KENNWORTBEZAHLT KENNWORTSELBST KENNWORTEINSPRUCH; do
+    [ "$(frist "$wort")|$(entfernt "$wort")" = "2025-09-15|" ] || schlecht "$wort bleibt, auch wenn andere genannt sind"
+done
 gut "Zahlungsziele gehen aus „Frist“, der Tag bleibt als Notiz; Geprüftes, von Hand Eingetragenes und andere Fristen bleiben"
 echo "Alle Prüfungen bestanden."

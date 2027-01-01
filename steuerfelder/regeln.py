@@ -21,9 +21,13 @@ GEZAHLT = re.compile(r"abgebucht|abbuchung|eingezogen|einzug|bezahlt|gezahlt|zah
 ZEITRAUM = re.compile(r"zeitraum|\d\s*(?:-|–|bis)\s*\d{1,2}\.\s?\d{1,2}\.", re.I)
 KEINE_ZAHLUNG = re.compile(r"\bbis\b|spätestens|fällig|kündbar|kündigung|einspruch|zahlungsziel", re.I)
 # Eine Frist ist nur, was ohne Handeln verfällt. Ein Zahlungsziel ist keine.
-TERMIN = re.compile(r"kündbar|kündigung|kündigen|einspruch|widerspruch|einzureichen|einreich|abgabefrist|abgabe bis|abzugeben|vorzulegen", re.I)
+TERMIN = re.compile(r"kündbar|kündigung|kündigen|gekündigt werden|einspr[uü]ch|widerspr[uü]ch|einzureichen|einreich|abgabefrist|abgabe bis|abzugeben|vorzulegen", re.I)
 SPAETESTENS = re.compile(r"\bbis\b|spätestens|frist|kündbar|kündigungstermin", re.I)
 ZAHLEN = re.compile(r"zahl(?:bar|en|ung)|begleich|überweis|fällig|skonto|\babzug\b|\bpayment\b|\bdue\b", re.I)
+# Breiter als TERMIN: Was davon in der Nähe steht, schützt einen Tag davor, als Zahlungsziel aus dem Archiv zu gehen.
+SCHUTZ = re.compile(
+    r"k[üu]nd(?:ig|bar)|einspr[uü]ch|widerspr|widerruf|klage\b|antrag|beantrag|erklärung|einreich|einzureich|\breichen sie|abgabe|abzugeben|vorzulegen"
+    r"|verlänger|\bcancel|\bobject|\bappeal|tax return|\bsubmit", re.I)
 ARTEN = [(name, re.compile(muster, re.I)) for name, muster in (
     ("Lastschrift", r"lastschrift|abgebucht|abbuch|eingezogen|sepa-mandat|bankeinzug"),
     ("Onlinedienst", r"paypal|klarna|amazon pay|apple pay|google pay|giropay"),
@@ -105,10 +109,12 @@ def gezahlt_am(zeilen):
 
 
 def tage_im_satz(zeilen):
-    """Je Tag die Zeile, in der er steht, und die Zeilen daneben. Endet die Zeile davor auf „am“, „zum“ oder „bis“, gehört sie dazu."""
+    """Je Tag die Zeile, in der er steht, und die Zeilen daneben. Läuft der Satz aus der Zeile davor weiter, gehört sie dazu."""
     for n, zeile in enumerate(zeilen):
         for stelle, tag in enumerate(tage(zeile)):
-            ab = n - 1 if n and not stelle and re.search(r"\b(?:am|zum|bis)$", zeilen[n - 1]) else n
+            weiter = n and not stelle and (re.search(r"\b(?:am|zum|bis)$", zeilen[n - 1])
+                                           or re.match(r"(?:spätestens|bis)\b", zeile, re.I) and not re.search(r"[.!?]$", zeilen[n - 1]))
+            ab = n - 1 if weiter else n
             yield tag, " ".join(zeilen[ab:n + 1]), " ".join(zeilen[max(ab - 1, 0):ab] + zeilen[n + 1:n + 2])
 
 
@@ -120,9 +126,10 @@ def frist(zeilen):
 
 
 def ist_zahlungsziel(text, gesucht):
-    """Steht der Tag bei einem Wort zur Zahlung und nirgends bei einer Kündigung, einem Einspruch oder einer Abgabe?"""
-    stellen = [(satz, daneben) for tag, satz, daneben in tage_im_satz([z.strip() for z in text.splitlines() if z.strip()]) if tag == gesucht]
-    return any(ZAHLEN.search(satz) for satz, _ in stellen) and not any(TERMIN.search(f"{satz} {daneben}") for satz, daneben in stellen)
+    """Steht der Tag im Satz mit einem Wort zur Zahlung und nirgends in der Nähe einer Kündigung, eines Einspruchs oder einer Abgabe?"""
+    zeilen = [z.strip() for z in text.splitlines() if z.strip()]
+    umgebung = [" ".join(zeilen[max(n - 3, 0):n + 4]) for n, zeile in enumerate(zeilen) if gesucht in tage(zeile)]
+    return any(tag == gesucht and ZAHLEN.search(satz) for tag, satz, _ in tage_im_satz(zeilen)) and not any(map(SCHUTZ.search, umgebung))
 
 
 def kategorie(text):
