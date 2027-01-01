@@ -30,6 +30,8 @@ ANTWORTEN = {
     "KENNWORTGLEICH": [("Stadtwerke Probe", "Bescheid", ["Steuer"])] * 2,
     # Nichts erkannt.
     "KENNWORTLERNT": [(None, None, [])] * 2,
+    "KENNWORTUNKLAR": [(None, None, [])] * 2,
+    "KENNWORTKLAR": [(None, None, [])] * 2,
     "KENNWORTHAND": [("Stadtwerke Probe", "Bescheid", ["Steuer"])] * 2,
     "KENNWORTLEER": [RECHNUNG] * 2,
     "KENNWORTTAG": [("Stadtwerke Probe", "Bescheid", ["Steuer"])] * 2,

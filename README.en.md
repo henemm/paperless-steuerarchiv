@@ -111,9 +111,13 @@ Search, view and upload documents on an iPhone with the free, open-source app [S
 
 The tax year in the view is fixed: change it once the return has been filed, in the web interface through the view's filter.
 
-Over time Paperless suggests area and document type by itself. It learns only from the documents you have filed, on the server and without any AI service. Until there are enough of them, you file by hand or leave it to [Claude](#relay-to-claude). The tax categories are pigeonholes and say nothing about how something is treated for tax.
+Over time Paperless suggests area and document type by itself. It learns only from the documents you have filed, on the server and without any AI service. Until there are enough of them, you file by hand or leave it to [Claude](#relay-to-claude).
 
-Everything can be adjusted in the web interface. Running the command again changes nothing that exists, including the lists of choices. It does add whatever is missing by name: anything deleted or renamed is created again.
+If it is not sure enough about the correspondent, the field stays empty instead of wrong. When you open such a document in the inbox, the assumed correspondent is shown as a suggestion below the field, and one click accepts it. Once the document has left the inbox, or if there is no inbox because Claude was never set up, the "Suggest" button fetches the suggestions. The interface shows what the learning suggests even when Claude is switched on or currently unreachable: for this, the command above sets every everyday and administrator account to both sources once, unless you chose only the learning there; you can change that in your settings. In an archive that has been running for a while, and after adding an administrator account, run it once more.
+
+The tax categories are pigeonholes and say nothing about how something is treated for tax.
+
+Everything can be adjusted in the web interface. Apart from that one-time switch, running the command again changes nothing that exists, including the lists of choices. It does add whatever is missing by name: anything deleted or renamed is created again.
 
 ## Document date
 
@@ -228,7 +232,7 @@ Claude can search the archive, read documents and, if you want, maintain tags an
 
 A small add-on next to the archive takes questions from Paperless and has the Claude Code program answer them, using your Claude subscription instead of a key billed per request. Claude only gets the text of the question, no tools and no access to the archive. Paperless itself stays without internet. This is how Claude files new documents:
 
-- **Rules first:** Paperless fills in what its matching rules and built-in learning know.
+- **Rules first:** Paperless fills in what its matching rules and built-in learning know. It leaves an uncertain correspondent empty.
 - **Then Claude:** It reads the document without knowing those values and adds title and date. If its reading differs, a second pass checks both against the document, and that result counts. If the correspondent, type or tags change, that is noted on the document, in German, for example „Claude: Geändert: Art „Bescheid“ statt „Rechnung“.“ Claude sets title and date without a note; the old values are in the history of the document.
 - **Inbox:** Every new document carries the tag "Eingang" (inbox). It is removed when the first pass confirms the result; only then does Paperless learn from the document. Whatever stays in the inbox is uncertain, and the note says why. File it yourself and remove the tag.
 - **Limits:** Claude can only create new correspondents. When filing, it never sets "geprüft" (checked) or "für Steuerberater" (for the tax adviser); the "pflegen" account from "Access for Claude" still can. Whatever you chose when uploading or have changed or cleared yourself in the meantime stays.
