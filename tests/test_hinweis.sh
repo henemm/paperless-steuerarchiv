@@ -277,8 +277,8 @@ gut "nach einem Ausfall wird der Hinweis nachgeholt, und vor dem Einordnen gegeb
 offen=()
 ki_ablauf() { innen <<< "from documents.models import Workflow, WorkflowAction as A; assert Workflow.objects.filter(actions__type=A.WorkflowActionType.APPLY_AI_SUGGESTIONS).update(enabled=$1) == 1" || schlecht "Ablauf für Claude umschalten"; }
 ki_ablauf False
-lege_ab KENNWORTWEG KENNWORTOFFEN
-for wort in KENNWORTWEG KENNWORTOFFEN; do finde "$wort" || schlecht "ohne Einordnen kommen Belege ins Archiv"; done
+lege_ab KENNWORTWEG KENNWORTOFFEN KENNWORTFEST
+for wort in KENNWORTWEG KENNWORTOFFEN KENNWORTFEST; do finde "$wort" || schlecht "ohne Einordnen kommen Belege ins Archiv"; done
 ki_ablauf True
 # Wie an der Oberfläche: Hinweis und Schlagwörter in einem Zug gespeichert, „Eingang“ ist danach weg.
 ohne_eingang() {
@@ -289,19 +289,26 @@ ohne_eingang KENNWORTWEG '{"titel": "Nach dem Hinweis", "Betrag": "7.00"}'
 ohne_eingang KENNWORTOFFEN '{"rueckfrage": "Welches Haus?"}'
 erwarte KENNWORTWEG "Geändert: Titel „Nach dem Hinweis“, vorher „KENNWORTWEG“; Betrag 7,00 €, vorher leer. Lesung 1." "ohne „Eingang“ wartet der Hinweis nicht"
 erwarte KENNWORTOFFEN "Rückfrage: Welches Haus?" "ohne „Eingang“ kommt auch eine Rückfrage"
+# Ein zweiter Hinweis, der nichts ändert, überschreibt die Antwort, aber nicht, was der erste geändert hat.
+hinweis KENNWORTWEG '{"rueckfrage": "Und das Datum?"}'
+erwarte KENNWORTWEG "Rückfrage: Und das Datum?" "nach dem zweiten Hinweis steht nur noch die Rückfrage da"
+setze anna KENNWORTFEST geprüft true
+ohne_eingang KENNWORTFEST "$KINDER"
+erwarte KENNWORTFEST "Nichts geändert, der Beleg ist als „geprüft“ markiert. Soll der Hinweis gelten, nimm „geprüft“ zurück und ergänze den Hinweis." "geprüft und noch nicht eingeordnet"
 innen <<'PY' || offen+=("nach einem Hinweis, der wirkte, liest ein spätes Einordnen auch keine Steuerfelder, nach einer Rückfrage schon")
 from unittest import mock
 from documents.models import Document, WorkflowAction
 from documents.tasks import apply_ai_suggestions
 from steuerarchiv_steuerfelder import apps
 ki = WorkflowAction.objects.get(type=WorkflowAction.WorkflowActionType.APPLY_AI_SUGGESTIONS, workflows__enabled=True)
-weg, offen = (Document.objects.get(content__contains=wort).pk for wort in ("KENNWORTWEG", "KENNWORTOFFEN"))
+weg, fest, offen = (Document.objects.get(content__contains=wort).pk for wort in ("KENNWORTWEG", "KENNWORTFEST", "KENNWORTOFFEN"))
 with mock.patch.object(apps, "lies_steuerfelder") as lies:
-    for nummer in (weg, offen):
+    for nummer in (weg, fest, offen):
         apply_ai_suggestions(ki.pk, nummer)
 assert lies.delay.call_args_list == [mock.call(offen)], lies.delay.call_args_list
 PY
 [ "$(beleg KENNWORTWEG | jq -r .title)" = "Nach dem Hinweis" ] || offen+=("ein spätes Einordnen überschreibt den Hinweis nicht")
+[ "$(beleg KENNWORTFEST | jq -r .title)" = KENNWORTFEST ] || offen+=("ein spätes Einordnen ändert einen geprüften Beleg nicht")
 [ "$(beleg KENNWORTOFFEN | jq -r .title)" = "Titel KENNWORTOFFEN" ] || offen+=("nach einer Rückfrage ordnet Claude den Beleg trotzdem ein")
 innen <<'PY' || offen+=("wird das Einordnen mitten im Nachsehen fertig, wartet der Hinweis trotzdem auf die Steuerfelder")
 from unittest import mock
