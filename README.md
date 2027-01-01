@@ -316,7 +316,7 @@ Das Feld „Person“ sagt, wem im Haushalt ein Beleg gehört, oder „gemeinsam
 }
 ```
 
-Nenne unter `namen` jede Schreibweise, Vorname zuerst und ohne Komma; „Beispiel, Tom“ und „Tom und Erika Beispiel“ erkennt das Archiv daraus selbst. Ein Eintrag unter `zuordnung` nennt Absender (`absender`), Dokumenttyp (`art`) oder Steuerkategorie (`fach`), einzeln oder zusammen. Der genaueste gilt, widersprechen sich zwei gleich genaue, zählt keiner. Danach legt `sudo scripts/ordnung.sh einrichten` das Feld an, leer auch an vorhandenen Belegen. Ohne Datei gibt es das Feld nicht. Kommt später jemand dazu, ergänze die Auswahl des Felds auch in Paperless.
+Nenne unter `namen` jede Schreibweise, Vorname zuerst und ohne Komma; „Beispiel, Tom“ und „Tom und Erika Beispiel“ erkennt das Archiv daraus selbst. Steht auf einem Beleg jemand, der einem von euch nur ähnelt, etwa mit weiterem Vornamen oder Doppelnamen, bleibt das Feld leer. Ein Eintrag unter `zuordnung` nennt Absender (`absender`), Dokumenttyp (`art`) oder Steuerkategorie (`fach`), einzeln oder zusammen. Der genaueste gilt, einer mit Absender immer vor einem ohne; widersprechen sich zwei gleich genaue, zählt keiner. Danach legt `sudo scripts/ordnung.sh einrichten` das Feld an, leer auch an vorhandenen Belegen. Ohne Datei gibt es das Feld nicht. Kommt später jemand dazu, ergänze die Auswahl des Felds auch in Paperless.
 
 ### Hinweis an Claude
 

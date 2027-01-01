@@ -186,8 +186,9 @@ if ausgabe=$(einrichten 2>&1); then schlecht "eine fehlerhafte Einstellung der P
 [[ "$ausgabe" == *"personen.json ist fehlerhaft: Person 1"* ]] || schlecht "der Abbruch nennt den Eintrag ($ausgabe)"
 stand | cmp -s - "$ARBEIT/vorher" || schlecht "eine fehlerhafte Einstellung der Personen ändert nichts"
 gut "eine fehlerhafte Einstellung der Personen bricht ab, ohne etwas zu ändern"
-stelle_personen_ein <<< '{"personen": [{"person": "Tom", "namen": ["Tom Beispiel"]}, {"person": "Erika", "namen": ["Erika Beispiel"]}]}'
-einrichten >/dev/null || schlecht "Einrichten mit Personen"
+stelle_personen_ein <<< '{"personen": [{"person": "Tom", "namen": ["Tom Beispiel"]}, {"person": "Erika", "namen": ["Erika Beispiel"]}], "zuordnung": [{"fach": "Spende", "person": "Tom"}, {"fach": "kinder", "person": "Erika"}]}'
+ausgabe=$(einrichten) || schlecht "Einrichten mit Personen"
+[ "$(grep -o 'Steuerkategorie „[^“]*“' <<< "$ausgabe")" = "Steuerkategorie „Spende“" ] || schlecht "eine unbekannte Steuerkategorie in personen.json wird genannt ($ausgabe)"
 person=$(nr custom_fields Person)
 [ "$(api "custom_fields/$person/" | jq -c '[.data_type, [.extra_data.select_options[].label]]')" = '["select",["Tom","Erika","gemeinsam"]]' ] || schlecht "das Feld „Person“ mit seiner Auswahl"
 leer=$(belege | jq --argjson p "$person" '[.[] | .custom_fields | map(select(.field == $p)) | length == 1 and .[0].value == null] | all')

@@ -199,6 +199,11 @@ with transaction.atomic():
         felder += lege_nachtraeglich_an((HINWEIS, "longtext"), (ANTWORT, "longtext"))
     if haushalt:
         felder += lege_nachtraeglich_an((PERSON, "select", person.auswahl(haushalt)))
+        # Ein vertipptes Fach passte nie, ohne dass es jemand merkt.
+        kategorie = next(feld for feld in felder if feld.name.lower() == "steuerkategorie")
+        bekannt = {person.schlicht(wahl["label"]) for wahl in kategorie.extra_data["select_options"]}
+        for fach in {e["fach"] for e in haushalt["zuordnung"] if "fach" in e and person.schlicht(e["fach"]) not in bekannt}:
+            print(f"Achtung: personen.json nennt die Steuerkategorie „{fach}“, die es im Archiv nicht gibt.")
 
     lege_ansichten_an(felder, tags)
     zeige_ansichten(User.objects.filter(groups__name="alltag"))

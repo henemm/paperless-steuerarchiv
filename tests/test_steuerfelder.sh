@@ -317,6 +317,29 @@ for was, text, soll in (
 ):
     ist = person.person(wir, None, None, None, text)
     pruefe(ist == soll, f"Person, {was}" + ("" if ist == soll else f": {ist}"))
+# Fremde, die einem Mitglied ähneln: Hier ist nur „offen“ richtig, oder die Person, die sonst eindeutig dasteht.
+for text, soll in (
+    *((f"Tom Beispiel\n{zeile}", None) for zeile in (
+        "Versicherte Person: Max Muster", "Patientin: Lea Muster", "Patient Leon Müller", "Patient: Leon Beisp1el", "Versicherte Person: Erika Beispiel-Muster",
+        "Patient: Hans Tom Beispiel", "für Leon Mathematik Klasse 5", "Kind: Leon Klasse 3b", "für Leons Brille", "für Leon B.", "Kurs Leon B.", "für L. Beispiel", "für leon",
+        "für Hans Beispiel", "für Marie Erika Beispiel", "\n\nErika Beispiel")),
+    *((name, None) for name in (
+        "Erika Beispiel-\nMuster", "Erika Beispiel - Muster", "Erika Beispiel -Muster", "Erika Beispiel – Muster", "Erika Beispiel‐Muster", "Hans Tom Beispiel", "HANS TOM BEISPIEL",
+        "Marie Erika Beispiel", "Beispiel, Erika Marie", "Müller Beispiel, Tom", "Lea und Tom Beispiel", "Herrn und Frau Tom Beispiel", "Dr. Tom Beispiel",
+        "Ihr Ansprechpartner: Tom Beispiel", "Mit freundlichen Grüßen\nKarl Beispiel", "Praxis Dr. Tom Beispiel", "Tom Beispiel GmbH")),
+    ("Patient: Tom Beispiel\n\nErika Beispiel", "Tom"), ("Tom Beispiel\nMit freundlichen Grüßen\nKarl Beispiel", "Tom"), ("Tom Beispiel\nIhre Ansprechpartnerin: Frau Erika Beispiel", "Tom"),
+    ("Erika Beispiel - Birkenpfad 3", "Erika"), ("Tom Beispiel\nZahler: T. Beispiel", "Tom"), ("Leon Beispiel\nfür L. Beispiel", "Leon"), ("Herrn und Frau\nTom und Erika Beispiel", "gemeinsam"),
+    ("Tom + Erika Beispiel", "gemeinsam"), ("T.Beispiel", "Tom"),
+):
+    ist = person.person(wir, None, None, None, text)
+    pruefe(ist == soll, f"Person, kein Verwechseln: {text!r}" + ("" if ist == soll else f": {ist}"))
+for text in ("Tom und Erika Beispiel\nfür das Kind Leon Jahresbetrag", "Tom Beispiel\nKind: Lea Beispiel", "Kind: Max Muster\nRechnung an Tom Beispiel", "Kind: Leon Muster, Erziehungsberechtigt: Tom Beispiel"):
+    ist = person.person(wir, None, None, "Kinder", text)
+    pruefe(ist is None, f"Person, ein Kind ohne bekannten Namen bleibt offen: {text!r}" + (f": {ist}" if ist else ""))
+andere = {"personen": [{"person": "Erika", "namen": ["Prof. Dr. Erika Weiß"]}, {"person": "Jörg", "namen": ["Jörg Weiß"]}], "zuordnung": []}
+for text, soll in (("Prof. Dr. Erika Weiß", "Erika"), ("Frau Erika Weiß", "Erika"), ("WEISS, ERIKA", "Erika"), ("Jo\u0308rg Weiß", "Jörg"), ("Jörg Weiß\nfür Erika", None), ("Jörg und Erika Weiß", "gemeinsam")):
+    ist = person.person(andere, None, None, None, text)
+    pruefe(ist == soll, f"Person, Titel und Umlaute: {text!r}" + ("" if ist == soll else f": {ist}"))
 kind = "Tom und Erika Beispiel\nfür das Kind Leon Beispiel"
 pruefe(person.person(wir, None, None, "Kinder", kind) == "Leon", "Person, beim Fach „Kinder“ geht das Kind vor")
 pruefe(person.person(wir, None, None, "Spenden", kind) is None, "Person, bei einem anderen Fach nicht")
@@ -347,13 +370,20 @@ with tempfile.TemporaryDirectory() as ordner:
                    {"personen": [gut, gut]}, {"personen": [gut, {"person": "Erika", "namen": ["tom  beispiel"]}]},
                    {"personen": [gut], "zuordnung": {}}, {"personen": [gut], "zuordnung": [{"person": "Tom"}]},
                    {"personen": [gut], "zuordnung": [{"fach": "Arbeit"}]}, {"personen": [gut], "zuordnung": [{"fach": "Arbeit", "person": "Erika"}]},
-                   {"personen": [gut], "zuordnung": [{"fach": " ", "person": "Tom"}]}, {"personen": [gut], "zuordnung": [{"absendr": "A", "fach": "B", "person": "Tom"}]}):
+                   {"personen": [gut], "zuordnung": [{"fach": " ", "person": "Tom"}]}, {"personen": [gut], "zuordnung": [{"absendr": "A", "fach": "B", "person": "Tom"}]},
+                   {"personen": [gut | {"person": "Gemeinsam"}]}, {"personen": [gut | {"person": "Tom "}]}, {"personen": [gut, {"person": "tom", "namen": ["Erika Beispiel"]}]},
+                   {"personen": [gut, {"person": "Karl", "namen": ["Dr. Tom Beispiel"]}]}):
         open(datei, "w").write(json.dumps(kaputt))
         try:
             person.lade(datei)
         except ValueError:
             continue
         sys.exit(f"FEHLT ein Fehler in den Personen fällt auf: {kaputt}")
+    open(datei, "w").write('{"personen": [{"person": "Tom", "person": "Erika", "namen": ["Tom Beispiel"]}]}')
+    try:
+        sys.exit(f"FEHLT eine doppelte Angabe fällt auf: {person.lade(datei)}")
+    except ValueError:
+        pass
     print("ok   ein Fehler in den Personen fällt auf")
 
 lang = pruefen.frage("ANFANG" + "x" * 100_000 + "ENDE", date(2025, 1, 2))
