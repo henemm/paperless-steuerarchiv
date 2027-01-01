@@ -330,7 +330,7 @@ def plan(belege, umsaetze):
     neuester = max((z.buchung for z in umsaetze), default=date.min)
     sicher = [(b, t, t.zahlungen[0]) for b, t in gezaehlte(belege, umsaetze)[2].items() if t.stufe in (1, 2)]
     sicher = [(b, t, z) for b, t, z in sicher if b.tag or b.gelesen and zwischen(b._replace(tag=b.gelesen), z, -31, 400)]
-    return [{"beleg": b.nummer, "tag": z.buchung.isoformat(), "wertstellung": z.wert.isoformat() if z.wert.year != z.buchung.year else None,
+    return [{"beleg": b.nummer, "umsatz": z.nummer, "tag": z.buchung.isoformat(), "wertstellung": z.wert.isoformat() if z.wert.year != z.buchung.year else None,
              "art": zahlungsart(z), "stufe": t.stufe, "grund": t.grund,
              "warten": t.grund != "Rechnungsnummer" and (neuester - b.tag).days < FRIST + 45} for b, t, z in sicher]
 
