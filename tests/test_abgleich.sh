@@ -101,6 +101,14 @@ erwarte("eine Teilzahlung mit Kürzel", [beleg(text="Rechnungsnummer: RE-2031-08
 erwarte("Herkunft Kundennummer", [beleg(text=kunde)], [zahlung(zweck="KD 47110815", **fremd)], (1, (1,), "Kundennummer"))
 erwarte("Postleitzahl mit abgekürztem Ort", [beleg(text="Kundennummer: 12345 St. Muster")], [zahlung(zweck="12345 St. Muster", **fremd)], (3,))
 gut("ein Zusatz wie „Teil 2“ macht die richtige Nummer unklar")
+# Wer die Nummer nennt, geht vor: Der Name allein macht daneben nichts sicher, weder beim selben Beleg noch bei einem anderen.
+mit_nummer, ohne_nummer = beleg(text="Rechnungsnummer: 123456"), beleg(2, text="")
+for zweck in ("123456 Teilzahlung", "123456 Zwischenzahlung"):
+    erwarte(f"{zweck}, daneben eine Zahlung nur mit Namen", [mit_nummer], [zahlung(zweck=zweck, **fremd), zahlung(2, tage=9, zweck="Danke")], (3, (1,), "andere Nummer"))
+for zweck in ("123456Teilzahlung", "123456Zwischenzahlung", "123456tlg"):
+    erwarte(f"{zweck} gehört keinem anderen Beleg", [mit_nummer._replace(absender="Jemand Anderes"), ohne_nummer], [zahlung(zweck=zweck)], (3, (1,), "andere Nummer"), (3, (1,)))
+erwarte("zwei Zahlungen mit der Nummer, eine nur mit Namen", [mit_nummer], [zahlung(zweck="123456", **fremd), zahlung(2, tage=30, zweck="123456", **fremd), zahlung(3, tage=9, zweck="Danke")], (3, (1, 2)))
+gut("neben einer Zahlung mit der Nummer macht der Name allein nichts sicher")
 
 # --- Stufe 2: Betrag, Name, Zeitraum, beides einmalig ---
 ohne = dict(text="Vielen Dank")

@@ -253,11 +253,14 @@ def ordne(belege, umsaetze):
         je_betrag[z.betrag].append(z)
     mit = {b.nummer: b for b in belege if b.betrag}
     gleiche = {n: [z for z in je_betrag[b.betrag] if erlaubt(b, z)] for n, b in mit.items()}
-    sicher = {n: Treffer(1, "Rechnungsnummer" if traegt(z, eigene(mit[n], RECHNUNG)) else "Kundennummer", (z,)) for n, z in eindeutige({n: per_nummer(b, gleiche[n]) for n, b in mit.items()}).items()
+    nach_nummer = {n: per_nummer(b, gleiche[n]) for n, b in mit.items()}
+    sicher = {n: Treffer(1, "Rechnungsnummer" if traegt(z, eigene(mit[n], RECHNUNG)) else "Kundennummer", (z,)) for n, z in eindeutige(nach_nummer).items()
               if not zweifel(mit[n], z, je_betrag[z.betrag])}
     namen = {n: einmalig(b, gleiche[n], lambda z, b=b: nennt(b.absender, z)) for n, b in mit.items() if n not in sicher}
-    vergeben = {t.zahlungen[0].nummer for t in sicher.values()}
-    sicher |= {n: Treffer(2, "Name", (z,)) for n, z in eindeutige(namen).items() if z.nummer not in vergeben and not zweifel(mit[n], z, je_betrag[z.betrag])}
+    # Wer die Nummer nennt, geht vor, auch wenn daran etwas unklar blieb: Seine Zahlung gehört keinem anderen Beleg, und er selbst bekommt keine andere.
+    genannt = {(n, z.nummer) for n, (zahlungen, _) in nach_nummer.items() for z in zahlungen}
+    sicher |= {n: Treffer(2, "Name", (z,)) for n, z in eindeutige(namen).items()
+               if all((m == n) == (nummer == z.nummer) for m, nummer in genannt) and not zweifel(mit[n], z, je_betrag[z.betrag])}
     vergeben = {t.zahlungen[0].nummer for t in sicher.values()}
     frei = {z: None for z in umsaetze if z.nummer not in vergeben}
     offene = [b for n, b in mit.items() if n not in sicher]
