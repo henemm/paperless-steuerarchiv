@@ -179,6 +179,12 @@ for wort in KENNWORTUNGELESEN KENNWORTUNSICHER; do
 done
 api "documents/$(beleg KENNWORTUNSICHER | jq .id)/notes/" -H 'Content-Type: application/json' \
     -d '{"note": "Claude, Steuerfelder: Steuerkategorie offen, unsicher gelesen: Spenden, die Regeln lesen Handwerker und Haushaltshilfe."}' >/dev/null || schlecht "Notiz anlegen"
+# Zwei Belege, deren Steuerjahr nicht feststeht: Einer trägt kein Datum, beim anderen ließ Claude das Jahr offen.
+lege_ab ohnedatum <<< $'KENNWORTOHNEDATUM Zuwendungsbestätigung\nRechnungsbetrag 1.143,00 EUR'
+lege_ab ohnejahr <<< $'KENNWORTOHNEJAHR Zuwendungsbestätigung vom 14.03.2025\nRechnungsbetrag 1.143,00 EUR'
+for wort in KENNWORTOHNEDATUM KENNWORTOHNEJAHR; do finde "$wort" || schlecht "ohne Vermittler kommen Belege ins Archiv"; done
+api "documents/$(beleg KENNWORTOHNEJAHR | jq .id)/notes/" -H 'Content-Type: application/json' \
+    -d '{"note": "Claude, Steuerfelder: Steuerjahr offen, unsicher gelesen: 2024, die Regeln lesen 2025."}' >/dev/null || schlecht "Notiz anlegen"
 vorher=$(stand)
 
 echo '[{"absender": "Musterfirma Dachbau"' > "$LISTE"
@@ -200,6 +206,9 @@ grep -qxF "Beleg $(nr KENNWORTSTUMM): Steuerkategorie Handwerker und Haushaltshi
 ! grep -q "^Beleg $(nr KENNWORTOHNESTRASSE):" <<< "$liste" || schlecht "ein allgemeines Wort macht auch beim Nachtragen keinen Steuerbeleg"
 for wort in KENNWORTUNGELESEN KENNWORTUNSICHER; do
     ! grep -q "^Beleg $(nr "$wort"):" <<< "$liste" || schlecht "$wort: Ein allgemeines Wort kommt Claude nicht zuvor und widerspricht ihm nicht"
+done
+for wort in KENNWORTOHNEDATUM KENNWORTOHNEJAHR; do
+    grep -qxF "Beleg $(nr "$wort"): Steuerkategorie Spenden, vorher leer; Schlagwort „Steuer“ ergänzt" <<< "$liste" || schlecht "$wort: Ein Steuerjahr, das nicht feststeht, bleibt leer ($liste)"
 done
 ! grep -qi "musterfirma\|titel" <<< "$liste" || schlecht "die Ausgabe nennt keine Namen"
 gut "zeigen nennt jede Änderung und ändert nichts"
