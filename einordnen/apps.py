@@ -265,10 +265,13 @@ def ordne_ein(aktion, beleg, logging_group=None):
 
 
 def beantwortet(beleg):
-    """Ob Claude inzwischen nach einem „Hinweis an Claude“ gehandelt hat. Dann gilt der, nicht das Einordnen."""
+    """Ob Claude inzwischen nach einem „Hinweis an Claude“ etwas geändert hat. Dann gilt das, nicht das Einordnen.
+
+    Nach einer Rückfrage oder „Nichts geändert“ ist der Beleg dagegen noch nicht eingeordnet.
+    """
     from documents.models import CustomFieldInstance
 
-    return CustomFieldInstance.objects.filter(document=beleg, field__name__iexact="Antwort von Claude", value_long_text__gt="").exists()
+    return CustomFieldInstance.objects.filter(document=beleg, field__name__iexact="Antwort von Claude", value_long_text__startswith="Geändert:").exists()
 
 
 def lies_und_trage_ein(aktion, beleg):

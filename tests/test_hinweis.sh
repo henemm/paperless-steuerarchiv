@@ -246,13 +246,10 @@ erwarte KENNWORTKAPUTT "Geändert: Steuerkategorie Spenden, vorher $HANDWERK. Le
 gut "eine unbrauchbare Antwort ist sichtbar, eine Störung verbraucht auch einen alten Hinweis nicht"
 
 archiv stop vermittler 2>/dev/null
-lege_ab KENNWORTFRUEH KENNWORTWEG
-finde KENNWORTFRUEH && finde KENNWORTWEG || schlecht "ohne Vermittler kommen Belege ins Archiv"
+lege_ab KENNWORTFRUEH
+finde KENNWORTFRUEH || schlecht "ohne Vermittler kommen Belege ins Archiv"
 hinweis KENNWORTFRUEH "$KINDER"
 hinweis KENNWORTKAPUTT "$KINDER"
-# Wie an der Oberfläche: Hinweis und Schlagwörter in einem Zug gespeichert, „Eingang“ ist danach weg.
-api anna "documents/$(nummer KENNWORTWEG)/" -X PATCH -d "$(beleg KENNWORTWEG | jq --argjson feld "$(kennung "$HINWEIS")" \
-    '{tags: [], custom_fields: [.custom_fields[] | if .field == $feld then .value = "{\"titel\": \"Nach dem Hinweis\", \"Betrag\": \"7.00\"}" else . end]}')" >/dev/null || schlecht "Hinweis und Schlagwörter zusammen"
 sleep 10
 [ "$(fragen KENNWORTKAPUTT)" = 4 ] || schlecht "Vorbedingung: Claude ist nicht erreichbar"
 innen <<'PY' || schlecht "ein Fehler beim Nachsehen stört das Speichern nicht"
@@ -267,18 +264,60 @@ for name in ("offene", "lies_hinweis"):
 PY
 archiv up -d --no-build --no-deps --wait --wait-timeout 60 vermittler 2>/dev/null || schlecht "der Vermittler startet"
 hole_nach
-erwarte KENNWORTWEG "Geändert: Titel „Nach dem Hinweis“, vorher „KENNWORTWEG“; Betrag 7,00 €, vorher leer. Lesung 1." "ohne „Eingang“ wartet der Hinweis nicht"
-innen <<'PY'
-from documents.models import Document, WorkflowAction
-from documents.tasks import apply_ai_suggestions
-ki = WorkflowAction.objects.get(type=WorkflowAction.WorkflowActionType.APPLY_AI_SUGGESTIONS, workflows__enabled=True)
-apply_ai_suggestions(ki.pk, Document.objects.get(content__contains="KENNWORTWEG").pk)
-PY
-[ "$(beleg KENNWORTWEG | jq -r .title)" = "Nach dem Hinweis" ] || schlecht "ein spätes Einordnen überschreibt den Hinweis nicht"
 erwarte KENNWORTKAPUTT "Geändert: Steuerkategorie Kinder, vorher Spenden. Lesung 5." "nach einem Ausfall wird der Hinweis nachgeholt"
 # Paperless wiederholt das Einordnen nach einem Ausfall auch selbst, zu einem zufälligen Zeitpunkt.
 hole_nach einordnen
 erwarte KENNWORTFRUEH "Geändert: Steuerkategorie Kinder, vorher $HANDWERK. Lesung 1." "nach dem Einordnen gilt der Hinweis"
-[ "$(jq -r .filed.Steuerkategorie "$P/KENNWORTFRUEH")" = "$HANDWERK" ] || schlecht "vor dem Einordnen wartet der Hinweis"
+# Läuft das Einordnen zweimal, kann Claude auch zweimal gefragt werden; gewirkt hat nur eine Antwort.
+[ "$(jq -rs 'map(.filed.Steuerkategorie) | unique | join("|")' "$P/KENNWORTFRUEH")" = "$HANDWERK" ] || schlecht "vor dem Einordnen wartet der Hinweis ($(jq -c .filed "$P/KENNWORTFRUEH"))"
 [ "$(wert KENNWORTFRUEH Steuerkategorie)" = Kinder ] || schlecht "das Einordnen überschreibt den Hinweis nicht"
 gut "nach einem Ausfall wird der Hinweis nachgeholt, und vor dem Einordnen gegeben wirkt er danach"
+
+# --- Das Einordnen kommt erst nach dem Hinweis dran, etwa weil Paperless es nach einer Störung später wiederholt ---
+offen=()
+ki_ablauf() { innen <<< "from documents.models import Workflow, WorkflowAction as A; assert Workflow.objects.filter(actions__type=A.WorkflowActionType.APPLY_AI_SUGGESTIONS).update(enabled=$1) == 1" || schlecht "Ablauf für Claude umschalten"; }
+ki_ablauf False
+lege_ab KENNWORTWEG KENNWORTOFFEN
+finde KENNWORTWEG && finde KENNWORTOFFEN || schlecht "ohne Einordnen kommen Belege ins Archiv"
+ki_ablauf True
+# Wie an der Oberfläche: Hinweis und Schlagwörter in einem Zug gespeichert, „Eingang“ ist danach weg.
+ohne_eingang() {
+    api anna "documents/$(nummer "$1")/" -X PATCH -d "$(beleg "$1" | jq --argjson feld "$(kennung "$HINWEIS")" --arg text "$2" \
+        '{tags: [], custom_fields: [.custom_fields[] | if .field == $feld then .value = $text else . end]}')" >/dev/null || schlecht "Hinweis und Schlagwörter zusammen"
+}
+ohne_eingang KENNWORTWEG '{"titel": "Nach dem Hinweis", "Betrag": "7.00"}'
+ohne_eingang KENNWORTOFFEN '{"rueckfrage": "Welches Haus?"}'
+erwarte KENNWORTWEG "Geändert: Titel „Nach dem Hinweis“, vorher „KENNWORTWEG“; Betrag 7,00 €, vorher leer. Lesung 1." "ohne „Eingang“ wartet der Hinweis nicht"
+erwarte KENNWORTOFFEN "Rückfrage: Welches Haus?" "ohne „Eingang“ kommt auch eine Rückfrage"
+innen <<'PY' || offen+=("nach einem Hinweis, der wirkte, liest ein spätes Einordnen auch keine Steuerfelder, nach einer Rückfrage schon")
+from unittest import mock
+from documents.models import Document, WorkflowAction
+from documents.tasks import apply_ai_suggestions
+from steuerarchiv_steuerfelder import apps
+ki = WorkflowAction.objects.get(type=WorkflowAction.WorkflowActionType.APPLY_AI_SUGGESTIONS, workflows__enabled=True)
+weg, offen = (Document.objects.get(content__contains=wort).pk for wort in ("KENNWORTWEG", "KENNWORTOFFEN"))
+with mock.patch.object(apps, "lies_steuerfelder") as lies:
+    for nummer in (weg, offen):
+        apply_ai_suggestions(ki.pk, nummer)
+assert lies.delay.call_args_list == [mock.call(offen)], lies.delay.call_args_list
+PY
+[ "$(beleg KENNWORTWEG | jq -r .title)" = "Nach dem Hinweis" ] || offen+=("ein spätes Einordnen überschreibt den Hinweis nicht")
+[ "$(beleg KENNWORTOFFEN | jq -r .title)" = "Titel KENNWORTOFFEN" ] || offen+=("nach einer Rückfrage ordnet Claude den Beleg trotzdem ein")
+innen <<'PY' || offen+=("wird das Einordnen mitten im Nachsehen fertig, wartet der Hinweis trotzdem auf die Steuerfelder")
+from unittest import mock
+from steuerarchiv_hinweis import apps
+from steuerarchiv_steuerfelder import apps as steuerfelder
+# Nach dem ersten Blick in den Beleg ist das Einordnen fertig: Die Notiz ist da, „Eingang“ ist weg.
+blicke = []
+def sieh(vorher):
+    blicke.append(1)
+    return vorher if len(blicke) == 1 else not vorher
+beleg = mock.Mock()
+beleg.get_effective_content.return_value = "Text"
+beleg.notes.filter.return_value.exists.side_effect = lambda: sieh(False)
+beleg.tags.filter.return_value.exists.side_effect = lambda: sieh(True)
+with mock.patch.object(steuerfelder, "offene"):
+    assert apps.wird_noch_eingeordnet(beleg)
+PY
+[ ${#offen[@]} = 0 ] || schlecht "$(printf '%s; ' "${offen[@]}")"
+gut "ein spätes Einordnen lässt stehen, was nach dem Hinweis gilt, und holt nach einer Rückfrage alles nach"

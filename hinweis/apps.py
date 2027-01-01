@@ -55,10 +55,12 @@ def wird_noch_eingeordnet(beleg):
 
     if not (beleg.get_effective_content() or "").strip():
         return False
+    # Erst „Eingang“, dann die Notiz: Wird das Einordnen dazwischen fertig, ist die Notiz da.
+    im_eingang = beleg.tags.filter(is_inbox_tag=True).exists()
     if beleg.notes.filter(note__startswith=steuerfelder.EINGEORDNET).exists():
         return steuerfelder.offene().filter(pk=beleg.pk).exists()
     ki = WorkflowAction.objects.filter(type=WorkflowAction.WorkflowActionType.APPLY_AI_SUGGESTIONS, workflows__enabled=True)
-    return beleg.tags.filter(is_inbox_tag=True).exists() and ki.exists()
+    return im_eingang and ki.exists()
 
 
 def zeilen_von(beleg):
