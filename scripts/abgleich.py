@@ -25,7 +25,7 @@ HANDWERK = "Handwerker und Haushaltshilfe"
 GELD = re.compile(r"(?<![\d.,])([-–−]\s?)?(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?![\d,]|\.\d|\s*%)")
 DATUM = re.compile(r"\b\d{1,2}\.\s?\d{1,2}\.\s?\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b")
 WERT = r"(?:\s*(?:nummer|nr|no)\b)?[\s.:#]{0,6}((?:[A-Z]{1,6}[-/. ]?)?\d+(?:[-/.]?[A-Z]{0,3}\d+| [A-Z]{0,3}\d{2,})*)"
-POSTLEITZAHL = re.compile(r"\b\d{5}\s+(?=[A-ZÄÖÜ][A-Za-zÄÖÜäöüß]{2})")
+POSTLEITZAHL = re.compile(r"\b\d{5}(?:[^\S\n]+|\s?\n(?=[^\n:,]+(?:\n|$)))(?=[A-ZÄÖÜ][A-Za-zÄÖÜäöüß]{2})")
 RECHNUNG = re.compile(r"(?:rechnungs?|beleg|invoice)[- ]?(?:nummer|nr|no|number)\b" + WERT, re.I)
 KUNDE = re.compile(r"(?:(?:kunden|vertrags?|versicherungs(?:schein)?|mitglieds?|beitrags|steuer|objekt|policen)[- ]?(?:nummer|nr|konto)"
                    r"|kassenzeichen|aktenzeichen|buchungszeichen|gesch[äa]ftszeichen|vertragskonto)\b" + WERT, re.I)

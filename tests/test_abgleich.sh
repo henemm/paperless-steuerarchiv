@@ -71,6 +71,8 @@ for zusatz in ("123456 2", "123456A"):
 erwarte("Text direkt hinter der Nummer", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck="123456DATUM 10.03.2031", **fremd)], (1,))
 for ort in ("12345 MUSTERSTADT", "12345\nMusterstadt"):
     erwarte("Postleitzahl, anders geschrieben", [beleg(text=f"Kundennummer: {ort}")], [zahlung(zweck="12345 Musterstadt", **fremd)], (3,))
+for danach in ("\nDatum: 10.03.2031", "\n\nGuten Tag Frau Beispiel,"):
+    erwarte("fünfstellige Kundennummer am Zeilenende", [beleg(text=f"Kundennummer: 12345{danach}")], [zahlung(zweck="Kunde 12345", **fremd)], (1,))
 gut("Stufe 1 braucht gleichen Betrag und eine ganze Rechnungs- oder Kundennummer")
 
 # --- Stufe 2: Betrag, Name, Zeitraum, beides einmalig ---
