@@ -9,8 +9,8 @@ import tempfile
 from datetime import date
 
 sys.path[:0] = [".", "tests"]
-from messen_steuerfelder import vergleiche
-from steuerfelder import pruefen, regeln, zuordnung
+from messen_steuerfelder import haushalt, personen, vergleiche
+from steuerfelder import person, pruefen, regeln, zuordnung
 
 
 def pruefe(gut, was):
@@ -278,6 +278,83 @@ with tempfile.TemporaryDirectory() as ordner:
             continue
         sys.exit(f"FEHLT ein Fehler in der Liste fällt auf: {kaputt}")
     print("ok   ein Fehler in der Liste fällt auf")
+
+# Person: erst die Liste, dann die Namen im Beleg. Falsch ist schlimmer als leer.
+for teil, mindestens in (("ueben", 18), ("messen", 24), ("person", 13)):
+    zahlen = vergleiche(*personen(teil), felder=["Person"])["Person"]
+    daneben = zahlen["falsch"] + zahlen["zu viel"]
+    pruefe(zahlen["richtig"] >= mindestens and not daneben, f"Person an „{teil}“: {zahlen['richtig']} richtig, {zahlen['Lücke']} offen, {daneben} daneben")
+
+wir = haushalt("Tom", "Erika", "Leon", "Karl", kurz=("Tom", "Erika"))
+for was, text, soll in (
+    ("ein Name im Beleg", "Rechnung an\nTom Beispiel", "Tom"),
+    ("Großbuchstaben und Nachname vorn", "BEISPIEL, ERIKA\nBIRKENPFAD 3", "Erika"),
+    ("mit Schrägstrich", "BEISPIEL/TOM MR", "Tom"),
+    ("der Name bricht am Zeilenende", "Karte von Erika Bei-\nspiel", "Erika"),
+    ("ein zerrissener Scan", "Fr au\nEri ka Bei spiel", "Erika"),
+    ("zwei Wörter, die nur zusammen ein Nachname wären", "Tom bei Spiel 3", None),
+    ("die Kurzform aus der Einstellung", "Zahler: T. Beispiel", "Tom"),
+    ("niemand genannt", "Kassenbon 4,99 EUR", None),
+    ("nur der Nachname", "Sehr geehrter Herr Beispiel", None),
+    ("eine Fremde mit demselben Vornamen", "Erika Muster, Musterstadt", None),
+    ("eine Fremde neben einem Mitglied stört nicht", "Tom Beispiel\nIhre Beraterin: Erika Muster", "Tom"),
+    ("ein Doppelname ist ein anderer Mensch", "Erika Beispiel-Muster", None),
+    ("ein längerer Name ebenso", "Tom Beispielhaus", None),
+    ("ein Mitglied und ein Fremder in einer Zeile", "Tom Beispiel, Karl Muster", "Tom"),
+    ("zwei Vornamen vor dem Nachnamen", "Tom und Erika Beispiel", "gemeinsam"),
+    ("auch mit &", "Tom & Erika Beispiel", "gemeinsam"),
+    ("zwei Namen untereinander", "Herrn Tom Beispiel\nFrau Erika Beispiel\nBirkenpfad 3", "gemeinsam"),
+    ("zwei Namen, Nachname vorn", "Beispiel, Tom und Beispiel, Erika", "gemeinsam"),
+    ("ein gemeinsamer Name", "An Familie Beispiel", "gemeinsam"),
+    ("zwei Namen an verschiedenen Stellen: offen", "Tom Beispiel\nRechnung\nAnsprechpartner vor Ort: Erika Beispiel", None),
+    ("ein Mitglied und der Vorname eines anderen: offen", "Tom Beispiel\nNachhilfe für Leon, 4 Stunden", None),
+    ("ein Paar und ein Dritter: offen", "Tom und Erika Beispiel\nKurs für Leon", None),
+    ("die versicherte Person geht vor", "Herrn Tom Beispiel\nVersicherte Person: Erika Beispiel", "Erika"),
+    ("die Patientin geht vor, Name in der nächsten Zeile", "Tom Beispiel\nPatientin:\nFrau Erika Beispiel", "Erika"),
+    ("spenden beide, ist es gemeinsam", "Name des Zuwendenden: Tom und Erika Beispiel", "gemeinsam"),
+    ("zwei verschiedene Patienten: offen", "Patient: Leon Beispiel\nPatient: Karl Beispiel", None),
+    ("der Kontoinhaber ist keine Rolle", "Erika Beispiel\nKontoinhaber: Tom Beispiel", None),
+):
+    ist = person.person(wir, None, None, None, text)
+    pruefe(ist == soll, f"Person, {was}" + ("" if ist == soll else f": {ist}"))
+kind = "Tom und Erika Beispiel\nfür das Kind Leon Beispiel"
+pruefe(person.person(wir, None, None, "Kinder", kind) == "Leon", "Person, beim Fach „Kinder“ geht das Kind vor")
+pruefe(person.person(wir, None, None, "Spenden", kind) is None, "Person, bei einem anderen Fach nicht")
+
+wir["zuordnung"] = [
+    {"absender": "Musterwerke", "person": "gemeinsam"}, {"absender": "Musterwerke", "art": "Vertrag", "person": "Tom"},
+    {"fach": "Arbeit", "person": "Erika"}, {"absender": "Doppelt", "person": "Tom"}, {"absender": "Doppelt", "person": "Erika"}]
+for was, absender, art, fach_, text, soll in (
+    ("der Absender steht in der Liste", "MUSTERWERKE", "Rechnung", None, "Erika Beispiel", "gemeinsam"),
+    ("der genauere Eintrag gilt", "Musterwerke", "Vertrag", None, "", "Tom"),
+    ("ein Eintrag mit Absender geht vor einem ohne", "Musterwerke", "Rechnung", "Arbeit", "", "gemeinsam"),
+    ("ein Eintrag nur mit Fach", "Andere", "Rechnung", "Arbeit", "Tom Beispiel", "Erika"),
+    ("bei Widerspruch gelten die Namen im Beleg", "Doppelt", None, None, "Leon Beispiel", "Leon"),
+    ("kein Eintrag passt", "Andere", None, None, "", None),
+):
+    ist = person.person(wir, absender, art, fach_, text)
+    pruefe(ist == soll, f"Person laut Liste, {was}" + ("" if ist == soll else f": {ist}"))
+pruefe(person.auswahl(wir) == ["Tom", "Erika", "Leon", "Karl", "gemeinsam"], "zur Auswahl stehen alle Personen und „gemeinsam“")
+
+with tempfile.TemporaryDirectory() as ordner:
+    datei = f"{ordner}/personen.json"
+    pruefe(person.lade(datei) is None, "ohne Datei gibt es keine Personen")
+    open(datei, "w").write(json.dumps(wir))
+    pruefe(person.lade(datei) == wir, "die Einstellung der Personen wird gelesen")
+    gut = {"person": "Tom", "namen": ["Tom Beispiel"]}
+    for kaputt in ([], {}, {"personen": []}, {"personen": [gut], "person": []}, {"personen": ["Tom"]}, {"personen": [{"person": "Tom"}]},
+                   {"personen": [gut | {"namen": "Tom Beispiel"}]}, {"personen": [gut | {"namen": []}]}, {"personen": [gut | {"namen": ["Tom"]}]}, {"personen": [gut | {"namen": ["Beispiel, Tom"]}]},
+                   {"personen": [gut, gut]}, {"personen": [gut, {"person": "Erika", "namen": ["tom  beispiel"]}]},
+                   {"personen": [gut], "zuordnung": {}}, {"personen": [gut], "zuordnung": [{"person": "Tom"}]},
+                   {"personen": [gut], "zuordnung": [{"fach": "Arbeit"}]}, {"personen": [gut], "zuordnung": [{"fach": "Arbeit", "person": "Erika"}]},
+                   {"personen": [gut], "zuordnung": [{"fach": " ", "person": "Tom"}]}, {"personen": [gut], "zuordnung": [{"absendr": "A", "fach": "B", "person": "Tom"}]}):
+        open(datei, "w").write(json.dumps(kaputt))
+        try:
+            person.lade(datei)
+        except ValueError:
+            continue
+        sys.exit(f"FEHLT ein Fehler in den Personen fällt auf: {kaputt}")
+    print("ok   ein Fehler in den Personen fällt auf")
 
 lang = pruefen.frage("ANFANG" + "x" * 100_000 + "ENDE", date(2025, 1, 2))
 pruefe(len(lang) < 41_000 and "ANFANG" in lang and lang.endswith("ENDE"), "von sehr langen Belegen gehen Anfang und Ende an Claude")

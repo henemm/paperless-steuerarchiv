@@ -177,4 +177,33 @@ sende POST tags/ '{"name":"Probe-Eingang","is_inbox_tag":true}'
 sende PATCH "documents/$(belegt KennwortAbgehakt)/" "{\"tags\":[$(nr tags Probe-Eingang)]}"
 [ "$(zeigt "Eingang – bitte prüfen")" = "Abgehakt" ] || schlecht "Eingang ($(zeigt "Eingang – bitte prüfen"))"
 gut "Steuer, Steuerberater, Lücken und Eingang zeigen die richtigen Belege"
+
+# --- Person: nur, wenn die Einstellung den Haushalt nennt ---
+stelle_personen_ein() { (umask 077; cat > "$DATEN/konfiguration/steuerfach/personen.json"); }
+stand > "$ARBEIT/vorher"
+stelle_personen_ein <<< '{"personen": [{"person": "Erika", "namen": ["Erika"]}]}'
+if ausgabe=$(einrichten 2>&1); then schlecht "eine fehlerhafte Einstellung der Personen bricht ab"; fi
+[[ "$ausgabe" == *"personen.json ist fehlerhaft: Person 1"* ]] || schlecht "der Abbruch nennt den Eintrag ($ausgabe)"
+stand | cmp -s - "$ARBEIT/vorher" || schlecht "eine fehlerhafte Einstellung der Personen ändert nichts"
+gut "eine fehlerhafte Einstellung der Personen bricht ab, ohne etwas zu ändern"
+stelle_personen_ein <<< '{"personen": [{"person": "Tom", "namen": ["Tom Beispiel"]}, {"person": "Erika", "namen": ["Erika Beispiel"]}]}'
+einrichten >/dev/null || schlecht "Einrichten mit Personen"
+person=$(nr custom_fields Person)
+[ "$(api "custom_fields/$person/" | jq -c '[.data_type, [.extra_data.select_options[].label]]')" = '["select",["Tom","Erika","gemeinsam"]]' ] || schlecht "das Feld „Person“ mit seiner Auswahl"
+leer=$(belege | jq --argjson p "$person" '[.[] | .custom_fields | map(select(.field == $p)) | length == 1 and .[0].value == null] | all')
+[ "$leer" = true ] || schlecht "vorhandene Belege tragen „Person“ leer"
+weg=$(belegt KennwortGestern)
+sende PATCH "documents/$weg/" "$(api "documents/$weg/" | jq -c --argjson p "$person" '{custom_fields: [.custom_fields[] | select(.field != $p)]}')"
+{ stand; belege; } > "$ARBEIT/vorher"
+einrichten >/dev/null || schlecht "zweites Einrichten mit Personen"
+{ stand; belege; } | diff "$ARBEIT/vorher" - >&2 || schlecht "zweites Einrichten mit Personen ändert nichts"
+lege_ab Nachher <<< "Schreiben KennwortNachher"
+finde KennwortNachher || schlecht "Beleg nach den Personen wird eingelesen"
+for _ in $(seq 15); do
+    hat=$(frage KennwortNachher | jq --argjson p "$person" '[.results[0].custom_fields[] | select(.field == $p)] | length')
+    [ "$hat" = 1 ] && break
+    sleep 2
+done
+[ "$hat" = 1 ] || schlecht "ein neuer Beleg trägt „Person“"
+gut "„Person“ bekommen vorhandene Belege einmal und neue immer, leer"
 echo "Alle Prüfungen bestanden."

@@ -13,6 +13,8 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils.crypto import get_random_string
 
+from steuerarchiv_steuerfelder import person
+
 from documents.models import (
     CustomField, CustomFieldInstance, Document, DocumentType, SavedView, SavedViewFilterRule, Tag, Workflow, WorkflowAction, WorkflowTrigger,
 )
@@ -51,6 +53,8 @@ FELDER = [
 ]
 # Nur mit Claude. Die Namen stehen auch in sperre/apps.py.
 HINWEIS, ANTWORT = "Hinweis an Claude", "Antwort von Claude"
+# Nur, wenn konfiguration/steuerfach/personen.json sagt, wer im Haushalt lebt.
+PERSON = "Person"
 # Damit beginnt eine Antwort, in der Claude etwas fragt. Die Oberfläche kennt den Vergleich „beginnt mit“ nicht.
 RUECKFRAGE = "Rückfrage:"
 ABLAUF = "Neue Belege: Felder anlegen, ungeprüft"
@@ -85,10 +89,10 @@ def lege_feld_an(name, art, auswahl=None):
     return feld
 
 
-def lege_hinweisfelder_an():
+def lege_nachtraeglich_an(*felder):
     """Auch vorhandene Belege bekommen sie, aber nur beim Anlegen: Was jemand danach wegnimmt, bleibt weg."""
-    neu = [name for name in (HINWEIS, ANTWORT) if not CustomField.objects.filter(name__iexact=name).exists()]
-    felder = {name: lege_feld_an(name, "longtext") for name in (HINWEIS, ANTWORT)}
+    neu = [name for name, *_ in felder if not CustomField.objects.filter(name__iexact=name).exists()]
+    felder = {name: lege_feld_an(name, *art) for name, *art in felder}
     for name in neu:
         for aktion in WorkflowAction.objects.filter(workflows__name__iexact=ABLAUF, type=WorkflowAction.WorkflowActionType.ASSIGNMENT):
             aktion.assign_custom_fields.add(felder[name])
@@ -146,6 +150,11 @@ def lege_ansichten_an(felder, tags):
         print(f"neu: {name}")
 
 
+try:
+    haushalt = person.lade()
+except (OSError, ValueError) as grund:
+    raise CommandError(f"Die Einstellung personen.json ist fehlerhaft: {grund}. Nichts geändert.")
+
 # Ganz oder gar nicht: Ein Abbruch hinterlässt keine halbe Ordnung.
 with transaction.atomic():
     tags = {name: ergaenze(Tag, name, matching_algorithm=zuordnung) for name, zuordnung in TAGS}
@@ -187,7 +196,9 @@ with transaction.atomic():
             ablauf.triggers.add(WorkflowTrigger.objects.create(type=WorkflowTrigger.WorkflowTriggerType.DOCUMENT_ADDED))
             ablauf.actions.add(aktion)
             print(f"neu: {ABLAUF_KI}")
-        felder += lege_hinweisfelder_an()
+        felder += lege_nachtraeglich_an((HINWEIS, "longtext"), (ANTWORT, "longtext"))
+    if haushalt:
+        felder += lege_nachtraeglich_an((PERSON, "select", person.auswahl(haushalt)))
 
     lege_ansichten_an(felder, tags)
     zeige_ansichten(User.objects.filter(groups__name="alltag"))
