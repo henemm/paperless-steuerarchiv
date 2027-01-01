@@ -46,7 +46,7 @@ def frage(hinweis, letzte_antwort, abgelegt, absender, text, ausgestellt):
 
 
 def einzeilig(text, laenge):
-    return " ".join((text or "").split())[:laenge]
+    return " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", text or "").split())[:laenge]
 
 
 def lies(antwort):
