@@ -1,0 +1,222 @@
+{
+ "Krankenkasse Beitragsbescheinigung": {
+  "fach": "Versicherung und Vorsorge",
+  "soll": {
+   "Person": "Erika"
+  },
+  "zeilen": [
+   "Gesundkasse Musterland",
+   "Postfach 00 00, 00000 Musterstadt",
+   "",
+   "Herrn Tom Beispiel",
+   "Birkenpfad 3",
+   "00000 Musterstadt",
+   "",
+   "Bescheinigung über Beiträge zur Kranken- und Pflegeversicherung 2024",
+   "Versicherte Person: Erika Beispiel, geb. 01.01.1980",
+   "Beiträge insgesamt  2.310,00 EUR"
+  ]
+ },
+ "Zahnarzt fürs Kind": {
+  "fach": "Gesundheit",
+  "soll": {
+   "Person": "Leon"
+  },
+  "zeilen": [
+   "Kieferorthopädie am Markt, Dr. Probe",
+   "Herrn",
+   "Tom Beispiel",
+   "Birkenpfad 3, 00000 Musterstadt",
+   "",
+   "Patient: Beispiel, Leon      geb. 01.01.2014",
+   "Eigenanteil Behandlung 2. Quartal       88,20 EUR"
+  ]
+ },
+ "Hort an beide Eltern": {
+  "fach": "Kinder",
+  "soll": {
+   "Person": "Leon"
+  },
+  "zeilen": [
+   "Kinderhaus Regenbogenland gGmbH",
+   "Tom und Erika Beispiel, Birkenpfad 3, 00000 Musterstadt",
+   "Jahresbescheinigung Betreuungsentgelt 2024",
+   "für das Kind Leon Beispiel",
+   "Summe 1.980,00 EUR"
+  ]
+ },
+ "Steuerbescheid mit Kind": {
+  "fach": "Einkommen und Lohn",
+  "soll": {
+   "Person": "gemeinsam"
+  },
+  "zeilen": [
+   "Finanzamt Musterstadt",
+   "Herrn und Frau",
+   "Tom und Erika Beispiel",
+   "Birkenpfad 3",
+   "Bescheid für 2024 über Einkommensteuer",
+   "Festgesetzt werden 9.120,00 EUR",
+   "Berücksichtigtes Kind: Leon Beispiel, Freibetrag nicht günstiger als Kindergeld"
+  ]
+ },
+ "Gemeinschaftsdepot": {
+  "fach": "Kapitalerträge",
+  "soll": {
+   "Person": "gemeinsam"
+  },
+  "zeilen": [
+   "Meridian Direktbank AG",
+   "Jahressteuerbescheinigung 2024",
+   "Gläubiger der Kapitalerträge:",
+   "Beispiel, Tom und Beispiel, Erika",
+   "Birkenpfad 3, 00000 Musterstadt",
+   "Höhe der Kapitalerträge  EUR 640,10"
+  ]
+ },
+ "Brief an zwei Namen untereinander": {
+  "fach": null,
+  "soll": {
+   "Person": "gemeinsam"
+  },
+  "zeilen": [
+   "Notariat Dr. Muster",
+   "Herrn Tom Beispiel",
+   "Frau Erika Beispiel",
+   "Birkenpfad 3",
+   "00000 Musterstadt",
+   "Kostenrechnung zur Urkunde 117/2024",
+   "Rechnungsbetrag 412,00 EUR"
+  ]
+ },
+ "Lohnabrechnung in Großbuchstaben": {
+  "fach": "Einkommen und Lohn",
+  "soll": {
+   "Person": "Erika"
+  },
+  "zeilen": [
+   "KANZLEI PROBE & PARTNER",
+   "ABRECHNUNG DER BRUTTO-NETTO-BEZÜGE  DEZEMBER 2024",
+   "PERS.-NR. 17",
+   "BEISPIEL, ERIKA",
+   "BIRKENPFAD 3",
+   "AUSZAHLUNGSBETRAG 2.114,55"
+  ]
+ },
+ "Handwerker mit Ansprechpartnerin vor Ort": {
+  "fach": "Handwerker und Haushaltshilfe",
+  "soll": {
+   "Person": "Tom"
+  },
+  "zeilen": [
+   "Dachbau Muster GmbH",
+   "Rechnung an: Tom Beispiel, Birkenpfad 3, 00000 Musterstadt",
+   "Ansprechpartnerin vor Ort: Erika Beispiel, Telefon 000 000",
+   "Reparatur Dachrinne 380,00 EUR"
+  ]
+ },
+ "Rechnung mit gleichem Vornamen beim Betrieb": {
+  "fach": "Handwerker und Haushaltshilfe",
+  "soll": {
+   "Person": "Erika"
+  },
+  "zeilen": [
+   "Elektro Muster, Inhaber Tom Muster",
+   "Frau Erika Beispiel",
+   "Birkenpfad 3",
+   "Es bediente Sie: Karl Probe",
+   "Rechnungsbetrag 96,00 EUR"
+  ]
+ },
+ "Fremde mit ähnlichem Namen": {
+  "fach": "Gesundheit",
+  "soll": {
+   "Person": null
+  },
+  "zeilen": [
+   "Physiotherapie Karla Beispiel",
+   "Terminzettel",
+   "Behandlerin: Erika Beispiel-Muster",
+   "Quittung 25,00 EUR bar erhalten"
+  ]
+ },
+ "Sportverein mit zwei Kindern im Text": {
+  "fach": null,
+  "soll": {
+   "Person": null
+  },
+  "zeilen": [
+   "Turnverein Musterstadt e.V.",
+   "Familienbeitrag 2024, gemeldete Mitglieder laut Liste:",
+   "Nr. 4410  Leon Beispiel      Jugend",
+   "Nr. 4398  Erika Beispiel     Erwachsene",
+   "Jahresbeitrag 156,00 EUR"
+  ]
+ },
+ "Lastschrift vom Konto des anderen": {
+  "fach": "Arbeit",
+  "soll": {
+   "Person": "Erika"
+  },
+  "zeilen": [
+   "Lernsprung Akademie GmbH",
+   "Teilnehmerin: Erika Beispiel, Birkenpfad 3, 00000 Musterstadt",
+   "Seminar Bilanzrecht 420,00 EUR",
+   "Wir buchen den Betrag ab. Kontoinhaber: Tom Beispiel"
+  ]
+ },
+ "Flugschein": {
+  "fach": "Arbeit",
+  "soll": {
+   "Person": "Tom"
+  },
+  "zeilen": [
+   "Musterair - Electronic Ticket",
+   "Passenger BEISPIEL/TOM MR",
+   "MUC - HAM  12 MAR 2024",
+   "Fare EUR 129,00"
+  ]
+ },
+ "Spende des Ehepaars": {
+  "fach": "Spenden",
+  "soll": {
+   "Person": "gemeinsam"
+  },
+  "zeilen": [
+   "Tierhilfe Musterland e.V.",
+   "Bestätigung über Geldzuwendungen",
+   "Name und Anschrift des Zuwendenden:",
+   "Erika u. Tom Beispiel, Birkenpfad 3, 00000 Musterstadt",
+   "Betrag der Zuwendung 60,00 EUR"
+  ]
+ },
+ "Rentenversicherung mit Ehepartner im Text": {
+  "fach": "Versicherung und Vorsorge",
+  "soll": {
+   "Person": "Tom"
+  },
+  "zeilen": [
+   "Rentenkasse Musterland",
+   "Herrn",
+   "Tom Beispiel",
+   "Birkenpfad 3",
+   "Ihre Renteninformation 2024",
+   "Versicherungsnummer 00 010180 B 000",
+   "Im Todesfall erhält Ihre Ehefrau Erika eine Hinterbliebenenrente."
+  ]
+ },
+ "Zerrissener Scan": {
+  "fach": "Gesundheit",
+  "soll": {
+   "Person": "Erika"
+  },
+  "zeilen": [
+   "Aug enpraxis Mus ter",
+   "Fr au",
+   "Eri ka Bei-",
+   "spiel",
+   "Birken pfad 3",
+   "Re chnung 74, 30 EUR"
+  ]
+ }
+}

@@ -9,7 +9,8 @@
    "Lohnanteil": "1386.35",
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "Erika"
   },
   "zeilen": [
    "Mosaik & Fuge Fliesenlegermeisterei",
@@ -49,7 +50,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": "2025-04-11",
    "Zahlungsart": "Bar",
-   "Frist": null
+   "Frist": null,
+   "Person": "Erika"
   },
   "zeilen": [
    "STROMER · Elektroinstallationen Tom Probe",
@@ -87,7 +89,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "Erika"
   },
   "zeilen": [
    "Holzwurm Tischlerei KG                        Spanweg 19",
@@ -128,7 +131,8 @@
    "Lohnanteil": "3927.00",
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "Erika"
   },
   "zeilen": [
    "Klarsicht Fensterbau GmbH & Co. KG - Glasweg 11 - 00000 Musterstadt",
@@ -166,7 +170,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": "2023-09-22",
    "Zahlungsart": "Karte",
-   "Frist": null
+   "Frist": null,
+   "Person": null
   },
   "zeilen": [
    "Papier & Tinte",
@@ -203,7 +208,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": "2022-11-15",
    "Zahlungsart": "Onlinedienst",
-   "Frist": null
+   "Frist": null,
+   "Person": "Tom"
   },
   "zeilen": [
    "werkzeugkiste24 · Ein Shop der Probehandel GmbH",
@@ -240,7 +246,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": "2025-02-01",
    "Zahlungsart": "Lastschrift",
-   "Frist": null
+   "Frist": null,
+   "Person": "Tom"
   },
   "zeilen": [
    "Nordlicht Lebensversicherung AG",
@@ -279,7 +286,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": "2023-11-18",
    "Zahlungsart": "Bar",
-   "Frist": null
+   "Frist": null,
+   "Person": "Erika"
   },
   "zeilen": [
    "Förderverein der Grundschule am Anger e.V.",
@@ -314,7 +322,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": null,
-   "Frist": null
+   "Frist": null,
+   "Person": "Erika"
   },
   "zeilen": [
    "LOHNSTEUERBESCHEINIGUNG 2022 (Besondere Ausfertigung für den Arbeitnehmer)",
@@ -351,7 +360,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": "2025-08-07"
+   "Frist": "2025-08-07",
+   "Person": "gemeinsam"
   },
   "zeilen": [
    "Finanzamt Musterstadt-Nord          03.07.2025",
@@ -392,7 +402,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": null,
-   "Frist": null
+   "Frist": null,
+   "Person": "Tom"
   },
   "zeilen": [
    "Meridian Direktbank AG | Kontorhaus 9 | 00000 Musterstadt",
@@ -425,7 +436,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": "2024-05-13",
    "Zahlungsart": "Karte",
-   "Frist": null
+   "Frist": null,
+   "Person": "Erika"
   },
   "zeilen": [
    "Gemeinschaftspraxis für Augenheilkunde",
@@ -459,7 +471,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Lastschrift",
-   "Frist": null
+   "Frist": null,
+   "Person": "Leon"
   },
   "zeilen": [
    "Stadt Musterstadt - Amt für Jugend und Familie",
@@ -496,7 +509,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": null,
-   "Frist": "2025-08-31"
+   "Frist": "2025-08-31",
+   "Person": "Tom"
   },
   "zeilen": [
    "Wattwerk Stadtenergie GmbH",
@@ -534,7 +548,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": null,
-   "Frist": null
+   "Frist": null,
+   "Person": null
   },
   "zeilen": [
    "SicherDaheim Prüfdienst",
@@ -568,7 +583,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": "2024-10-09",
    "Zahlungsart": "Karte",
-   "Frist": null
+   "Frist": null,
+   "Person": "Tom"
   },
   "zeilen": [
    "Lernsprung Akademie GmbH",
@@ -603,7 +619,8 @@
    "Lohnanteil": "421.26",
    "Zahlungsdatum": "2024-01-04",
    "Zahlungsart": "Lastschrift",
-   "Frist": null
+   "Frist": null,
+   "Person": "Erika"
   },
   "zeilen": [
    "Blitzblank Haushaltsservice UG (haftungsbeschränkt)",
@@ -639,7 +656,8 @@
    "Lohnanteil": "490.28",
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "gemeinsam"
   },
   "zeilen": [
    "|nstallateur  Pro be   &  Sohn",
@@ -675,7 +693,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "Tom"
   },
   "zeilen": [
    "Schneefrei Winterdienst Probe GbR",
@@ -711,7 +730,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "Tom"
   },
   "zeilen": [
    "Stadt Musterstadt - Stadtkämmerei, Abteilung Abgaben",
@@ -747,7 +767,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": "2024-06-28",
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "Erika"
   },
   "zeilen": [
    "Sonnenacker Bürgersolar GmbH & Co. KG",
@@ -784,7 +805,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "gemeinsam"
   },
   "zeilen": [
    "Steuerkanzlei Dipl.-Kffr. Lena Probe",
@@ -820,7 +842,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": null,
-   "Frist": null
+   "Frist": null,
+   "Person": "Karl"
   },
   "zeilen": [
    "Versorgungskasse Musterland",
@@ -857,7 +880,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Lastschrift",
-   "Frist": null
+   "Frist": null,
+   "Person": "Tom"
   },
   "zeilen": [
    "Gewerkschaft Handwerk und Büro (GHB)",
