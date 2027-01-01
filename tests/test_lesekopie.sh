@@ -180,6 +180,23 @@ pruefe(erster == {"tag": "2031-01-05", "wertstellung": "2031-01-05", "betrag": "
 pruefe([u["beleg"] for u in daten["umsaetze"]].count(None) == 6, "was noch wartet, gilt nicht als zugeordnet")
 pruefe([u["tag"] for u in daten["umsaetze"] if u["umbuchung"]] == ["2031-03-01"], "eine Umbuchung zwischen eigenen Konten ist erkannt")
 pruefe(daten["stand"] == 1956528000, "der Stand ist der letzte gelungene Abruf")
+# So viele und so große Umsätze wie in einer echten Ablage. Der Container hat keinen Platz für Zwischendateien, hier darf deshalb keine Datei wachsen.
+with ablage.ablage() as db:
+    db.execute("ATTACH ? AS gross", (str(arbeit / "gross.sqlite"),))
+    for tabelle in ("konten", "zustand", "umsaetze"):
+        db.execute(f"CREATE TABLE gross.{tabelle} AS SELECT * FROM main.{tabelle} WHERE 0")
+    db.executemany("INSERT INTO gross.umsaetze VALUES (?, 'k', ?, '1.00', 'EUR', 'DBIT', NULL, ?)", [
+        (n, f"2031-{12 - n % 12:02}-01", json.dumps({"creditor": {"name": f"Laden {n}"}, "fuellung": "x" * 1000, "remittance_information": [f"Rechnung RE-2031-{n}, Auftrag 302-{n:07} " * 5 + f"Konto {LADEN}"]})) for n in range(5000)])
+ohne_platz = subprocess.run([sys.executable, "-c", """if True:
+    import json, resource, sys
+    sys.path.insert(0, "scripts")
+    import lesekopie
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+    umsaetze = lesekopie.lies(sys.argv[1], {})["umsaetze"]
+    namen = [(u["tag"], int(u["name"].split()[1])) for u in umsaetze]
+    sys.exit(0 if len(namen) == 5000 and namen == sorted(namen) and all(len(u["zweck"]) > 200 and u["zweck"].endswith("Konto [Konto]") for u in umsaetze) else "falsche Menge, Reihenfolge oder Zwecke")
+""", str(arbeit / "gross.sqlite")], capture_output=True, text=True)
+pruefe(ohne_platz.returncode == 0, f"auch eine große Ablage ist ohne Zwischendatei gelesen ({ohne_platz.stderr[-300:]})")
 gut("die Kopie enthält nur Tage, Betrag, Name, Zweck und Beleg, keine Kontonummer und nichts zum Zugang")
 
 for eingabe, quelle in (("", "umsaetze.sqlite"), ("[{}]", "umsaetze.sqlite"), ("[]", "fehlt.sqlite")):
