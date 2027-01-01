@@ -116,8 +116,8 @@ start() {
     mountpoint -q "$ARCHIV_DATEN" || haenge_ein
     unser_laufwerk || scheitert "Unter $ARCHIV_DATEN ist ein anderes Laufwerk eingehängt"
     [ -z "$(find "$ARCHIV_DATEN" -maxdepth 1 -type l)" ] || scheitert "In $ARCHIV_DATEN führt ein Verweis womöglich vom Laufwerk herunter"
-    ARCHIV_SPERRE=$(cat "$ZIEL/sperre/apps.py" "$ZIEL/einordnen/apps.py" "$ZIEL"/steuerfelder/{apps,pruefen,regeln,zuordnung}.py | sha256sum) ||
-        scheitert "Eine der Erweiterungen für Paperless fehlt (sperre, einordnen, steuerfelder)"
+    ARCHIV_SPERRE=$(cat "$ZIEL/sperre/apps.py" "$ZIEL/einordnen/apps.py" "$ZIEL"/steuerfelder/{apps,pruefen,regeln,zuordnung}.py "$ZIEL"/hinweis/{apps,pruefen}.py | sha256sum) ||
+        scheitert "Eine der Erweiterungen für Paperless fehlt (sperre, einordnen, steuerfelder, hinweis)"
     export ARCHIV_SPERRE=${ARCHIV_SPERRE%% *} ARCHIV_KI=false
     # Ältere Archive und Sicherungen kennen den Ordner für die Zuordnungsliste nicht, ohne ihn startet Paperless nicht.
     [ -d "$liste" ] || install -d -m 700 -o "$(stat -c %u "${liste%/*}")" -g "$(stat -c %g "${liste%/*}")" "$liste" ||
@@ -219,10 +219,11 @@ einrichten() {
     install -m 755 scripts/sicherung.sh scripts/bank.sh scripts/abgleich.sh "$ZIEL/"
     install -m 644 scripts/abgleich.py scripts/abgleich_belege.py scripts/zahlungen.py "$ZIEL/"
     install -m 644 compose.yaml compose.claude.yaml compose.vermittler.yaml compose.bank.yaml "$ZIEL/"
-    install -d -m 755 "$ZIEL/sperre" "$ZIEL/einordnen" "$ZIEL/steuerfelder"
+    install -d -m 755 "$ZIEL/sperre" "$ZIEL/einordnen" "$ZIEL/steuerfelder" "$ZIEL/hinweis"
     install -m 644 sperre/*.py "$ZIEL/sperre/"
     install -m 644 einordnen/*.py "$ZIEL/einordnen/"
     install -m 644 steuerfelder/*.py "$ZIEL/steuerfelder/"
+    install -m 644 hinweis/*.py "$ZIEL/hinweis/"
     install -m 644 systemd/* /etc/systemd/system/
     systemctl daemon-reload
     systemctl enable --quiet steuerarchiv.service
