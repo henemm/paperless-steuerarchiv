@@ -264,14 +264,21 @@ def ordne_ein(aktion, beleg, logging_group=None):
         raise
 
 
-def beantwortet(beleg):
-    """Ob Claude inzwischen nach einem „Hinweis an Claude“ etwas geändert hat. Dann gilt das, nicht das Einordnen.
+def steht_fest(beleg):
+    """Ob der Beleg geprüft ist oder Claude inzwischen nach einem „Hinweis an Claude“ etwas geändert hat. Dann gilt das, nicht das Einordnen.
 
-    Nach einer Rückfrage oder „Nichts geändert“ ist der Beleg dagegen noch nicht eingeordnet.
+    Nach einer Rückfrage oder „Nichts geändert“ ist der Beleg dagegen noch nicht eingeordnet. Gefragt ist der Verlauf,
+    denn im Feld steht nur die letzte Antwort.
     """
+    from auditlog.models import LogEntry
     from documents.models import CustomFieldInstance
 
-    return CustomFieldInstance.objects.filter(document=beleg, field__name__iexact="Antwort von Claude", value_long_text__startswith="Geändert:").exists()
+    zeilen = CustomFieldInstance.objects.filter(document=beleg)
+    if zeilen.filter(field__name__iexact="geprüft", value_bool=True).exists():
+        return True
+    antworten = list(zeilen.filter(field__name__iexact="Antwort von Claude").values_list("pk", flat=True))
+    verlauf = LogEntry.objects.get_for_model(CustomFieldInstance).filter(object_id__in=antworten)
+    return verlauf.filter(changes__value_long_text__1__startswith="Geändert:").exists()
 
 
 def lies_und_trage_ein(aktion, beleg):
@@ -289,7 +296,7 @@ def lies_und_trage_ein(aktion, beleg):
         if not beleg or beleg.notes.filter(note__startswith=NOTIZ).exists():
             # Inzwischen im Papierkorb, oder ein anderer Lauf war schneller.
             return []
-        if not beleg.tags.filter(is_inbox_tag=True).exists() and beantwortet(beleg):
+        if not beleg.tags.filter(is_inbox_tag=True).exists() and steht_fest(beleg):
             return []
         vorher = eingetragen(beleg, listen)
         geaendert, von_menschen_dabei = trage_ein(aktion, beleg, lesung, listen)
