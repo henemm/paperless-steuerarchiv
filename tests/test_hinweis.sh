@@ -90,6 +90,7 @@ archiv build --quiet vermittler >/dev/null || schlecht "Abbild bauen"
 starte
 lege_konto_an
 ln -s anmeldung "$ARBEIT/test"
+(umask 077; mkdir -p "$DATEN/konfiguration/steuerfach"; cat > "$DATEN/konfiguration/steuerfach/personen.json") <<< '{"personen": [{"person": "Tom", "namen": ["Tom Beispiel"]}, {"person": "Erika", "namen": ["Erika Beispiel"]}]}'
 scripts/ordnung.sh einrichten >/dev/null || schlecht "Ordnung einrichten"
 scripts/konten.sh einrichten >/dev/null || schlecht "Konten für Claude einrichten"
 scripts/konten.sh alltag anna >/dev/null || schlecht "Alltagskonto einrichten"
@@ -140,6 +141,12 @@ hinweis KENNWORTJAHR '{"Steuerjahr": 2024, "Steuerkategorie": "Kinder"}'
 erwarte KENNWORTJAHR "Geändert: Steuerkategorie Kinder, vorher $HANDWERK; Steuerjahr 2024, vorher 2025; Schlagwort „Steuer“ ergänzt. Lesung 2." "Fach und Jahr zusammen machen einen Steuerbeleg"
 [ "$(beleg KENNWORTJAHR | jq '.tags | length') $(wert KENNWORTJAHR Steuerjahr)" = "1 2024" ] || schlecht "Schlagwort und Jahr stehen am Beleg"
 gut "ein Steuerjahr allein macht keinen Steuerbeleg, zusammen mit dem Fach schon"
+hinweis KENNWORTJAHR '{"Person": "Erika"}'
+erwarte KENNWORTJAHR "Geändert: Person Erika, vorher leer. Lesung 3." "ein Hinweis nennt die Person"
+[ "$(wert KENNWORTJAHR Person)" = Erika ] || schlecht "die Person steht am Beleg"
+hinweis KENNWORTJAHR '{"leeren": ["Person"]}'
+erwarte KENNWORTJAHR "Geändert: Person leer, vorher Erika. Lesung 4." "ein Hinweis leert die Person"
+gut "ein Hinweis ändert auch die Person"
 
 # --- Rückfrage ---
 stand() { beleg "$1" | jq -c --argjson a "$(kennung "$ANTWORT")" --argjson h "$(kennung "$HINWEIS")" '[.title, .created, .correspondent, .document_type, .tags, [.custom_fields[] | select(.field != $a and .field != $h)]]'; }

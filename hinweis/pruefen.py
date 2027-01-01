@@ -22,6 +22,7 @@ do not clean up other values that seem to follow from it.
   about that tag or its topic.
 - Betrag, Lohnanteil: format 1234.50. Zahlungsdatum, Frist: YYYY-MM-DD. Steuerjahr: a year.
 - Steuerkategorie: the tax category. If the hint says what the document is good for, choose the one that follows from it.
+- Person, if the form has it: whom in the household the document is for, "gemeinsam" for several of them.
 - leeren: fields to empty, only if the hint says that this very value is wrong, missing or does not belong there.
 - rueckfrage: one short question in German if the hint is unclear, contradicts itself or can be carried out in several ways.
   Then nothing is changed. Otherwise null. "your_last_answer" may hold your earlier question; the hint then answers it.
@@ -30,13 +31,15 @@ do not clean up other values that seem to follow from it.
   that is not in your values."""
 
 
-def form(arten, tags, zahlungsarten, kategorien):
+def form(arten, tags, zahlungsarten, kategorien, personen=()):
     text, wahl = {"type": ["string", "null"]}, lambda namen: {"enum": [*namen, None]}  # noqa: E731
     mehrere = lambda namen: {"type": "array", "items": {"enum": [*namen]} if namen else {"type": "string"}}  # noqa: E731
-    felder = dict.fromkeys(steuerfelder.FELDER, text) | {
+    gefragt = steuerfelder.gefragt(personen)
+    felder = dict.fromkeys(gefragt, text) | {
         "Steuerjahr": {"type": ["integer", "null"]}, "Zahlungsart": wahl(zahlungsarten), "Steuerkategorie": wahl(kategorien)}
+    felder |= {steuerfelder.PERSON: wahl(personen)} if personen else {}
     alle = {"titel": text, "datum": text, "absender": text, "art": wahl(arten), "tags_dazu": mehrere(tags), "tags_weg": mehrere(tags),
-            **felder, "leeren": mehrere(steuerfelder.FELDER), "rueckfrage": text, "begruendung": {"type": "string"}}
+            **felder, "leeren": mehrere(gefragt), "rueckfrage": text, "begruendung": {"type": "string"}}
     return {"type": "object", "properties": alle, "required": list(alle), "additionalProperties": False}
 
 
@@ -49,7 +52,7 @@ def einzeilig(text, laenge):
     return " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", text or "").split())[:laenge]
 
 
-def lies(antwort):
+def lies(antwort, personen=()):
     """Die Antwort in der Form des Archivs. Fehlt etwas darin, ist sie unbrauchbar und ein Fehler.
 
     „unlesbar“ nennt Werte, die so nicht ins Archiv passen.
@@ -57,7 +60,7 @@ def lies(antwort):
     werte = {name: einzeilig(antwort[name], 128) or None for name in ("titel", "absender", "art")}
     werte |= {name: {*antwort[name]} for name in ("tags_dazu", "tags_weg", "leeren")}
     werte |= {"rueckfrage": einzeilig(antwort["rueckfrage"], 1000), "begruendung": einzeilig(antwort["begruendung"], 1000)}
-    roh = {feld: antwort[feld] for feld in steuerfelder.FELDER if antwort[feld] not in (None, "")}
+    roh = {feld: antwort[feld] for feld in steuerfelder.gefragt(personen) if antwort[feld] not in (None, "")}
     werte["felder"] = {feld: wert for feld, w in roh.items() if (wert := steuerfelder.gueltig(feld, w)) is not None}
     werte["unlesbar"] = [f"{feld} „{einzeilig(str(w), 40)}“" for feld, w in roh.items() if feld not in werte["felder"]]
     werte["datum"] = None

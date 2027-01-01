@@ -239,7 +239,7 @@ A small add-on next to the archive takes questions from Paperless and has the Cl
 - **Limits:** Claude can only create new correspondents. When filing, it never sets "geprüft" (checked) or "für Steuerberater" (for the tax adviser). The "pflegen" account from "Access for Claude" can still set "für Steuerberater", but not "geprüft". Whatever you chose when uploading or have changed or cleared yourself in the meantime stays.
 - **Outage:** If Claude cannot be reached, the document is still in the archive, and Paperless lists the task as failed. Every 15 minutes Paperless catches up on whatever is still open: every document in the inbox without a note starting with „Claude:“. This also survives a crash. To have Claude read a document again, delete that note and set "Eingang" if it is missing.
 
-**Know this first:** The text of every new document is sent to Anthropic, along with the names of your correspondents, document types, areas and tax categories. When you open a document that is still in the inbox, the interface fetches suggestions once more by itself, again with the text of that document only. Paperless does not answer questions about the whole archive ("chat") this way. The relay only runs on x86-64 servers and needs up to 768 MB of memory.
+**Know this first:** The text of every new document is sent to Anthropic, along with the names of your correspondents, document types, areas and tax categories. If you use ["Person"](#person), the names in your household file are sent as well. When you open a document that is still in the inbox, the interface fetches suggestions once more by itself, again with the text of that document only. Paperless does not answer questions about the whole archive ("chat") this way. The relay only runs on x86-64 servers and needs up to 768 MB of memory.
 
 1. **Sign in to Claude:** On the server, with Claude Code installed, start `scripts/ki_anmelden.py --aussen https://<your archive's address>/claude-anmelden/` and open the page it names; a phone works too. The page only listens on the server itself; for it to reach you, the web server in front of the archive must forward this path to `http://127.0.0.1:8790/`, with the same access restriction as the archive and without logging the path. Check this from another device: a request made on the server succeeds even when nobody else can get through. The page takes you to Claude to give your consent and accepts the code shown afterwards. The key is tried out and then stored in `/srv/archiv/geheimnisse/ki`, readable only by you. It is valid for one year; after that run the same command again, nothing else is needed.
 2. **Fill in** `/srv/archiv/konfiguration/archiv.conf`: `ARCHIV_KI_MODELL`, preferably `sonnet`. When measured with made-up documents, `haiku` filled in a few wrong tax values, `sonnet` none: whatever it could not read reliably stayed empty. If the line is missing, copy it from [archiv.conf.example](archiv.conf.example).
@@ -320,6 +320,14 @@ The field "Person" says who in the household a document belongs to, or "gemeinsa
 
 List every spelling under `namen` (names), first name first and without a comma; the archive derives "Beispiel, Tom" and "Tom und Erika Beispiel" by itself. If a document names someone who only resembles one of you, for example with another first name or a double surname, the field stays empty; so include an academic title ("Dr. Erika Beispiel"). It also stays empty if the letter is addressed to you but names a child, a patient or an insured person who is not in the file. An entry under `zuordnung` (assignment) names sender (`absender`), document type (`art`) or tax category (`fach`), alone or combined. The most precise one applies, one with a sender always before one without; if two equally precise ones contradict each other, neither counts. Then `sudo scripts/ordnung.sh einrichten` creates the field, empty on existing documents too. Without the file the field does not exist. If someone joins later, add them to the field's options in Paperless as well.
 
+On new documents with the tag "Steuer" (tax) the field is filled like this:
+
+1. **Assignment:** if an entry under `zuordnung` matches, it applies. If Claude reads someone else, the note says so.
+2. **Rules and Claude:** otherwise fixed rules look for the names in the document, and Claude reads it independently, without knowing their result. If both arrive at the same person, that person is entered. If they differ, the field stays empty and the note gives both.
+3. **Claude only:** if the rules find nobody, what Claude reads with certainty applies.
+
+If nobody is found, the note says "Person unklar" (unclear). What you chose or emptied yourself stays, and so does a document with "geprüft: yes". If the file is faulty, "Person" stays empty and the note says so; Claude still fills in the other fields. With every new document, all labels and spellings under `personen` are sent to Anthropic, the entries under `zuordnung` are not.
+
 ### Hints for Claude
 
 If a document is filed wrongly, or you know something it does not say, write it in your own words into the field "Hinweis an Claude" (hint for Claude), in the browser or in the phone app. For example: "This was the repair in the flat we let". After you save, Claude reads the document together with your hint, fills in the values and writes into the field "Antwort von Claude" (answer from Claude), in German, what it changed, what was there before and why. This usually takes less than a minute.
@@ -331,7 +339,7 @@ If a document is filed wrongly, or you know something it does not say, write it 
 - **Who can give hints:** only people with an everyday account or the administrator account. Whatever Claude writes via "lesen" or "pflegen" does not count.
 - **Outage:** If Claude cannot be reached, Paperless catches up on the hint within 15 minutes of it being back. While a document is still being filed, the hint waits.
 
-What goes to Anthropic is the hint, the last answer, the text of the document, its current values and the names of your correspondents, document types, tags and tax categories. Notes are not sent. Use them for anything Claude should not read.
+What goes to Anthropic is the hint, the last answer, the text of the document, its current values and the names of your correspondents, document types, tags and tax categories, plus the choices of the field "Person" if it exists. Notes are not sent. Use them for anything Claude should not read.
 
 ## Bank transactions
 

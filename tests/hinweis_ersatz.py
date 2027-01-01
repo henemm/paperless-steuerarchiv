@@ -13,7 +13,7 @@ from pathlib import Path
 
 VOLL = {
     "Betrag": "1143.00", "Lohnanteil": None, "Zahlungsdatum": "2025-03-20", "Zahlungsart": "Überweisung", "Frist": None,
-    "Steuerjahr": 2025, "Steuerkategorie": "Handwerker und Haushaltshilfe"}
+    "Steuerjahr": 2025, "Steuerkategorie": "Handwerker und Haushaltshilfe", "Person": None}
 
 text = sys.stdin.read()
 form = json.loads(sys.argv[sys.argv.index("--json-schema") + 1])["properties"]

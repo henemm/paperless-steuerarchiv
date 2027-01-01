@@ -286,4 +286,47 @@ for wort in KENNWORTBEZAHLT KENNWORTSELBST KENNWORTEINSPRUCH; do
     [ "$(frist "$wort")|$(entfernt "$wort")" = "2025-09-15|" ] || schlecht "$wort bleibt, auch wenn andere genannt sind"
 done
 gut "Zahlungsziele gehen aus „Frist“, der Tag bleibt als Notiz; Geprüftes, von Hand Eingetragenes und andere Fristen bleiben"
+
+# --- Person: erst mit der Einstellung, aus der Liste oder wenn Regeln und Claude dasselbe lesen ---
+if grep -q '"Person"\|Person:' "$ARBEIT/protokoll/KENNWORTALLES"; then schlecht "ohne die Einstellung fragt niemand nach der Person"; fi
+rm "$LISTE"
+PERSONEN=$DATEN/konfiguration/steuerfach/personen.json
+(umask 077; cat > "$PERSONEN") <<< '{"personen": [{"person": "Tom", "namen": ["Tom Beispiel"]}, {"person": "Erika", "namen": ["Erika Beispiel"]}], "zuordnung": [{"fach": "Spenden", "person": "gemeinsam"}]}'
+ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/ordnung.sh einrichten >/dev/null || schlecht "Ordnung mit Personen einrichten"
+# Der Name der Person am Beleg, „-“ für leer.
+wem() {
+    beleg "$1" | jq -r --argjson f "$(api 'custom_fields/?page_size=100' | jq '.results[] | select(.name == "Person")')" \
+        '[.custom_fields[] | select(.field == $f.id) | .value as $w | $f.extra_data.select_options[] | select(.id == $w) | .label] | first // "-"'
+}
+# option <Person>: ihre Kennung in der Auswahl, als JSON
+option() { api 'custom_fields/?page_size=100' | jq --arg name "$1" '.results[] | select(.name == "Person") | .extra_data.select_options[] | select(.label == $name) | .id'; }
+# erwarte_person <Kennwort> <Person> <Notiz ab der Person, leer für keine> <Prüfung>
+erwarte_person() {
+    local anfang="Claude, Steuerfelder: Frist offen, unsicher gelesen: 28.03.2025"
+    erwarte_notiz "$1" "$anfang${3:+; $3}." "$4"
+    [ "$(wem "$1")" = "$2" ] || schlecht "$4 ($(wem "$1"))"
+}
+TEXT=$'Tom Beispiel\nWartung der Heizung\nRechnungsbetrag 1.143,00 EUR'
+for wort in EINIG STREIT OHNEWEN GEWAEHLT GELEERT; do lege_ab "$wort" <<< "KENNWORT$wort"$'\n'"$TEXT"; done
+lege_ab spende <<< $'KENNWORTSPENDE Zuwendungsbestätigung\nTom Beispiel\nRechnungsbetrag 1.143,00 EUR'
+lege_ab niemand <<< $'KENNWORTNIEMAND Wartung der Heizung\nRechnungsbetrag 1.143,00 EUR'
+von_hand KENNWORTGEWAEHLT Person "$(option Erika)"
+von_hand KENNWORTGELEERT Person "$(option Erika)"
+von_hand KENNWORTGELEERT Person null
+archiv up -d --no-build --no-deps --wait --wait-timeout 60 vermittler 2>/dev/null || schlecht "der Vermittler startet"
+erwarte_person KENNWORTEINIG Tom "" "lesen Regeln und Claude dieselbe Person, steht sie im Feld"
+erwarte_person KENNWORTSTREIT - "Person offen, gelesen: Erika, die Regeln lesen Tom" "bei einem Widerspruch bleibt die Person leer"
+erwarte_person KENNWORTSPENDE gemeinsam "Steuerkategorie Spenden, Claude liest Handwerker und Haushaltshilfe; Person gemeinsam laut Liste, Claude liest Tom" "die Zuordnungsliste gilt vor Claude"
+erwarte_person KENNWORTNIEMAND - "Person unklar" "nennt der Beleg niemanden, steht das am Beleg"
+erwarte_person KENNWORTOHNEWEN - "" "ohne „Steuer“ keine Person"
+jq -r .text "$ARBEIT/protokoll/KENNWORTSTREIT" | grep -q "^Values found.*Person" && schlecht "Claude erfährt nicht, wen die Regeln lesen"
+gut "„Person“ kommt aus der Liste oder wenn Regeln und Claude dasselbe lesen, sonst bleibt sie leer und steht als Notiz da"
+erwarte_person KENNWORTGEWAEHLT Erika "Person bleibt Erika, Claude liest Tom" "eine von Hand gewählte Person bleibt"
+erwarte_person KENNWORTGELEERT - "" "eine von Hand geleerte Person bleibt leer"
+gut "von Hand gewählt oder geleert bleibt „Person“, wie sie ist"
+echo '{"personen": [' > "$PERSONEN"
+lege_ab bruch <<< "KENNWORTBRUCH"$'\n'"$TEXT"
+erwarte_person KENNWORTBRUCH - "die Einstellung der Personen ist nicht lesbar" "eine kaputte Einstellung steht am Beleg"
+[ "$(felder KENNWORTBRUCH)" = "$VOLL" ] || schlecht "eine kaputte Einstellung hält die anderen Felder nicht auf ($(felder KENNWORTBRUCH))"
+gut "eine kaputte Einstellung der Personen hält nichts auf und fällt auf"
 echo "Alle Prüfungen bestanden."

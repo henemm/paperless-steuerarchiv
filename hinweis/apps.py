@@ -85,10 +85,11 @@ def frage(beleg, hinweis):
         "art": getattr(beleg.document_type, "name", None), "tags": sorted(tag.name for tag in beleg.tags.all()),
     } | {nach_feld[z.field_id]: steuerfelder.lesbar(z) for z in zeilen if z.field_id in nach_feld and z.value not in (None, "")}
     letzte = next((getattr(z, TEXT) for z in zeilen if z.field.name.lower() == ANTWORT.lower()), None)
+    wahl = [steuerfelder.auswahl(felder.get(f)) for f in ("Zahlungsart", "Steuerkategorie", "Person")]
     return pruefen.lies(steuerfelder.rufe(
         "hinweis", pruefen.AUFTRAG,
         pruefen.frage(hinweis, letzte, abgelegt, namen["correspondents"], beleg.get_effective_content() or "", beleg.created),
-        pruefen.form(namen["document_types"], namen["tags"], *(steuerfelder.auswahl(felder.get(f)) for f in ("Zahlungsart", "Steuerkategorie")))))
+        pruefen.form(namen["document_types"], namen["tags"], *wahl)), wahl[2])
 
 
 def setze_angaben(beleg, antwort, listen, fest):

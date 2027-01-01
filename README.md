@@ -237,7 +237,7 @@ Ein kleiner Zusatz neben dem Archiv nimmt Fragen von Paperless entgegen und läs
 - **Grenzen:** Neu anlegen kann Claude nur Absender. „geprüft“ und „für Steuerberater“ setzt es beim Einordnen nie. Das Konto „pflegen“ aus „Zugang für Claude“ kann „für Steuerberater“ nach wie vor setzen, „geprüft“ nicht. Was du beim Hochladen gewählt oder inzwischen selbst geändert oder geleert hast, bleibt.
 - **Ausfall:** Ist Claude nicht erreichbar, liegt der Beleg trotzdem im Archiv, und die Aufgabe steht in Paperless als gescheitert. Alle 15 Minuten holt Paperless nach, was noch offen ist: jeden Beleg im Eingang ohne eine Notiz, die mit „Claude:“ beginnt. Das übersteht auch einen Absturz. Soll Claude einen Beleg noch einmal lesen, lösche diese Notiz und setze „Eingang“, falls es fehlt.
 
-**Vorher wissen:** Der Text jedes neuen Belegs geht an Anthropic, dazu die Namen deiner Absender, Dokumenttypen, Bereiche und Steuerkategorien. Öffnest du einen Beleg, der noch im Eingang liegt, holt die Oberfläche von selbst noch einmal Vorschläge, auch dann nur mit dem Text dieses Belegs. Fragen an das ganze Archiv („Chat“) beantwortet Paperless damit nicht. Der Vermittler läuft nur auf Servern mit x86-64 und braucht bis zu 768 MB Arbeitsspeicher.
+**Vorher wissen:** Der Text jedes neuen Belegs geht an Anthropic, dazu die Namen deiner Absender, Dokumenttypen, Bereiche und Steuerkategorien. Nutzt du [„Person“](#person), gehen auch die Namen aus deiner Haushaltsdatei mit. Öffnest du einen Beleg, der noch im Eingang liegt, holt die Oberfläche von selbst noch einmal Vorschläge, auch dann nur mit dem Text dieses Belegs. Fragen an das ganze Archiv („Chat“) beantwortet Paperless damit nicht. Der Vermittler läuft nur auf Servern mit x86-64 und braucht bis zu 768 MB Arbeitsspeicher.
 
 1. **Bei Claude anmelden:** Auf dem Server, mit installiertem Claude Code, `scripts/ki_anmelden.py --aussen https://<Adresse des Archivs>/claude-anmelden/` starten und die genannte Seite öffnen, das geht auch am Handy. Die Seite lauscht nur auf dem Server selbst; damit sie bei dir ankommt, muss der Webserver vor dem Archiv diesen Pfad an `http://127.0.0.1:8790/` weiterreichen, mit derselben Zugangssperre wie das Archiv und ohne den Pfad zu protokollieren. Prüfe das von einem anderen Gerät aus: Ein Aufruf auf dem Server selbst gelingt auch dann, wenn sonst niemand durchkommt. Die Seite führt zur Zustimmung bei Claude und nimmt den Code entgegen, der danach erscheint. Der Schlüssel wird erprobt und liegt dann in `/srv/archiv/geheimnisse/ki`, nur für dich lesbar. Er gilt ein Jahr; danach denselben Befehl noch einmal, sonst ist nichts zu tun.
 2. **Eintragen** in `/srv/archiv/konfiguration/archiv.conf`: `ARCHIV_KI_MODELL`, am besten `sonnet`. In der Messung mit erfundenen Belegen trug `haiku` einzelne falsche Steuerwerte ein, `sonnet` keinen: Was es nicht sicher las, blieb leer. Fehlt die Zeile, steht sie samt Erklärung in [archiv.conf.example](archiv.conf.example).
@@ -318,6 +318,14 @@ Das Feld „Person“ sagt, wem im Haushalt ein Beleg gehört, oder „gemeinsam
 
 Nenne unter `namen` jede Schreibweise, Vorname zuerst und ohne Komma; „Beispiel, Tom“ und „Tom und Erika Beispiel“ erkennt das Archiv daraus selbst. Steht auf einem Beleg jemand, der einem von euch nur ähnelt, etwa mit weiterem Vornamen oder Doppelnamen, bleibt das Feld leer; einen akademischen Titel schreibst du deshalb dazu („Dr. Erika Beispiel“). Leer bleibt es auch, wenn der Brief an dich geht, aber ein Kind, einen Patienten oder eine versicherte Person nennt, die nicht in der Datei steht. Ein Eintrag unter `zuordnung` nennt Absender (`absender`), Dokumenttyp (`art`) oder Steuerkategorie (`fach`), einzeln oder zusammen. Der genaueste gilt, einer mit Absender immer vor einem ohne; widersprechen sich zwei gleich genaue, zählt keiner. Danach legt `sudo scripts/ordnung.sh einrichten` das Feld an, leer auch an vorhandenen Belegen. Ohne Datei gibt es das Feld nicht. Kommt später jemand dazu, ergänze die Auswahl des Felds auch in Paperless.
 
+An neuen Belegen mit dem Schlagwort „Steuer“ füllt sich das Feld so:
+
+1. **Zuordnung:** Passt ein Eintrag unter `zuordnung`, gilt er. Liest Claude jemand anderen, nennt es die Notiz.
+2. **Regeln und Claude:** Sonst suchen feste Regeln die Namen im Beleg, und Claude liest ihn für sich, ohne deren Ergebnis zu kennen. Kommen beide auf dieselbe Person, steht sie im Feld. Lesen sie Verschiedenes, bleibt es leer, und die Notiz nennt beides.
+3. **Nur Claude:** Finden die Regeln niemanden, gilt, was Claude sicher liest.
+
+Findet sich niemand, steht „Person unklar“ in der Notiz. Was du selbst gewählt oder geleert hast, bleibt, ebenso ein Beleg mit „geprüft: ja“. Ist die Datei fehlerhaft, bleibt „Person“ leer, und die Notiz sagt es; die anderen Felder füllt Claude trotzdem. An Anthropic gehen dabei mit jedem neuen Beleg alle Bezeichnungen und Schreibweisen unter `personen`, die Einträge unter `zuordnung` nicht.
+
 ### Hinweis an Claude
 
 Liegt ein Beleg falsch oder weißt du etwas, das nicht auf ihm steht, schreibst du es in eigenen Worten in das Feld „Hinweis an Claude“, im Browser oder in der App am Telefon. Zum Beispiel: „Das war die Reparatur in der vermieteten Wohnung“. Nach dem Speichern liest Claude den Beleg mit deinem Hinweis, trägt die Werte ein und schreibt in das Feld „Antwort von Claude“, was es geändert hat, was vorher da stand und warum. Das dauert meist unter einer Minute.
@@ -329,7 +337,7 @@ Liegt ein Beleg falsch oder weißt du etwas, das nicht auf ihm steht, schreibst 
 - **Wer Hinweise geben darf:** nur Menschen mit einem Alltagskonto oder dem Verwalterkonto. Was Claude über „lesen“ oder „pflegen“ schreibt, zählt nicht.
 - **Ausfall:** Ist Claude nicht erreichbar, holt Paperless den Hinweis innerhalb von 15 Minuten nach, sobald es wieder geht. Wird ein Beleg noch eingeordnet, wartet der Hinweis so lange.
 
-An Anthropic gehen dabei der Hinweis, die letzte Antwort, der Text des Belegs, seine eingetragenen Werte und die Namen deiner Absender, Dokumenttypen, Schlagwörter und Steuerkategorien. Notizen gehen nicht mit. Schreib dort hinein, was Claude nicht lesen soll.
+An Anthropic gehen dabei der Hinweis, die letzte Antwort, der Text des Belegs, seine eingetragenen Werte und die Namen deiner Absender, Dokumenttypen, Schlagwörter und Steuerkategorien, dazu die Auswahl im Feld „Person“, falls es sie gibt. Notizen gehen nicht mit. Schreib dort hinein, was Claude nicht lesen soll.
 
 ## Umsätze von der Bank
 
