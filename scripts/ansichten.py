@@ -1,4 +1,7 @@
-"""Die festen Ansichten und wer sie zu sehen bekommt. Steht vor ordnung.py und konten.py, beides läuft als ein Programm."""
+"""Die festen Ansichten, wer sie zu sehen bekommt, und woher die Vorschläge beim Öffnen kommen.
+
+Steht vor ordnung.py und konten.py, beides läuft als ein Programm.
+"""
 
 from documents.models import SavedView, UiSettings
 
@@ -13,6 +16,7 @@ STARTSEITE = [FRISTEN, PRUEFEN]
 ANSICHTEN = [*STARTSEITE, STEUER, BERATER, LUECKEN]
 # Steht in den Einstellungen je Konto, die Oberfläche schickt den Eintrag beim Speichern unverändert zurück.
 MERKER = "steuerarchiv_ansichten"
+MERKER_VORSCHLAEGE = "steuerarchiv_vorschlaege"
 
 
 def zeige_ansichten(konten):
@@ -32,5 +36,25 @@ def zeige_ansichten(konten):
                 liste = bisher.get(schluessel) or []
                 bisher[schluessel] = liste + [nummer for nummer in dazu if nummer not in liste]
         alles[MERKER] = gemerkt + neu
+        eintrag.settings = alles
+        eintrag.save()
+
+
+def zeige_vorschlaege(konten):
+    """Mit eingeschalteter KI zeigt die Oberfläche von Haus aus nur deren Vorschläge, nicht die des eingebauten Lernens.
+
+    Je Konto einmal auf beide gestellt. Wer nur das eingebaute Lernen gewählt hat, behält es. Ob ein Mensch „KI“ selbst
+    gewählt hat, ist beim ersten Mal nicht zu erkennen, die Oberfläche speichert auch ihre Voreinstellung. Danach gilt,
+    was er wählt.
+    """
+    for konto in konten:
+        eintrag, _ = UiSettings.objects.get_or_create(user=konto, defaults={"settings": {}})
+        alles = eintrag.settings or {}
+        if alles.get(MERKER_VORSCHLAEGE):
+            continue
+        bearbeiten = alles.get("document_editing") or {}
+        if bearbeiten.get("suggestion_source") != "ml":
+            alles["document_editing"] = bearbeiten | {"suggestion_source": "both"}
+        alles[MERKER_VORSCHLAEGE] = True
         eintrag.settings = alles
         eintrag.save()

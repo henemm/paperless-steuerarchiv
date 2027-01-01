@@ -218,6 +218,29 @@ konten alltag anna >/dev/null || schlecht "Konto nach dem Ausblenden"
 [ "$(sichtbar bert dashboard)" = "$start" ] || schlecht "bert behält seine Startseite"
 gut "jedes Alltagskonto hat Startseite und Seitenleiste, auch ein späteres; Ausgeblendetes bleibt weg"
 
+# --- Vorschläge beim Öffnen ---
+quelle() { lies "$1" ui_settings/ .settings.document_editing.suggestion_source; }
+for person in anna bert carla test; do
+    [ "$(quelle $person)" = both ] || schlecht "$person sieht beim Öffnen auch die Vorschläge des eingebauten Lernens ($(quelle $person))"
+done
+klappt json anna POST ui_settings/ "$(lies anna ui_settings/ '.settings.document_editing.suggestion_source = "ai" | {settings} | tostring')"
+scripts/ordnung.sh einrichten >/dev/null || schlecht "Ordnung nach eigener Wahl der Vorschläge"
+konten alltag anna >/dev/null || schlecht "Konto nach eigener Wahl der Vorschläge"
+[ "$(quelle anna)" = ai ] || schlecht "die eigene Wahl der Vorschläge bleibt ($(quelle anna))"
+# Wie vor dem ersten Umstellen: bert hat nur das Lernen gewählt, bei carla ist der Abschnitt leer.
+innen <<'EOF'
+from documents.models import UiSettings
+for name, wert in {"bert": {"suggestion_source": "ml"}, "carla": None}.items():
+    eintrag = UiSettings.objects.get(user__username=name)
+    del eintrag.settings["steuerarchiv_vorschlaege"]
+    eintrag.settings["document_editing"] = wert
+    eintrag.save()
+EOF
+scripts/ordnung.sh einrichten >/dev/null || schlecht "Ordnung bei leerem Abschnitt der Einstellungen"
+[ "$(quelle bert)" = ml ] || schlecht "wer nur das Lernen gewählt hat, behält es ($(quelle bert))"
+[ "$(quelle carla)" = both ] || schlecht "ein leerer Abschnitt wird ergänzt ($(quelle carla))"
+gut "jedes Alltagskonto und der Verwalter sehen beim Öffnen die Vorschläge des Lernens und von Claude; eine eigene Wahl bleibt"
+
 # --- Ein Konto sperren ---
 anzahl=$(lies bert documents/ .count)
 klappt json test PATCH "users/$konto/" '{"is_active":false}'

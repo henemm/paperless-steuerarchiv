@@ -120,7 +120,8 @@ services:
       PAPERLESS_REMOTE_OCR_ALLOW_INTERNAL_ENDPOINTS: "false"
       # Begrenzt die Konten von Claude. Fehlt die Sperre oder passt sie nicht zur Version, startet Paperless nicht.
       # Die zweite Erweiterung lässt Claude neue Belege einordnen, die dritte danach die Steuerfelder vorschlagen.
-      # Beide wirken nur mit eingeschalteter KI, und die Reihenfolge zählt.
+      # Beides wirkt nur mit eingeschalteter KI, und die Reihenfolge zählt. Immer gilt, dass die zweite unsichere Absender
+      # des eingebauten Lernens nicht einträgt.
       PAPERLESS_APPS: steuerarchiv_sperre,steuerarchiv_einordnen,steuerarchiv_steuerfelder
       USERMAP_UID: ${ARCHIV_UID:-1000}
       USERMAP_GID: ${ARCHIV_GID:-1000}

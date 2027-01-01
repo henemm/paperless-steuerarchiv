@@ -10,6 +10,9 @@ lernt aus allen Belegen ohne Eingangs-Schlagwort.
 
 Was noch offen ist, steht am Beleg selbst und nicht in der Warteschlange, die ein Absturz leeren kann: Er liegt im Eingang
 und trägt keine Notiz von Claude. Solche Belege holt ein regelmäßiger Lauf nach.
+
+Unabhängig von Claude trägt das eingebaute Lernen einen Absender nur ein, wenn es sich sicher genug ist. Sonst bleibt das
+Feld leer, und die Oberfläche bietet ihn beim Öffnen als Vorschlag an.
 """
 
 import json
@@ -17,6 +20,7 @@ import logging
 import os
 import re
 from datetime import date
+from types import SimpleNamespace
 
 from celery import shared_task
 from django.apps import AppConfig
@@ -26,6 +30,9 @@ WARTEN = int(os.environ.get("EINORDNEN_WARTEN", "900"))
 # Je Lauf, damit neue Belege nicht lange auf den einzigen Arbeiter von Paperless warten. Paperless bricht Aufgaben nach
 # 30 Minuten ab: Fünf Belege mit je zwei Fragen von höchstens zwei Minuten bleiben darunter.
 HOECHSTENS = 5
+# Ab dieser Sicherheit trägt das eingebaute Lernen einen Absender ein. Paperless nimmt für alles dieselbe Schwelle (0,3). Bei
+# der Art und für Vorschläge ist sie richtig, beim Absender trug sie zu oft einen falschen ein.
+ABSENDER_AB = 0.5
 NOTIZ = "Claude: "
 GEWAEHLT = {"title": "title", "created": "created", "correspondent_id": "correspondent", "document_type_id": "document_type"}
 ARTEN = {"correspondents": "Absender", "document_types": "Art", "tags": "Schlagwörter"}
@@ -323,13 +330,39 @@ def nachholen():
                     return
 
 
+class NurSichereAbsender:
+    """Das eingebaute Lernen, das einen unsicheren Absender für sich behält."""
+
+    def __init__(self, lernen):
+        self.lernen = lernen
+
+    def predict_correspondent(self, text):
+        from django.conf import settings
+        from documents.classifier import _predict_with_threshold
+
+        netz = self.lernen.correspondent_classifier
+        return _predict_with_threshold(netz, self.lernen._vectorize(text), max(ABSENDER_AB, settings.CLASSIFIER_MATCH_THRESHOLD)) if netz else None
+
+
+def absender_zum_eintragen(document, classifier, user=None):
+    from documents.matching import match_correspondents
+
+    return match_correspondents(document, classifier and NurSichereAbsender(classifier), user)
+
+
 class Einordnen(AppConfig):
     name = "steuerarchiv_einordnen"
 
     def ready(self):
         from django.conf import settings
+        from documents import matching
+        from documents.signals import handlers
         from documents.workflows import ai
         from paperless_ai import ai_classifier
+
+        # Nur das Eintragen fragt über handlers.matching, beim Einlesen und bei document_retagger. Die Vorschläge haben ihren
+        # eigenen Zugang und bleiben, wie sie sind.
+        handlers.matching = SimpleNamespace(**vars(matching) | {"match_correspondents": absender_zum_eintragen})
 
         global EINGEBAUT
         EINGEBAUT, ai.apply_ai_suggestions_to_document = ai.apply_ai_suggestions_to_document, ordne_ein

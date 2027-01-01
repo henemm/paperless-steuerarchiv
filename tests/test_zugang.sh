@@ -94,6 +94,15 @@ mcp lesen <<ENDE
 ["get_document_pages",{"document_id":$D}]
 ["download_document",{"document_id":$D}]
 $aendern
+["search_documents",{"text":"RINNE"}]
+["search_documents",{"text":"reparatur","tags_all":["Steuer"],"created_from":"2025-09-18","created_to":"2025-09-18"}]
+["search_documents",{"text":"rinne","tags_none":["Steuer"]}]
+["search_documents",{"query":"rinne"}]
+["search_documents",{"text":" "}]
+["search_documents",{"text":"rinne","page_size":101}]
+["search_documents",{"text":"rinne","query":"Ziegel"}]
+["search_documents",{"text":"rinne","query":"Spendenbescheinigung"}]
+["search_documents",{"text":"rinne","more_like_id":$D}]
 ENDE
 WERKZEUGE=download_document,get_document,get_document_content,get_document_pages,get_document_thumbnail,get_instance_overview,list_taxonomy,search_documents
 [ "$(antwort '.werkzeuge | join(",")')" = "$WERKZEUGE" ] || schlecht "Werkzeuge von lesen ($(antwort '.werkzeuge | join(",")'))"
@@ -108,6 +117,19 @@ geht_nicht 8 "Ändern über lesen"
 beleg "$D" | diff "$ARBEIT/vorher" - >&2 || schlecht "über lesen ändert sich nichts"
 gut "lesen: Suchen, Beleg lesen und Angaben abfragen gelingt, Ändern wird nicht angeboten und scheitert"
 
+# „rinne“ steht im Beleg nur in „Dachrinne“, „reparatur“ nur im Titel „Dachreparatur“.
+nur_der_beleg() { [ "$(antwort ".antworten[$1].inhalt | [.count, .documents[].id] | join(\" \")")" = "1 $D" ] || schlecht "$2 ($(antwort ".antworten[$1].inhalt" | head -c 600))"; }
+nur_der_beleg 9 "lesen findet einen Wortteil im Text, auch groß geschrieben"
+nur_der_beleg 10 "lesen findet einen Wortteil im Titel, auch zusammen mit Tag und Datum"
+[ "$(antwort '.antworten[11].inhalt.count')" = 0 ] || schlecht "ein Filter grenzt die Suche nach Wortteilen ein"
+[ "$(antwort '.antworten[12].inhalt.count')" = 0 ] || schlecht "die Abfragesuche sucht weiter nach ganzen Wörtern"
+geht_nicht 13 "eine leere Suche nach Wortteilen"
+geht_nicht 14 "mehr als 100 Belege je Seite"
+nur_der_beleg 15 "Wortteil und Abfrage gelten zusammen"
+[ "$(antwort '.antworten[16].inhalt.count')" = 0 ] || schlecht "die Abfrage grenzt die Suche nach Wortteilen ein"
+geht_nicht 17 "ein Wortteil zusammen mit der Suche nach ähnlichen Belegen"
+gut "lesen: ein Wort wird auch als Teil eines längeren Wortes gefunden, Filter und Abfragesuche bleiben"
+
 # --- Pflegen ---
 verlauf > "$ARBEIT/verlauf"
 mcp pflegen <<ENDE
@@ -115,12 +137,14 @@ mcp pflegen <<ENDE
 ["update_document",{"document_id":$D,"title":"Anderer Titel"}]
 ["update_document",{"document_id":$D,"tags_add":["Neuer Tag"],"create_missing_tags":true}]
 ["delete_document",{"document_id":$D}]
+["search_documents",{"text":"rinne"}]
 ENDE
 [ "$(antwort '.werkzeuge | join(",")')" = "$WERKZEUGE,update_document" ] || schlecht "Werkzeuge von pflegen ($(antwort '.werkzeuge | join(",")'))"
 geht 0 "Tag und Felder ändern"
 geht_nicht 1 "Titel ändern"
 geht_nicht 2 "Tag anlegen"
 geht_nicht 3 "Löschen"
+nur_der_beleg 4 "pflegen findet einen Wortteil"
 api 'tags/?page_size=100' > "$ARBEIT/tags"
 api 'custom_fields/?page_size=100' > "$ARBEIT/felder"
 # Dieselbe Änderung am alten Stand, der Rest muss genau gleich bleiben.
