@@ -142,12 +142,18 @@ claude_eingerichtet() { grep -q '^ARCHIV_CLAUDE_URL=.' "$ARCHIV_DATEN/konfigurat
 ki_eingerichtet() { grep -q '^ARCHIV_KI_MODELL=.' "$ARCHIV_DATEN/konfiguration/archiv.conf"; }
 bank_eingerichtet() { grep -q '^ARCHIV_BANK_URL=.' "$ARCHIV_DATEN/konfiguration/archiv.conf"; }
 
+# Bestehende Archive haben einen später dazugekommenen Ordner noch nicht, und ohne ihn startet der Container nicht.
+lege_ordner_an() {
+    [ -d "$ARCHIV_DATEN/$1" ] || install -d -m 700 -o "$(stat -c %u "$ARCHIV_DATEN/konfiguration")" -g "$(stat -c %g "$ARCHIV_DATEN/konfiguration")" "$ARCHIV_DATEN/$1"
+}
+
 # Erst nach dem gesunden Archiv: Die MCP-Server prüfen beim Start ihren Schlüssel. Immer neu angelegt, sonst
 # liefe nach einem Wechsel der alte weiter. Eine Störung hier hält das Archiv nicht an.
 starte_claude() {
     local teile=(mcp-lesen mcp-pflegen anmeldung) compose=("${compose[@]}" -f "$ZIEL/compose.claude.yaml")
     # Zum Abschalten zählt der Port nicht, auch ein unbrauchbarer soll dabei nicht stören.
     if ! claude_eingerichtet; then ARCHIV_CLAUDE_PORT=8001 "${compose[@]}" rm --stop --force "${teile[@]}"; return; fi
+    lege_ordner_an lesekopie || return 1
     "${compose[@]}" up -d --no-build --no-deps --force-recreate --wait --wait-timeout 180 "${teile[@]}"
 }
 
@@ -155,9 +161,7 @@ starte_claude() {
 starte_ki() {
     local compose=("${compose[@]}" -f "$ZIEL/compose.vermittler.yaml")
     if ! ki_eingerichtet; then "${compose[@]}" rm --stop --force vermittler; return; fi
-    # Bestehende Archive haben den Ordner für das Verbrauchsprotokoll noch nicht.
-    [ -d "$ARCHIV_DATEN/verbrauch" ] || install -d -m 700 -o "$(stat -c %u "$ARCHIV_DATEN/konfiguration")" \
-        -g "$(stat -c %g "$ARCHIV_DATEN/konfiguration")" "$ARCHIV_DATEN/verbrauch" || return 1
+    lege_ordner_an verbrauch || return 1
     "${compose[@]}" up -d --no-build --no-deps --force-recreate --wait --wait-timeout 90 vermittler
 }
 
@@ -217,7 +221,7 @@ einrichten() {
     fi
     install -D -m 755 scripts/dienst.sh "$ZIEL/dienst.sh"
     install -m 755 scripts/sicherung.sh scripts/bank.sh scripts/abgleich.sh "$ZIEL/"
-    install -m 644 scripts/abgleich.py scripts/abgleich_belege.py scripts/zahlungen.py "$ZIEL/"
+    install -m 644 scripts/abgleich.py scripts/abgleich_belege.py scripts/zahlungen.py scripts/lesekopie.py "$ZIEL/"
     install -m 644 compose.yaml compose.claude.yaml compose.vermittler.yaml compose.bank.yaml "$ZIEL/"
     install -d -m 755 "$ZIEL/sperre" "$ZIEL/einordnen" "$ZIEL/steuerfelder" "$ZIEL/hinweis"
     install -m 644 sperre/*.py "$ZIEL/sperre/"

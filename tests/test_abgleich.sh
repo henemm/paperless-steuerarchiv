@@ -213,7 +213,7 @@ def plane(was, soll, b, *umsaetze):
     pruefe(ist == soll, f"{was}: {ist} statt {soll}")
 
 
-ohne_art = dict(beleg=1, tag="2031-03-15", wertstellung=None, art=None, stufe=1, grund="Rechnungsnummer", warten=False)
+ohne_art = dict(beleg=1, umsatz=1, tag="2031-03-15", wertstellung=None, art=None, stufe=1, grund="Rechnungsnummer", warten=False)
 plane("Rechnungsnummer zählt sofort", [ohne_art], beleg(), zahlung(zweck="RE-2031-0815"))
 plane("unklar steht nicht im Plan", [], beleg(**ohne), zahlung(1), zahlung(2), spaeter)
 plane("vor dem ältesten Umsatz", [], beleg(tag=TAG - timedelta(days=2)), zahlung(zweck="RE-2031-0815"))
@@ -312,7 +312,7 @@ pruefe(geplant.returncode == 0 and {(e["beleg"], e["tag"], e["warten"]) for e in
        f"der Plan kommt als JSON ({geplant.stdout}{geplant.stderr})")
 for wort in ("Maler", "Lehm", "119", "45", "0815", "Vielen"):
     pruefe(wort not in geplant.stdout, f"der Plan nennt keine Namen, Beträge und Nummern, nicht {wort}")
-gut("der Plan für das Eintragen enthält nur Belegnummer, Tage, Zahlungsart und Herkunft")
+gut("der Plan für das Eintragen enthält nur die Nummern von Beleg und Umsatz, Tage, Zahlungsart und Herkunft")
 
 # Im Container ist das Dateisystem schreibgeschützt: Auch viele Umsätze müssen ohne Zwischendatei lesbar sein.
 with ablage.ablage() as db:
@@ -335,8 +335,11 @@ cat > "$ARBEIT/bin/docker" <<'SH2'
 echo "${*//$'\n'/ }" >> "$PROTOKOLL"
 case "$1" in
     inspect) echo true ;;
-    exec) cat >/dev/null; [ -z "${SCHLECHT:-}" ] || exit 3; echo '[]' ;;
-    run) eingabe=$(cat); [ -z "${KEINPLAN:-}" ] || exit 3; echo "gelesen: $eingabe" ;;
+    exec) cat >/dev/null; [ -z "${SCHLECHT:-}" ] || exit 3; [[ "$*" != *ZAHLUNGEN=* ]] || [ -z "${KEINEINTRAG:-}" ] || exit 3; echo '[]' ;;
+    run) eingabe=$(cat)
+        if [[ "$*" == *" /lesekopie" ]]; then echo "kopiert: $eingabe" >> "$PROTOKOLL"; [ -z "${KEINEKOPIE:-}" ]; exit; fi
+        [ -z "${KEINPLAN:-}" ] || exit 3
+        echo "gelesen: $eingabe" ;;
 esac
 SH2
 chmod +x "$ARBEIT/bin/docker"
@@ -351,6 +354,7 @@ if SCHLECHT=1 aufruf >/dev/null 2>&1; then echo "FEHLT ein Fehler im Archiv bric
 
 # Eintragen: lesen, rechnen ohne Netz, dann schreibt das Archiv. Scheitert vorher etwas, kommt es nicht dazu.
 schreibt() { grep -c '^exec .*ZAHLUNGEN=' "$ARBEIT/protokoll" || true; }
+kopiert() { grep -c '^kopiert: gelesen: ' "$ARBEIT/protokoll" || true; }
 : > "$ARBEIT/protokoll"
 aufruf zeigen 12 >/dev/null || { echo "FEHLT zeigen läuft"; exit 1; }
 grep -q '^run .*--network none .*/bank/umsaetze.sqlite plan$' "$ARBEIT/protokoll" || { echo "FEHLT der Plan entsteht ohne Netz"; exit 1; }
@@ -361,7 +365,32 @@ if KEINPLAN=1 aufruf eintragen >/dev/null 2>&1 || [ "$(schreibt)" != 0 ]; then e
 : > "$ARBEIT/protokoll"
 aufruf zuruecknehmen >/dev/null || { echo "FEHLT zurücknehmen läuft"; exit 1; }
 if grep -q '^run ' "$ARBEIT/protokoll" || [ "$(schreibt)" != 1 ]; then echo "FEHLT zurücknehmen braucht keine Umsätze"; exit 1; fi
-for falsch in "eintragen 12x" "messen" "zeigen -1"; do
+[ "$(kopiert)" = 0 ] || { echo "FEHLT zurücknehmen schreibt keine Kopie für Claude"; exit 1; }
+[ ! -e "$ARBEIT/daten/lesekopie" ] || { echo "FEHLT ohne Eintragen entsteht kein Ordner für die Kopie"; exit 1; }
+
+# „kopie“ erneuert nur die Kopie und fasst das Archiv nicht an.
+: > "$ARBEIT/protokoll"
+aufruf kopie >/dev/null || { echo "FEHLT kopie läuft"; exit 1; }
+if [ "$(schreibt)" != 0 ] || [ "$(kopiert)" != 1 ]; then echo "FEHLT kopie schreibt nur die Kopie"; exit 1; fi
+: > "$ARBEIT/protokoll"
+if KEINPLAN=1 aufruf kopie >/dev/null 2>&1 || [ "$(kopiert)" != 0 ]; then echo "FEHLT ohne Plan bleibt die vorige Kopie"; exit 1; fi
+if KEINEKOPIE=1 aufruf kopie >/dev/null 2>&1; then echo "FEHLT scheitert die Kopie, meldet kopie das"; exit 1; fi
+rmdir "$ARBEIT/daten/lesekopie"
+echo "ok   die Kopie für Claude entsteht auch, ohne etwas einzutragen"
+
+# Die Kopie für Claude kommt danach. Scheitert eins von beiden, läuft das andere trotzdem, und der Aufruf meldet den Fehler.
+: > "$ARBEIT/protokoll"
+aufruf eintragen >/dev/null || { echo "FEHLT eintragen läuft"; exit 1; }
+if [ "$(schreibt)" != 1 ] || [ "$(kopiert)" != 1 ]; then echo "FEHLT eintragen schreibt ins Archiv und die Kopie"; exit 1; fi
+[[ "$(tail -n 2 "$ARBEIT/protokoll" | head -n 1)" == "run "*"--network none"*"$ARBEIT/daten/bank:/bank:ro -v $ARBEIT/daten/lesekopie:/lesekopie --entrypoint"*" /bank/umsaetze.sqlite /lesekopie" ]] ||
+    { echo "FEHLT die Kopie entsteht zuletzt, ohne Netz und mit lesbaren Umsätzen"; exit 1; }
+[ "$(stat -c %a "$ARBEIT/daten/lesekopie")" = 700 ] || { echo "FEHLT der Ordner der Kopie gehört nur dem Besitzer"; exit 1; }
+: > "$ARBEIT/protokoll"
+if KEINEINTRAG=1 aufruf eintragen >/dev/null 2>&1 || [ "$(kopiert)" != 1 ]; then echo "FEHLT scheitert das Eintragen, entsteht die Kopie trotzdem, und der Aufruf scheitert"; exit 1; fi
+: > "$ARBEIT/protokoll"
+if KEINEKOPIE=1 aufruf eintragen >/dev/null 2>&1 || [ "$(schreibt)" != 1 ]; then echo "FEHLT scheitert die Kopie, wird trotzdem eingetragen, und der Aufruf scheitert"; exit 1; fi
+echo "ok   nach dem Eintragen entsteht die Kopie für Claude, beides unabhängig voneinander"
+for falsch in "eintragen 12x" "messen" "zeigen -1" "kopie 12"; do
     # shellcheck disable=SC2086
     if aufruf $falsch >/dev/null 2>&1; then echo "FEHLT „$falsch“ wird abgelehnt"; exit 1; fi
 done
