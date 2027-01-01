@@ -34,24 +34,13 @@ SKONTO = re.compile(r"(\d(?:[.,]\d{1,2})?)\s*%\s*skonto|skonto\D{0,20}(\d(?:[.,]
 ERSTATTUNG = re.compile(r"erstatt|gutschrift(?!\s+auf)|credit note|guthaben|r[üu]ckzahlung|auszahlung", re.I)
 # Mit so einem Zusatz ist die Zahlung nur ein Teil des Ganzen, auch wenn Nummer und Betrag stimmen.
 ROEMISCH = r"(?:I{1,3}|IV|VI{0,3}|IX|X)"
-TEIL = re.compile(rf"\bteil\s?(?:\d{{1,2}}(?:v\d{{1,2}})?|{ROEMISCH}|[A-H]|eins|zwei|drei|vier)\b|\b(?:\d{{1,2}}|{ROEMISCH})\.\s?teil\b|\b\d{{1,2}} von \d{{1,2}}\b"
-                  r"|\b(?:teil[ -]?(?:zahl\w*|rechnung|betr\w*|summe|zlg)|h(?:ä|ae?)lfte|anz(?:ahlung|ahlg|lg)?|abschl(?:ag\w*)?|a[ ./-]?[ck]onto|storn\w*|rest(?:[ -]?(?:zahl\w*|betr\w*|summe|zlg))?)\b"
+TEIL = re.compile(rf"\bteil\s?(?:\d{{1,2}}(?:v\d{{1,2}})?|{ROEMISCH}|eins|zwei|drei|vier)\b|\bteil\s[A-H]\b|\(teil\)|\b(?:\d{{1,2}}|{ROEMISCH})\.\s?teil\b|\b\d{{1,2}} von \d{{1,2}}\b"
+                  r"|\b(?:teil(?:[ -]?(?:zahl\w*|rechnung|betr\w*|summe|zlg|leistung)|z|weise)|tz|h(?:ä|ae?)lfte|anz(?:ahlung|ahlg|lg)?|abschl(?:ag\w*)?|a[ ./-]?[ck]onto|storn\w*|restl(?:ich\w*)?|rest(?:[ -]?(?:zahl\w*|betr\w*|summe|zlg|forderung))?)\b"
                   r"|\b(?:monats|jahres|quartals|teil|erst|schluss|rest)?rate(?:n(?:z\w*)?)?\s?\d{0,2}\b", re.I)
 ANHANG = rf"(?:\s?\((?:\d{{1,2}}(?:/\d{{1,2}})?|[A-Z]{{1,3}})\)|-(?:[A-Z]{{2}}|(?-i:[A-Z]{{1,3}}))(?![A-ZÄÖÜß0-9.])|\s(?-i:{ROEMISCH})(?![A-Z0-9.]))"
-# Die Zahlungsart: was der Umsatz selbst nennt, in dieser Reihenfolge, und was im Text des Belegs für oder gegen eine Überweisung spricht.
+# Die Zahlungsart, wie der Umsatz sie nennt, in dieser Reihenfolge.
 ARTEN = (("Onlinedienst", re.compile(r"paypal|klarna", re.I)), ("Karte", re.compile(r"\b(?:visa|mastercard|girocard|maestro|debitkarte|kreditkarte|kartenzahlung)\b", re.I)),
-         ("Lastschrift", re.compile(r"lastschrift", re.I)))
-BITTE = re.compile(r"überweis|zahlbar|begleich", re.I)
-SATZ = r"(?:[^.!?]|(?<=\d)\.)"  # ein Zeichen im selben Satz, auch der Punkt in „20.03.“
-ANDERS = re.compile(r"lastschrift|abbuch|abgebucht|einzug|eingezogen|einzieh|mandat|paypal|klarna|(?:kredit|ec-?|debit)[- ]?karte|kartenzahlung|girocard|(?<!nicht )(?<!nicht in )\bbar\b|barzahlung"
-                    r"|visa\b|mastercard|american express|direct debit|\bpay\b|(?:apple|google|amazon|giro)pay|sofortüberweisung|\b(?:mit|per) ec\b"
-                    rf"|\b(?:buch|zieh)(?:en?|t)\b{SATZ}{{0,120}}\bein\b|\b(?:buch|zieh)(?:en?|t)\b(?!{SATZ}{{0,60}}(?:skonto|%)){SATZ}{{0,120}}\bab\b"
-                    rf"|\bhol(?:en?|t)\b{SATZ}{{0,60}}\b(?:betrag|konto)\b{SATZ}{{0,60}}\bab\b|\bkonto\b{SATZ}{{0,60}}(?:belast|abgezogen)|(?:belast|abgezogen){SATZ}{{0,60}}\bkonto\b"
-                    rf"|verrechn{SATZ}{{0,60}}\b(?:mit|von) (?:ihrem|dem) guthaben|\b(?:mit|von) (?:ihrem|dem) guthaben{SATZ}{{0,60}}verrechn"
-                    # Verneint ist die Überweisung nur, wenn das „nicht“ direkt bei ihr steht.
-                    r"|\bnichts?\s+(?:(?:mehr|zu|selbst|extra)\s+){0,2}überweis|\bkeine?n?(?: (?:weitere|gesonderte|separate|betrag|geld))?\s+überweis"
-                    r"|überweis\w*\s+(?:(?:sie|ist|wird|bitte|daher|also|den|diesen|betrag|rechnungsbetrag)\s+){0,5}nichts?\b"
-                    rf"|\b(?:bereits|schon|vor ort)\b{SATZ}{{0,40}}\b(?:be|ge)?(?:zahlt|glichen)\b|(?:dankend|betrag) erhalten", re.I)
+         ("Lastschrift", re.compile(r"(?<!ck)(?<!ck[ -])lastschrift", re.I)))
 RUECKGABE = re.compile(r"r(?:ü|ue?)ck(?:lastschrift|gabe|überweisung|ueberweisung|buchung|belastung|zahlung)|retour|\breject|\breturn|zur(?:ü|ue?)ck|konto erloschen", re.I)
 DARLEHEN = re.compile(r"darlehe?n|tilgung", re.I)
 # Rechtsformen und Wörter, die in vielen Namen stehen, unterscheiden niemanden.
@@ -311,13 +300,10 @@ def gezaehlte(belege, umsaetze):
     return rechnungen, frueher, {b: alle[b.nummer] for b in rechnungen if b.betrag and b not in frueher}
 
 
-def zahlungsart(beleg, zahlung):
-    """Was Umsatz oder Beleg selbst sagen. Überweisung und Lastschrift sehen im Umsatz gleich aus, deshalb muss der Beleg um die Zahlung bitten."""
-    for art, muster in ARTEN:
-        if muster.search(f"{zahlung.name} {zahlung.zweck}"):
-            return art
-    text = unicodedata.normalize("NFC", beleg.text)
-    return "Überweisung" if BITTE.search(text) and not ANDERS.search(text) else None
+def zahlungsart(zahlung):
+    """Nur was der Umsatz selbst nennt. Überweisung und Lastschrift sehen dort sonst gleich aus, und ob ein Beleg um Überweisung bittet
+    oder den Betrag abbucht, lässt sich aus seinem Text nicht sicher lesen. Dann bleibt die Zahlungsart leer."""
+    return next((art for art, muster in ARTEN if muster.search(f"{zahlung.name} {zahlung.zweck}")), None)
 
 
 def plan(belege, umsaetze):
@@ -327,7 +313,7 @@ def plan(belege, umsaetze):
     sicher = [(b, t, t.zahlungen[0]) for b, t in gezaehlte(belege, umsaetze)[2].items() if t.stufe in (1, 2)]
     sicher = [(b, t, z) for b, t, z in sicher if b.tag or b.gelesen and zwischen(b._replace(tag=b.gelesen), z, -31, 400)]
     return [{"beleg": b.nummer, "tag": z.buchung.isoformat(), "wertstellung": z.wert.isoformat() if z.wert.year != z.buchung.year else None,
-             "art": zahlungsart(b, z), "stufe": t.stufe, "grund": t.grund,
+             "art": zahlungsart(z), "stufe": t.stufe, "grund": t.grund,
              "warten": t.grund != "Rechnungsnummer" and (neuester - b.tag).days < FRIST + 45} for b, t, z in sicher]
 
 
