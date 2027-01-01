@@ -88,12 +88,26 @@ for text, soll in (
         ("Konto 7.770.003.334, BLZ 99999999", f"Konto {K}, BLZ {K}"), (f"Konto {N} EUR 12,50", f"Konto {K} EUR 12,50")):
     ist = lesekopie.bereinige(text, bekannt)
     pruefe(ist == soll, f"Kontonummer neben anderen Zahlen entfernen: {ist} statt {soll}")
-for text in ("Skonto 1190,00 EUR", "abzgl. Skonto 2380 EUR", "Skonto-Nr 12345", "Diskonto 12345", "MREF+MD2031000012345678", "TR20310301123456", "Ref SE2031000815123", "NO2031432187659012",
+for text in ("Skonto 1190,00 EUR", "abzgl. Skonto 2380 EUR", "Skonto-Nr 12345", "Diskonto 12345", "MREF+MD2031000012345670", "TR20310301123456", "Ref SE2031000815123", "NO2031432187659012",
              "USt-ID DE123456789 12.03.2031", "Abrechnung 24.01.2031-23.02.2031", *(f"Strom {t}.01.2031-{t}.02.2031" for t in (22, 23, 24, 25, 26, 27)), "Rechnung 2329 6068 09.06.2031 3040", "RG 53923/0040 18.12.2031", "Konto 03/2031 Miete", "Konto 2031/2032",
              "Konto 1500 EUR", "Konto 1500,00", "Konto 1.234.567.890,00", "Kunden-Konto 99887766", "Beitrags-Konto 99887766"):
     pruefe(lesekopie.bereinige(text, bekannt) == text, f"{text} bleibt stehen ({lesekopie.bereinige(text, bekannt)})")
+# Depots sind Konten des Auftraggebers, die Mehrzahl nennt mehrere Nummern, und eine Bank im Ausland zählt ihre Stellen anders.
+nl2, be, it, gb = iban("NL", "ABNA0888777666"), iban("BE", "999988877766"), iban("IT", "X9999999999000888777666"), iban("GB", "NWBK99999988877766")
+weit = lesekopie.kontonummern({ICH, LADEN, nl2, be, it, gb})
+for text, soll in (
+        (f"UNIONDEPOT: {N} Kauf", f"UNIONDEPOT: {K} Kauf"), (f"Depot {N}", f"Depot {K}"), (f"Depotnummer {N}", f"Depotnummer {K}"), (f"Depot-Nr. {N}", f"Depot-Nr. {K}"),
+        (f"Girokto {N}", f"Girokto {K}"), (f"Girokto. {N}", f"Girokto. {K}"), (f"Kontonummern {N}", f"Kontonummern {K}"), (f"Kontonummern: {N} und 4440005556", f"Kontonummern: {K}"),
+        (f"Konten {N}, 4440005556", f"Konten {K}"), (f"Konten {N} / 4440005556", f"Konten {K}"), (f"for ac {N}", f"for ac {K}"),
+        ("an 888777666", f"an {K}"), ("an 0888777666", f"an {K}"), ("an 000888777666", f"an {K}"), ("an 88877766", f"an {K}"), ("an 999988877766", f"an {K}"),
+        ("9999999912345678", K), ("99999999 12345678", K), ("99999999/12345678", K), *((f"von 12{z}345{z}678", f"von {K}") for z in "*|+;"), ("99999999;5550001112", K)):
+    ist = lesekopie.bereinige(text, weit)
+    pruefe(ist == soll, f"Depot, Mehrzahl und Ausland entfernen: {ist} statt {soll}")
+for text in ("Kundenkto 99887766", "Kunden-Kto 99887766", "Depotauszug 2031", "Depot 03/2031", "Depotgebühr 1234567890", "Kontenblatt 1234567890", "AC 2031 Wartung", "Rechnung 777666", "Rechnung 2031877766",
+             "Konto 01.01.2031, 20310815 Rechnung", "Rechnung 99999999 1234567", "RE 1+2+3; 4*5"):
+    pruefe(lesekopie.bereinige(text, weit) == text, f"{text} bleibt stehen ({lesekopie.bereinige(text, weit)})")
 beginn = time.monotonic()
-for text in ("4111 " * 2000, "CH93" + " 1234" * 2000, "1 " * 2000, "DE12" + " - 1" * 2000, "konto" * 1000, "9" * 4000, "Konto " + "12 / " * 1000, "a" * 4000 + "konto"):
+for text in ("4111 " * 2000, "CH93" + " 1234" * 2000, "1 " * 2000, "DE12" + " - 1" * 2000, "konto" * 1000, "9" * 4000, "Konto " + "12 / " * 1000, "Konten " + "123456 und " * 1000, "1;" * 2000, "a" * 4000 + "konto"):
     lesekopie.bereinige(text, bekannt)
 pruefe(time.monotonic() - beginn < 5, "auch ein sehr langer Zweck ist schnell bereinigt")
 gut("Kontonummern und Kartennummern verschwinden, Rechnungs- und Kundennummern bleiben")

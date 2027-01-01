@@ -31,15 +31,15 @@ ANFANG = re.compile(r"(?:(?<![A-Z0-9])|(?<=IBAN))(?:%s|(?:%s)\d\d[ .-]?[A-Z]{4}(
 # Kunden-, Steuer- und ähnliche Konten sind keine Bankkonten, ihre Nummern bleiben lesbar.
 KEINE = ("kunden", "beitrags", "steuer", "vertrags", "personen", "mandanten", "mitglieds", "abgaben", "kassen", "buchungs", "verbrauchs")
 GENANNT = re.compile(
-    rf"((?<![^\W_])(?:(?!(?:{'|'.join(KEINE)}|s|dis)konto){''.join(f'(?<!{wort}[ -])' for wort in KEINE)}[^\W\d_]{{0,30}}konto|kto|ktn|kt(?=[ .-]{{0,2}}n)|karten|blz|bankleitzahl|iban|a/c|acct|bank account"
-    r"|acc(?:ount)?(?=[ .]{1,2}(?:number|no)(?![^\W\d_])))"
-    r"(?:verbindung|[ ._-]{0,2}(?:nummer|number|nr|no))?(?: ?/ ?(?:blz|bankleitzahl))?(?![^\W\d_])(?: lautet)?[\s.:#*(_-]{0,5})(?:(?:DE|AT) ?)?"
+    rf"((?<![^\W_])(?:(?!(?:{'|'.join(KEINE)}|s|dis)k(?:on)?to){''.join(f'(?<!{wort}[ -])' for wort in KEINE)}[^\W\d_]{{0,30}}(?:konto|konten|kto|depot)|ktn|kt(?=[ .-]{{0,2}}n)|karten|blz|bankleitzahl|iban|a/c|acct|bank account"
+    r"|acc(?:ount)?(?=[ .]{1,2}(?:number|no)(?![^\W\d_]))|ac(?=[ .:]{1,2}\d{8}))"
+    r"(?:verbindung|[ ._-]{0,2}(?:nummern?|number|nr|no))?(?: ?/ ?(?:blz|bankleitzahl))?(?![^\W\d_])(?: lautet)?[\s.:#*(_-]{0,5})(?:(?:DE|AT) ?)?"
     # Die weiteren Zahlen dürfen weder der Anfang eines Datums noch eines Betrags sein.
-    r"(?!(?:19|20)\d\d-\d\d-\d\d(?!\d))(\d{1,3}(?:\.\d{3}){2,}(?![.,]?\d)|\d{2,}(?:(?: ?/ ?|[ -])\d{2,}(?![.,]?\d))*)", re.I)
+    r"(?!(?:19|20)\d\d-\d\d-\d\d(?!\d))(\d{1,3}(?:\.\d{3}){2,}(?![.,]?\d)|\d{2,}(?:(?:(?: ?/ ?|[ -])\d{2,}|(?: ?, ?| und | & )\d{6,})(?![.,]?\d))*)", re.I)
 # Ein Jahr, ein Zeitraum oder der Tag eines Datums hinter „Konto“ ist keine Kontonummer, ein kleiner Betrag auch nicht.
 ZEIT = re.compile(r"\d{1,3}|(?:(?:0[1-9]|1[0-2]) ?[/-] ?)?(?:19|20)\d\d|(?:19|20)\d\d ?[/-] ?(?:19|20)?\d\d")
 BETRAG = re.compile(r",\d\d(?!\d)| ?(?:EUR(?![^\W\d_])|€)(?! ?\d)", re.I)
-ZWISCHEN = r"( ?[./,:_-] ?| )"
+ZWISCHEN = r"( ?[./,:;_*|+-] ?| )"
 ZIFFERN = re.compile(rf"(?<!\d)\d+(?:{ZWISCHEN}\d+)*")
 # Mehr Gruppen hat keine Kontonummer, auch nicht Ziffer für Ziffer mit der Bankleitzahl davor.
 GRUPPEN = 24
@@ -70,8 +70,17 @@ def ist_anderes(fund):
 
 def kontonummern(kennungen):
     """Die reinen Kontonummern aus bekannten IBAN, ohne führende Nullen. Andere Kennungen zählen ganz, wenn sie nur aus Ziffern bestehen."""
-    stellen = {"DE": 10, "AT": 11}
-    reine = {k[-stellen[k[:2]]:] if k[:2] in stellen and len(k) == int(LAENGEN[k[:2]]) else k for k in kennungen}
+    stellen, reine = {"DE": 10, "AT": 11}, set()
+    for k in kennungen:
+        land = k[:2]
+        if str(len(k)) != LAENGEN.get(land):
+            reine.add(k)
+        elif land in stellen:
+            reine.add(k[-stellen[land]:])
+        else:
+            # Wo anderswo die Kontonummer beginnt, ist je Land verschieden, deshalb zählt jede Endung.
+            ende = re.search(r"\d*$", k[4:])[0]
+            reine.update(ende[i:] for i in range(len(ende) - 6))
     return {k.lstrip("0") for k in reine if k.isdigit() and len(k.lstrip("0")) >= 6}
 
 
@@ -92,7 +101,7 @@ def ohne_nummern(text, konten):
         while i < len(teile):
             for j in range(min(len(teile), i + 2 * GRUPPEN - 1), i, -2):
                 zahl = "".join(teile[i:j:2])
-                if zahl.lstrip("0") in konten or len(zahl) == 18 and zahl[8:].lstrip("0") in konten or (
+                if zahl.lstrip("0") in konten or 14 <= len(zahl) <= 18 and zahl[8:].lstrip("0") in konten or (
                         KARTE.fullmatch(zahl) and ist_karte(zahl) and not DATUM.search("".join(teile[i:j]))):
                     aus += ERSATZ
                     break

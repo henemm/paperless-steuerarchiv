@@ -5,8 +5,9 @@
 #   abgleich.sh zeigen          nennt, was „eintragen“ täte, und ändert nichts
 #   abgleich.sh eintragen       trägt bei sicheren Zahlungen Zahlungsdatum und Zahlungsart ein, mit Notiz; vorher sichern.
 #                               Danach erneuert es die Kopie der Umsätze, in der Claude suchen darf, siehe lesekopie.py
+#   abgleich.sh kopie           erneuert nur diese Kopie und ändert im Archiv nichts
 #   abgleich.sh zuruecknehmen   leert, was „eintragen“ gefüllt hat, und entfernt die Notiz
-# Hinter den letzten drei dürfen Belegnummern stehen, dann geht es nur um diese. Zurückgenommenes trägt „eintragen“ nur wieder
+# Hinter zeigen, eintragen und zuruecknehmen dürfen Belegnummern stehen, dann geht es nur um diese. Zurückgenommenes trägt „eintragen“ nur wieder
 # ein, wenn die Nummer dasteht. Ausgegeben werden nur Belegnummern, Tage und Zahlungsarten.
 #   ARCHIV_CONTAINER     Name des Paperless-Containers, wenn er vom üblichen abweicht
 #   ARCHIV_BANK_ABBILD   Name des Abbilds der Bankverbindung, ebenso
@@ -14,9 +15,9 @@
 set -euo pipefail
 
 fehler() { echo "ABGLEICH: $*" >&2; exit 1; }
-AUFRUF="Aufruf: abgleich.sh [zeigen | eintragen | zuruecknehmen [Belegnummer …]]"
+AUFRUF="Aufruf: abgleich.sh [kopie | zeigen | eintragen | zuruecknehmen [Belegnummer …]]"
 MODUS=${1:-}
-case "$MODUS" in ''|zeigen|eintragen|zuruecknehmen) ;; *) fehler "$AUFRUF" ;; esac
+case "$MODUS" in ''|zeigen|eintragen|zuruecknehmen) ;; kopie) [ $# = 1 ] || fehler "$AUFRUF" ;; *) fehler "$AUFRUF" ;; esac
 for nummer in "${@:2}"; do [[ $nummer =~ ^[0-9]+$ ]] || fehler "$AUFRUF"; done
 CONTAINER=${ARCHIV_CONTAINER:-steuerarchiv-webserver-1}
 DATEN=${ARCHIV_DATEN:-/srv/archiv}
@@ -55,6 +56,7 @@ kopiere() {
 # Erst der ganze Plan, dann das Schreiben: Scheitert vorher etwas, ändert sich nichts.
 plan=''
 [ "$MODUS" = zuruecknehmen ] || plan=$(gleiche_ab plan)
+[ "$MODUS" != kopie ] || { kopiere <<< "$plan"; exit; }
 ende=0
 paperless zahlungen.py -e "ZAHLUNGEN=$MODUS" -e "ZAHLUNGEN_BELEGE=${*:2}" <<< "$plan" || ende=1
 # Auch wenn das Eintragen scheitert, soll Claude die neuen Umsätze kennen, und umgekehrt.

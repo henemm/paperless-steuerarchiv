@@ -365,8 +365,18 @@ if KEINPLAN=1 aufruf eintragen >/dev/null 2>&1 || [ "$(schreibt)" != 0 ]; then e
 : > "$ARBEIT/protokoll"
 aufruf zuruecknehmen >/dev/null || { echo "FEHLT zurücknehmen läuft"; exit 1; }
 if grep -q '^run ' "$ARBEIT/protokoll" || [ "$(schreibt)" != 1 ]; then echo "FEHLT zurücknehmen braucht keine Umsätze"; exit 1; fi
-[ "$(kopiert)" = 0 ] || { echo "FEHLT nur eintragen schreibt die Kopie für Claude"; exit 1; }
+[ "$(kopiert)" = 0 ] || { echo "FEHLT zurücknehmen schreibt keine Kopie für Claude"; exit 1; }
 [ ! -e "$ARBEIT/daten/lesekopie" ] || { echo "FEHLT ohne Eintragen entsteht kein Ordner für die Kopie"; exit 1; }
+
+# „kopie“ erneuert nur die Kopie und fasst das Archiv nicht an.
+: > "$ARBEIT/protokoll"
+aufruf kopie >/dev/null || { echo "FEHLT kopie läuft"; exit 1; }
+if [ "$(schreibt)" != 0 ] || [ "$(kopiert)" != 1 ]; then echo "FEHLT kopie schreibt nur die Kopie"; exit 1; fi
+: > "$ARBEIT/protokoll"
+if KEINPLAN=1 aufruf kopie >/dev/null 2>&1 || [ "$(kopiert)" != 0 ]; then echo "FEHLT ohne Plan bleibt die vorige Kopie"; exit 1; fi
+if KEINEKOPIE=1 aufruf kopie >/dev/null 2>&1; then echo "FEHLT scheitert die Kopie, meldet kopie das"; exit 1; fi
+rmdir "$ARBEIT/daten/lesekopie"
+echo "ok   die Kopie für Claude entsteht auch, ohne etwas einzutragen"
 
 # Die Kopie für Claude kommt danach. Scheitert eins von beiden, läuft das andere trotzdem, und der Aufruf meldet den Fehler.
 : > "$ARBEIT/protokoll"
@@ -380,7 +390,7 @@ if KEINEINTRAG=1 aufruf eintragen >/dev/null 2>&1 || [ "$(kopiert)" != 1 ]; then
 : > "$ARBEIT/protokoll"
 if KEINEKOPIE=1 aufruf eintragen >/dev/null 2>&1 || [ "$(schreibt)" != 1 ]; then echo "FEHLT scheitert die Kopie, wird trotzdem eingetragen, und der Aufruf scheitert"; exit 1; fi
 echo "ok   nach dem Eintragen entsteht die Kopie für Claude, beides unabhängig voneinander"
-for falsch in "eintragen 12x" "messen" "zeigen -1"; do
+for falsch in "eintragen 12x" "messen" "zeigen -1" "kopie 12"; do
     # shellcheck disable=SC2086
     if aufruf $falsch >/dev/null 2>&1; then echo "FEHLT „$falsch“ wird abgelehnt"; exit 1; fi
 done
