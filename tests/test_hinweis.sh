@@ -147,6 +147,13 @@ erwarte KENNWORTJAHR "Geändert: Person Erika, vorher leer. Lesung 3." "ein Hinw
 hinweis KENNWORTJAHR '{"leeren": ["Person"]}'
 erwarte KENNWORTJAHR "Geändert: Person leer, vorher Erika. Lesung 4." "ein Hinweis leert die Person"
 gut "ein Hinweis ändert auch die Person"
+# Ohne die Einstellung ist „Person“ ein eigenes Feld des Besitzers und geht Claude nichts an.
+mv "$DATEN/konfiguration/steuerfach/personen.json" "$ARBEIT/personen.json"
+hinweis KENNWORTJAHR '{"Person": "Erika", "Steuerjahr": 2023}'
+erwarte KENNWORTJAHR "Geändert: Steuerjahr 2023, vorher 2024. Lesung 5." "ohne die Einstellung ändert ein Hinweis das Feld „Person“ nicht"
+[ "$(wert KENNWORTJAHR Person)" = - ] || schlecht "ohne die Einstellung bleibt „Person“, wie es ist"
+mv "$ARBEIT/personen.json" "$DATEN/konfiguration/steuerfach/personen.json"
+gut "ohne die Einstellung bleibt ein Feld „Person“ unberührt"
 
 # --- Rückfrage ---
 stand() { beleg "$1" | jq -c --argjson a "$(kennung "$ANTWORT")" --argjson h "$(kennung "$HINWEIS")" '[.title, .created, .correspondent, .document_type, .tags, [.custom_fields[] | select(.field != $a and .field != $h)]]'; }

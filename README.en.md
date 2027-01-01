@@ -318,7 +318,7 @@ The field "Person" says who in the household a document belongs to, or "gemeinsa
 }
 ```
 
-List every spelling under `namen` (names), first name first and without a comma; the archive derives "Beispiel, Tom" and "Tom und Erika Beispiel" by itself. If a document names someone who only resembles one of you, for example with another first name or a double surname, the field stays empty; so include an academic title ("Dr. Erika Beispiel"). It also stays empty if the letter is addressed to you but names a child, a patient or an insured person who is not in the file. An entry under `zuordnung` (assignment) names sender (`absender`), document type (`art`) or tax category (`fach`), alone or combined. The most precise one applies, one with a sender always before one without; if two equally precise ones contradict each other, neither counts. Then `sudo scripts/ordnung.sh einrichten` creates the field, empty on existing documents too. Without the file the field does not exist. If someone joins later, add them to the field's options in Paperless as well.
+List every spelling under `namen` (names), first name first and without a comma; the archive derives "Beispiel, Tom" and "Tom und Erika Beispiel" by itself. If a document names someone who only resembles one of you, for example with another first name or a double surname, the rules find nobody; so include an academic title ("Dr. Erika Beispiel"). The same goes for a letter addressed to you that names a child, a patient or an insured person who is not in the file. Then only what Claude reads with certainty applies. An entry under `zuordnung` (assignment) names sender (`absender`), document type (`art`) or tax category (`fach`), alone or combined. The most precise one applies, one with a sender always before one without; if two equally precise ones contradict each other, neither counts. Then `sudo scripts/ordnung.sh einrichten` creates the field, empty on existing documents too. Without the file the field does not exist. If someone joins later, add them to the field's options in Paperless as well; until then "Person" stays empty on their documents and the note says so.
 
 On new documents with the tag "Steuer" (tax) the field is filled like this:
 
@@ -326,7 +326,7 @@ On new documents with the tag "Steuer" (tax) the field is filled like this:
 2. **Rules and Claude:** otherwise fixed rules look for the names in the document, and Claude reads it independently, without knowing their result. If both arrive at the same person, that person is entered. If they differ, the field stays empty and the note gives both.
 3. **Claude only:** if the rules find nobody, what Claude reads with certainty applies.
 
-If nobody is found, the note says "Person unklar" (unclear). What you chose or emptied yourself stays, and so does a document with "geprüft: yes". If the file is faulty, "Person" stays empty and the note says so; Claude still fills in the other fields. With every new document, all labels and spellings under `personen` are sent to Anthropic, the entries under `zuordnung` are not.
+If nobody is found, the note says "Person unklar" (unclear). What you chose or emptied yourself stays, and so does a document with "geprüft: yes". If the file is faulty, "Person" stays empty and the note says so; Claude still fills in the other fields. With every new document, everyone available in the field "Person" is sent to Anthropic together with their spellings from the file. The entries under `zuordnung` are not sent.
 
 ### Hints for Claude
 

@@ -16,7 +16,7 @@ VOLL = {
     "Steuerjahr": 2025, "Steuerkategorie": "Handwerker und Haushaltshilfe"}
 UNSICHER = {"Frist": "2025-03-28"}
 # Wen Claude auf diesen Belegen liest, auf allen anderen niemanden.
-PERSON = {"KENNWORTEINIG": "Tom", "KENNWORTSTREIT": "Erika", "KENNWORTSPENDE": "Tom", "KENNWORTOHNEWEN": "Tom", "KENNWORTGEWAEHLT": "Tom", "KENNWORTGELEERT": "Tom", "KENNWORTBRUCH": "Tom"}
+PERSON = {"KENNWORTEINIG": "Tom", "KENNWORTSTREIT": "Erika", "KENNWORTSPENDE": "Tom", "KENNWORTOHNEWEN": "Tom", "KENNWORTGEWAEHLT": "Tom", "KENNWORTGELEERT": "Tom", "KENNWORTBRUCH": "Tom", "KENNWORTNEULING": "Tom"}
 
 text = sys.stdin.read()
 kennwort = re.search("KENNWORT[A-Z]+", text)[0]
@@ -32,7 +32,7 @@ else:
     protokoll = Path("/protokoll", kennwort)
     erste = not protokoll.exists()
     with open(protokoll, "a") as datei:
-        datei.write(json.dumps({"text": text}, ensure_ascii=False) + "\n")
+        datei.write(json.dumps({"text": text, "auftrag": sys.argv[1:]}, ensure_ascii=False) + "\n")
     # Bei diesem Beleg greift der Test ein, während Claude liest.
     ende = time.monotonic() + 90
     while kennwort == "KENNWORTGEPRUEFT" and not Path("/protokoll/weiter").exists() and time.monotonic() < ende:

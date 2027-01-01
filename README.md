@@ -316,7 +316,7 @@ Das Feld „Person“ sagt, wem im Haushalt ein Beleg gehört, oder „gemeinsam
 }
 ```
 
-Nenne unter `namen` jede Schreibweise, Vorname zuerst und ohne Komma; „Beispiel, Tom“ und „Tom und Erika Beispiel“ erkennt das Archiv daraus selbst. Steht auf einem Beleg jemand, der einem von euch nur ähnelt, etwa mit weiterem Vornamen oder Doppelnamen, bleibt das Feld leer; einen akademischen Titel schreibst du deshalb dazu („Dr. Erika Beispiel“). Leer bleibt es auch, wenn der Brief an dich geht, aber ein Kind, einen Patienten oder eine versicherte Person nennt, die nicht in der Datei steht. Ein Eintrag unter `zuordnung` nennt Absender (`absender`), Dokumenttyp (`art`) oder Steuerkategorie (`fach`), einzeln oder zusammen. Der genaueste gilt, einer mit Absender immer vor einem ohne; widersprechen sich zwei gleich genaue, zählt keiner. Danach legt `sudo scripts/ordnung.sh einrichten` das Feld an, leer auch an vorhandenen Belegen. Ohne Datei gibt es das Feld nicht. Kommt später jemand dazu, ergänze die Auswahl des Felds auch in Paperless.
+Nenne unter `namen` jede Schreibweise, Vorname zuerst und ohne Komma; „Beispiel, Tom“ und „Tom und Erika Beispiel“ erkennt das Archiv daraus selbst. Steht auf einem Beleg jemand, der einem von euch nur ähnelt, etwa mit weiterem Vornamen oder Doppelnamen, finden die Regeln niemanden; einen akademischen Titel schreibst du deshalb dazu („Dr. Erika Beispiel“). Ebenso, wenn der Brief an dich geht, aber ein Kind, einen Patienten oder eine versicherte Person nennt, die nicht in der Datei steht. Dann gilt nur, was Claude sicher liest. Ein Eintrag unter `zuordnung` nennt Absender (`absender`), Dokumenttyp (`art`) oder Steuerkategorie (`fach`), einzeln oder zusammen. Der genaueste gilt, einer mit Absender immer vor einem ohne; widersprechen sich zwei gleich genaue, zählt keiner. Danach legt `sudo scripts/ordnung.sh einrichten` das Feld an, leer auch an vorhandenen Belegen. Ohne Datei gibt es das Feld nicht. Kommt später jemand dazu, ergänze die Auswahl des Felds auch in Paperless; bis dahin bleibt „Person“ an seinen Belegen leer, und die Notiz sagt es.
 
 An neuen Belegen mit dem Schlagwort „Steuer“ füllt sich das Feld so:
 
@@ -324,7 +324,7 @@ An neuen Belegen mit dem Schlagwort „Steuer“ füllt sich das Feld so:
 2. **Regeln und Claude:** Sonst suchen feste Regeln die Namen im Beleg, und Claude liest ihn für sich, ohne deren Ergebnis zu kennen. Kommen beide auf dieselbe Person, steht sie im Feld. Lesen sie Verschiedenes, bleibt es leer, und die Notiz nennt beides.
 3. **Nur Claude:** Finden die Regeln niemanden, gilt, was Claude sicher liest.
 
-Findet sich niemand, steht „Person unklar“ in der Notiz. Was du selbst gewählt oder geleert hast, bleibt, ebenso ein Beleg mit „geprüft: ja“. Ist die Datei fehlerhaft, bleibt „Person“ leer, und die Notiz sagt es; die anderen Felder füllt Claude trotzdem. An Anthropic gehen dabei mit jedem neuen Beleg alle Bezeichnungen und Schreibweisen unter `personen`, die Einträge unter `zuordnung` nicht.
+Findet sich niemand, steht „Person unklar“ in der Notiz. Was du selbst gewählt oder geleert hast, bleibt, ebenso ein Beleg mit „geprüft: ja“. Ist die Datei fehlerhaft, bleibt „Person“ leer, und die Notiz sagt es; die anderen Felder füllt Claude trotzdem. An Anthropic gehen dabei mit jedem neuen Beleg alle, die im Feld „Person“ zur Wahl stehen, mit ihren Schreibweisen aus der Datei. Die Einträge unter `zuordnung` gehen nicht mit.
 
 ### Hinweis an Claude
 

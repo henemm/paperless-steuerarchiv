@@ -288,7 +288,8 @@ done
 gut "Zahlungsziele gehen aus „Frist“, der Tag bleibt als Notiz; Geprüftes, von Hand Eingetragenes und andere Fristen bleiben"
 
 # --- Person: erst mit der Einstellung, aus der Liste oder wenn Regeln und Claude dasselbe lesen ---
-if grep -q '"Person"\|Person:' "$ARBEIT/protokoll/KENNWORTALLES"; then schlecht "ohne die Einstellung fragt niemand nach der Person"; fi
+fragt_nach_person() { jq -r '.auftrag[]' "$ARBEIT/protokoll/$1" | grep -q '"Person"'; }
+if fragt_nach_person KENNWORTALLES; then schlecht "ohne die Einstellung fragt niemand nach der Person"; fi
 rm "$LISTE"
 PERSONEN=$DATEN/konfiguration/steuerfach/personen.json
 (umask 077; cat > "$PERSONEN") <<< '{"personen": [{"person": "Tom", "namen": ["Tom Beispiel"]}, {"person": "Erika", "namen": ["Erika Beispiel"]}], "zuordnung": [{"fach": "Spenden", "person": "gemeinsam"}]}'
@@ -319,11 +320,17 @@ erwarte_person KENNWORTSTREIT - "Person offen, gelesen: Erika, die Regeln lesen 
 erwarte_person KENNWORTSPENDE gemeinsam "Steuerkategorie Spenden, Claude liest Handwerker und Haushaltshilfe; Person gemeinsam laut Liste, Claude liest Tom" "die Zuordnungsliste gilt vor Claude"
 erwarte_person KENNWORTNIEMAND - "Person unklar" "nennt der Beleg niemanden, steht das am Beleg"
 erwarte_person KENNWORTOHNEWEN - "" "ohne „Steuer“ keine Person"
+fragt_nach_person KENNWORTEINIG || schlecht "mit der Einstellung wird Claude nach der Person gefragt"
 jq -r .text "$ARBEIT/protokoll/KENNWORTSTREIT" | grep -q "^Values found.*Person" && schlecht "Claude erfährt nicht, wen die Regeln lesen"
 gut "„Person“ kommt aus der Liste oder wenn Regeln und Claude dasselbe lesen, sonst bleibt sie leer und steht als Notiz da"
 erwarte_person KENNWORTGEWAEHLT Erika "Person bleibt Erika, Claude liest Tom" "eine von Hand gewählte Person bleibt"
 erwarte_person KENNWORTGELEERT - "" "eine von Hand geleerte Person bleibt leer"
 gut "von Hand gewählt oder geleert bleibt „Person“, wie sie ist"
+# Neu in der Einstellung, aber noch nicht in der Auswahl des Felds: Claude kennt sie nicht und liest den Empfänger.
+jq '.personen += [{"person": "Mia", "namen": ["Mia Beispiel"]}]' "$PERSONEN" > "$ARBEIT/personen" && cat "$ARBEIT/personen" > "$PERSONEN"
+lege_ab neuling <<< $'KENNWORTNEULING Wartung der Heizung\nTom Beispiel\nPatientin: Mia Beispiel\nRechnungsbetrag 1.143,00 EUR'
+erwarte_person KENNWORTNEULING - "„Mia“ fehlt in der Auswahl von „Person“" "wer in der Auswahl fehlt, wird nicht durch jemand anderen ersetzt"
+gut "fehlt jemand in der Auswahl, bleibt „Person“ leer und der Beleg sagt es"
 echo '{"personen": [' > "$PERSONEN"
 lege_ab bruch <<< "KENNWORTBRUCH"$'\n'"$TEXT"
 erwarte_person KENNWORTBRUCH - "die Einstellung der Personen ist nicht lesbar" "eine kaputte Einstellung steht am Beleg"

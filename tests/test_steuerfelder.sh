@@ -298,6 +298,15 @@ for was, regel, claude, liste, hand, geprueft, soll in (
     wem = {"Person": {n: n for n in ("Tom", "Erika", "gemeinsam")}}
     ist = pruefen.vergleiche({"Person": regel}, {"Person": claude} if claude else {}, {"Person": hand} if hand else {}, wem, geprueft, liste, False)
     pruefe(ist == soll, f"Person, {was}" + ("" if ist == soll else f": {ist}"))
+# Wer in der Einstellung steht, aber nicht zur Wahl: Claude sähe ihn nicht und läse womöglich den Empfänger.
+for was, liste, regel, hand, soll in (
+    ("laut Regeln", None, "Mia", None, ({}, ["„Mia“ fehlt in der Auswahl von „Person“"])),
+    ("laut Liste", "Mia", None, None, ({}, ["„Mia“ fehlt in der Auswahl von „Person“"])),
+    ("laut Liste, von Hand gewählt", "Mia", None, "Erika", ({}, ["„Mia“ fehlt in der Auswahl von „Person“"])),
+    ("niemand", None, None, None, ({"Person": "Tom"}, [])),
+):
+    ist = pruefen.wem(liste, regel, {"Person": ("Tom", True)}, hand, {"Tom": "1", "Erika": "2"}, False)
+    pruefe(ist == soll, f"Person fehlt in der Auswahl, {was}" + ("" if ist == soll else f": {ist}"))
 namen = {"Tom": ["Tom Beispiel", "T. Beispiel"], "gemeinsam": []}
 ohne, mit = (json.dumps(pruefen.form(["Bar"], ["Spenden"], p)) + pruefen.auftrag(["Bar"], ["Spenden"], p) for p in ({}, namen))
 pruefe("Person" not in ohne and "household" not in ohne, "ohne Personen fragt das Archiv Claude nicht danach")

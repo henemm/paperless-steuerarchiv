@@ -34,12 +34,12 @@ EINGEORDNET, NOTIZ = "Claude: ", "Claude, Steuerfelder: "
 
 
 def felder_im_archiv():
-    """Wie beim Einrichten der Ordnung zählt Groß- und Kleinschreibung nicht."""
+    """Wie beim Einrichten der Ordnung zählt Groß- und Kleinschreibung nicht. Ohne personen.json ist „Person“ ein fremdes Feld."""
     from documents.models import CustomField
 
     typen = {name.lower(): (name, typ) for name, typ in pruefen.TYPEN.items()}
     treffer = [(*typen.get(f.name.lower(), (None, None)), f) for f in CustomField.objects.all()]
-    return {name: f for name, typ, f in treffer if name and f.data_type == typ}
+    return {name: f for name, typ, f in treffer if name and f.data_type == typ and (name != pruefen.PERSON or os.path.exists(person.DATEI))}
 
 
 def auswahl(feld):
@@ -136,14 +136,11 @@ def haushalt():
         return None, ["die Einstellung der Personen ist nicht lesbar"]
 
 
-def wem(beleg, einstellung, fach, wahl):
-    """Die Person laut Liste und laut den Namen im Beleg, und ein Hinweis, falls das Archiv sie nicht zur Wahl stellt."""
+def genannte(beleg, einstellung, fach):
+    """Die Person laut Liste und, wenn die Liste schweigt, laut den Namen im Beleg."""
     wer, art = (getattr(angabe, "name", None) for angabe in (beleg.correspondent, beleg.document_type))
     liste = person.aus_liste(einstellung, wer, art, fach)
-    regel = None if liste else person.aus_namen(einstellung, fach, beleg.get_effective_content() or "")
-    if (liste or regel) and (liste or regel) not in wahl:
-        return None, None, [f"„{liste or regel}“ fehlt in der Auswahl von „{pruefen.PERSON}“"]
-    return liste, regel, []
+    return liste, None if liste else person.aus_namen(einstellung, fach, beleg.get_effective_content() or "")
 
 
 def ist_steuerbeleg(beleg, fach, geprueft):
@@ -198,10 +195,10 @@ def trage_ein(nummer, gelesen, antwort, eindeutig, einstellung, hinweise_person)
         neu, notiz = pruefen.vergleiche(gelesen, antwort, vorhanden, wahl, geprueft, fach, eindeutig)
         # Die Person hängt auch vom Fach ab, das erst jetzt feststeht. Wer sie selbst geleert hat, will sie leer.
         if personen and einstellung and (pruefen.PERSON in vorhanden or felder[pruefen.PERSON].pk not in felder_von_hand(beleg, zeilen)):
-            liste, regel, mehr = wem(beleg, einstellung, vorhanden.get(pruefen.FACH) or neu.get(pruefen.FACH), personen)
+            liste, regel = genannte(beleg, einstellung, vorhanden.get(pruefen.FACH) or neu.get(pruefen.FACH))
             wahl[pruefen.PERSON] = personen
-            dazu, mit = pruefen.vergleiche({pruefen.PERSON: regel}, antwort, vorhanden, {pruefen.PERSON: personen}, geprueft, liste, False)
-            neu, notiz = neu | dazu, notiz + mit + mehr
+            dazu, mehr = pruefen.wem(liste, regel, antwort, vorhanden.get(pruefen.PERSON), personen, geprueft)
+            neu, notiz = neu | dazu, notiz + mehr
         notiz += hinweise + (hinweise_person if personen else [])
         leer = {z.field_id: z for z in zeilen}
         for name, wert in neu.items():

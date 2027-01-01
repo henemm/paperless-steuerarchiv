@@ -162,3 +162,13 @@ def vergleiche(gelesen, antwort, vorhanden, wahl, geprueft=False, liste=None, ei
         elif feld == PERSON and not geprueft:
             notiz.append(f"{PERSON} unklar")
     return neu, notiz
+
+
+def wem(liste, regel, antwort, hand, wahl, geprueft):
+    """Wie „vergleiche“, nur für die Person. liste, regel: wen Zuordnungsliste und Namen im Beleg nennen.
+
+    Steht er nicht zur Wahl, kannte Claude ihn nicht. Dann gilt auch Claudes Antwort nicht.
+    """
+    if (genannt := liste or regel) and genannt not in wahl:
+        return {}, [f"„{genannt}“ fehlt in der Auswahl von „{PERSON}“"]
+    return vergleiche({PERSON: regel}, antwort, {PERSON: hand} if hand else {}, {PERSON: wahl}, geprueft, liste, False)
