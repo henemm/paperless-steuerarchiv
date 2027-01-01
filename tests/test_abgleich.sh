@@ -82,12 +82,14 @@ for zweck in ("123456 Teil 2", "123456, Teilzahlung", "2. Rate zu 123456", "RE 1
               "Teilbetr. 123456", "Teilzlg 123456", "Anz. 123456", "Restsumme 123456", "Rest 123456", "123456 Teil B", "123456 Teil zwei", "123456 (1/2)", "Storno 123456",
               "Teil-Zahlung 123456", "Teilzahlg 123456", "Teilzahl. 123456", "Restzahlg 123456", "Ratenz. 123456", "Haelfte von 123456", "123456 Hälfte", "123456 Teil1v2",
               "Teilz. 123456", "TZ 123456", "Teilleistung 123456", "123456 teilweise", "Restl. Betrag 123456", "restlicher Betrag 123456", "Restforderung 123456", "123456 (Teil)",
-              "123456 TZ2", "123456 Teil-2", "123456 Teil/2", "123456 Teil- zahlung", "123456 Teilrg", "Restrechnung 123456"):
+              "123456 TZ2", "123456 Teil-2", "123456 Teil/2", "123456 Teil- zahlung", "123456 Teilrg", "Restrechnung 123456",
+              "123456 Teil - 2", "123456 Teil - Zahlung", "TZ2 - 123456"):
     erwarte(f"{zweck} ist nur ein Teil", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck=zweck, **fremd)], (3, (1,), "andere Nummer"))
     erwarte(f"{zweck} macht auch den Namen unsicher", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck=zweck)], (3, (1,), "andere Nummer"))
 for zweck in ("123456 Malerarbeiten", "RE 123456 v. 10.03.", "123456 Ersatzteil 12", "123456 Urteil", "123456-Bau GmbH", "123456 (Malerarbeiten)", "123456 Karate 2", "123456 Restaurant", "123456 Beratung", "123456 Teil der Fassade", "123456 Konto 7", "123456 Teilerneuerung", "123456 Restaurierung", "123456 Küche", "123456-Küche",
               "123456 Teile", "123456 KFZ Teile", "123456 TEILE", "123456 Teile und Montage", "123456 Teilekatalog", "AZ 123456", "123456 Restposten", "123456 Bauteil-2"):
     erwarte(f"{zweck} meint die ganze Rechnung", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck=zweck, **fremd)], (1, (1,), "Rechnungsnummer"))
+erwarte("„TZ“ gehört zur eigenen Nummer", [beleg(text="Rechnungsnummer: TZ24-00815")], [zahlung(zweck="Rechnung TZ24-00815", **fremd)], (1, (1,), "Rechnungsnummer"))
 erwarte("Herkunft Kundennummer", [beleg(text=kunde)], [zahlung(zweck="KD 47110815", **fremd)], (1, (1,), "Kundennummer"))
 erwarte("Postleitzahl mit abgekürztem Ort", [beleg(text="Kundennummer: 12345 St. Muster")], [zahlung(zweck="12345 St. Muster", **fremd)], (3,))
 gut("ein Zusatz wie „Teil 2“ macht die richtige Nummer unklar")
