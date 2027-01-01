@@ -130,7 +130,9 @@ def nimm_zurueck(nummer):
 
 
 def eingetragene():
-    return set(Note.objects.filter(user__isnull=True, note__startswith=ANFANG, document__deleted_at__isnull=True).values_list("document", flat=True))
+    """Belege mit eigener Notiz. Was ein Mensch geprüft hat, ist erledigt."""
+    geprueft = CustomFieldInstance.objects.filter(field__name__iexact="geprüft", value_bool=True).values("document")
+    return set(Note.objects.filter(user__isnull=True, note__startswith=ANFANG, document__deleted_at__isnull=True).exclude(document__in=geprueft).values_list("document", flat=True))
 
 
 def laufe():

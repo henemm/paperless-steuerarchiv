@@ -179,8 +179,13 @@ buche zurück
 lauf eintragen
 nennt "eingetragen, aber nicht mehr sicher, bitte prüfen" SPAETER
 [ "$(stand genau)" = "$nachher" ] || schlecht "eine zurückgekommene Zahlung ändert nichts von selbst"
+von_hand SPAETER geprüft true
+lauf eintragen
+! grep -q "nicht mehr sicher" "$ARBEIT/lauf" || schlecht "einen geprüften Beleg nennt der Lauf nicht jedes Mal wieder"
+von_hand SPAETER geprüft false
+nachher=$(stand genau)
 buche weg
-gut "kommt eine eingetragene Zahlung zurück, nennt der Lauf den Beleg"
+gut "kommt eine eingetragene Zahlung zurück, nennt der Lauf den Beleg, bis er geprüft ist"
 
 # --- Ein Fehler in der Datenbank ---
 im_archiv <<'PY' >/dev/null || schlecht "Störung einbauen"
