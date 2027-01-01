@@ -78,10 +78,11 @@ gut("Stufe 1 braucht gleichen Betrag und eine ganze Rechnungs- oder Kundennummer
 
 # Steht bei der richtigen Nummer, dass es nur ein Teil ist, zählt auch derselbe Betrag nicht als sicher.
 for zweck in ("123456 Teil 2", "123456, Teilzahlung", "2. Rate zu 123456", "RE 123456 1. Abschlag", "Abschlagsrechnung 2 RE 123456", "123456 Teil II", "II. Teil 123456", "123456 (2)", "123456 (AB)", "123456-AB", "123456 II",
-              "Anzahlung 123456", "123456 Restzahlung", "3 von 4, 123456"):
+              "Anzahlung 123456", "123456 Restzahlung", "3 von 4, 123456", "Ratenzahlung 123456", "Rate1 123456", "Schlussrate 123456", "Abschlagsbetrag 123456", "Akonto 123456", "a conto 123456",
+              "Teilbetr. 123456", "Teilzlg 123456", "Anz. 123456", "Restsumme 123456", "Rest 123456", "123456 Teil B", "123456 Teil zwei", "123456 (1/2)", "Storno 123456"):
     erwarte(f"{zweck} ist nur ein Teil", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck=zweck, **fremd)], (3, (1,), "andere Nummer"))
     erwarte(f"{zweck} macht auch den Namen unsicher", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck=zweck)], (3, (1,), "andere Nummer"))
-for zweck in ("123456 Malerarbeiten", "RE 123456 v. 10.03.", "123456 Ersatzteil 12", "123456 Urteil", "123456-Bau GmbH", "123456 (Malerarbeiten)", "123456 Karate 2"):
+for zweck in ("123456 Malerarbeiten", "RE 123456 v. 10.03.", "123456 Ersatzteil 12", "123456 Urteil", "123456-Bau GmbH", "123456 (Malerarbeiten)", "123456 Karate 2", "123456 Restaurant", "123456 Beratung", "123456 Teil der Fassade", "123456 Konto 7"):
     erwarte(f"{zweck} meint die ganze Rechnung", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck=zweck, **fremd)], (1, (1,), "Rechnungsnummer"))
 erwarte("Herkunft Kundennummer", [beleg(text=kunde)], [zahlung(zweck="KD 47110815", **fremd)], (1, (1,), "Kundennummer"))
 erwarte("Postleitzahl mit abgekürztem Ort", [beleg(text="Kundennummer: 12345 St. Muster")], [zahlung(zweck="12345 St. Muster", **fremd)], (3,))
@@ -138,6 +139,25 @@ for abstand in (" ", "\n"):
             [zahlung(eingang=True, zweck="RE-2031-0815")], (0,))
 gut("Eingänge sind nie ohne Nummer sicher, die Rückzahlung eines Darlehens ist keine Einnahme")
 
+# Eine Rechnung erwähnt Erstattungen oft nur nebenbei. Was dann hereinkommt, bezahlt sie nicht.
+RE = "Rechnungsnummer: RE-2031-0815\n"
+herein = zahlung(eingang=True, zweck="RE-2031-0815")
+for text in ("Bitte überweisen. Ein Guthaben erstatten wir.", "Zahlbar sofort. Ihre Gutschrift", "Keine Auszahlung in bar.", "Ein etwaiges Guthaben erstatten wir.", "Falls Sie kündigen, erfolgt eine Erstattung.", "Eine Erstattung ist nicht\nmöglich."):
+    erwarte(f"Eingang bei „{text}“", [beleg(text=RE + text)], [herein], (3, (1,), "Eingang ohne Erstattung"))
+for text in ("Gutschrift", "Wir erstatten Ihnen den Betrag. Eine Auszahlung in bar ist nicht möglich."):
+    erwarte(f"Eingang bei „{text}“", [beleg(text=RE + text)], [herein], (1, (1,)))
+gut("ein Eingang ist nur sicher, wenn der Beleg selbst eine Erstattung ist")
+
+# Kommt das Geld zurück, ist die Rechnung nicht bezahlt.
+hinaus = zahlung(zweck="RE-2031-0815", **fremd)
+for was, rueck in (("Nummer", dict(zweck="Retoure RE-2031-0815", name="Bank")), ("Empfänger der Zahlung", dict(**fremd)), ("Absender des Belegs", {}), ("Rücklastschrift", dict(name="Bank", zweck="Ruecklastschrift")),
+                   ("Retoure nach langer Zeit", dict(zweck="RE-2031-0815", name="Bank", tage=300))):
+    erwarte(f"zurück, erkennbar an: {was}", [beleg()], [hinaus, zahlung(2, eingang=True, **{"tage": 7, **rueck})], (3, (1,), "Geld kam zurück"))
+erwarte("zurück, nur der Name passte", [beleg(**ohne)], [zahlung(), zahlung(2, tage=7, eingang=True)], (3, (1,), "Geld kam zurück"))
+for was, anderes in (("anderer Betrag", dict(betrag=11800)), ("schon vorher", dict(tage=4)), ("jemand anderes", dict(name="Erika Beispiel", zweck="Danke"))):
+    erwarte(f"Eingang, aber {was}", [beleg()], [hinaus, zahlung(2, eingang=True, **{"tage": 7, **anderes})], (1, (1,)))
+gut("kommt eine Zahlung zurück, gilt sie nicht als sicher")
+
 # --- Stufe 3: Skonto, Abschläge, Sammelzahlung ---
 skonto = dict(betrag=100000, text="Zahlbar in 30 Tagen, bei Zahlung in 10 Tagen 2 % Skonto")
 erwarte("Skonto gezogen", [beleg(**skonto)], [zahlung(betrag=98000)], (3, (1,), "Skonto"))
@@ -183,16 +203,24 @@ for tage, warten in ((104, True), (105, False)):
     plane(f"Kundennummer, letzter Umsatz nach {tage} Tagen", [ohne_art | dict(grund="Kundennummer", warten=warten)], beleg(text=kunde), zahlung(zweck="KD 47110815"), neueste)
 plane("Buchung und Wertstellung in zwei Jahren", [ohne_art | dict(tag="2032-01-02", wertstellung="2031-12-31")], beleg(), zahlung(tage=298, wert=date(2031, 12, 31), zweck="RE-2031-0815"))
 plane("Wertstellung im selben Jahr", [ohne_art], beleg(), zahlung(wert=TAG, zweck="RE-2031-0815"))
+# Ohne Belegdatum zählt der Tag des Einlesens: Eine Rechnung, die am selben Tag ankam, hat sonst kein Zeitfenster.
+plane("ohne Belegdatum", [], beleg(tag=None), zahlung(zweck="RE-2031-0815"))
+for tage, soll in ((-32, []), (-31, [ohne_art]), (400, [ohne_art]), (401, [])):
+    plane(f"ohne Belegdatum, {tage} Tage nach dem Einlesen gezahlt", soll, beleg(tag=None)._replace(gelesen=date(2031, 3, 15) - timedelta(days=tage)), zahlung(zweck="RE-2031-0815"))
 gut("der Plan nennt nur Sicheres, wartet ohne Rechnungsnummer ab und lässt den Jahreswechsel offen")
 
-RE = "Rechnungsnummer: RE-2031-0815\n"
 for text, umsatz, art in (
         ("", dict(name="PayPal Europe"), "Onlinedienst"), ("", dict(zweck="Klarna Bestellung"), "Onlinedienst"), ("", dict(zweck="PAYPAL VISA"), "Onlinedienst"),
         ("", dict(zweck="VISA Debitkarte"), "Karte"), ("Bitte überweisen", dict(zweck="Kartenzahlung girocard"), "Karte"), ("", dict(zweck="Visavis Muster"), None),
         ("", dict(zweck="SEPA-Lastschrift"), "Lastschrift"), ("Ihre Erstattung", dict(eingang=True), "Überweisung"),
         ("Bitte überweisen Sie den Betrag", {}, "Überweisung"), ("zahlbar innerhalb von 14 Tagen", {}, "Überweisung"), ("Bitte u\u0308berweisen", {}, "Überweisung"), ("Wir bitten um Begleichung", {}, "Überweisung"),
         ("Bitte überweisen oder per Lastschrift", {}, None), ("Zahlbar, wird vom Konto abgebucht", {}, None), ("zahlbar per SEPA-Mandat", {}, None), ("Der Betrag wird eingezogen, zahlbar sofort", {}, None),
-        ("zahlbar bar oder per PayPal", {}, None), ("zahlbar per Kreditkarte", {}, None), ("Vielen Dank", {}, None)):
+        ("zahlbar bar oder per PayPal", {}, None), ("zahlbar per Kreditkarte", {}, None), ("Vielen Dank", {}, None),
+        ("Bitte nicht überweisen", {}, None), ("Sie brauchen nichts zu überweisen", {}, None), ("Eine Überweisung ist nicht nötig", {}, None), ("Es ist keine\nÜberweisung nötig", {}, None),
+        ("Zahlbar sofort. Wir buchen den Betrag zum 20.03. von Ihrem Konto ab.", {}, None), ("Zahlbar sofort, wir ziehen den Betrag\nvon Ihrem Konto ein.", {}, None), ("Zahlbar sofort. Ihr Konto wird belastet.", {}, None),
+        ("Zahlbar, mit Apple Pay bezahlt", {}, None), ("Zahlbar per Sofortüberweisung", {}, None), ("Zahlbar, Betrag bereits bezahlt", {}, None), ("Zahlbar, Betrag dankend erhalten", {}, None),
+        ("Bitte überweisen Sie. Skonto wird nicht gewährt.", {}, "Überweisung"), ("Bitte überweisen. Die Ware bleibt unser Eigentum, bis sie bezahlt ist.", {}, "Überweisung"),
+        ("Bitte überweisen. Wir buchen gern weitere Termine. Ab Mai gilt ein neuer Preis.", {}, "Überweisung")):
     umsatz = zahlung(**{**umsatz, "zweck": f"RE-2031-0815 {umsatz.get('zweck', '')}"})
     plane(f"Zahlungsart bei „{text}“ und {umsatz.name} {umsatz.zweck}", [ohne_art | dict(art=art)], beleg(text=RE + text), umsatz)
 gut("die Zahlungsart steht nur da, wenn Umsatz oder Beleg sie nennen")
@@ -231,7 +259,7 @@ with ablage.ablage() as db:
 
 
 def eintrag(nummer, tag, betrag, absender, art="Rechnung", fach=None, text="Vielen Dank"):
-    return dict(nummer=nummer, tag=tag, betrag=betrag, absender=absender, art=art, fach=fach, text=text)
+    return dict(nummer=nummer, tag=tag, gelesen=tag and "2033-01-01" or "2031-03-15", betrag=betrag, absender=absender, art=art, fach=fach, text=text)
 
 
 belege = [

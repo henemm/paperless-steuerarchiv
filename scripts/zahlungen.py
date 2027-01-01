@@ -18,6 +18,9 @@ from auditlog.models import LogEntry
 from documents.models import CustomFieldInstance, Document, Note
 from steuerarchiv_steuerfelder import apps
 
+# Ohne den Wortlaut, denn der könnte aus einem Beleg stammen. Eigene Meldungen gibt Paperless vorher aus.
+sys.excepthook = lambda art, *_: print(f"ABGLEICH: Das Schreiben ist gescheitert ({art.__name__})", file=sys.stderr)
+
 MODUS = os.environ["ZAHLUNGEN"]
 GENANNT = {int(nummer) for nummer in os.environ.get("ZAHLUNGEN_BELEGE", "").split()}
 ANFANG = "Bank: "
@@ -112,26 +115,35 @@ def nimm_zurueck(nummer):
     tag, art = EINGETRAGEN.match(notiz.note).groups()
     soll = {DATUM: tag and datetime.strptime(tag, "%d.%m.%Y").date(), ART: art and apps.auswahl(FELDER[ART]).get(art)}
     eigene = [name for name, z in felder.items() if soll[name] and z.value == soll[name] and not von_hand(z)]
-    if notiz.deleted_at is not None:
+    # Hat ein Mensch die Notiz gelöscht, leert nur ein ausdrücklicher Auftrag die Werte.
+    if notiz.deleted_at is not None and not (eigene and nummer in GENANNT):
         return ["Notiz gelöscht, die Werte stehen noch da" if eigene else "schon zurückgenommen"], None
     if geprueft:
         return ["geprüft, bleibt"], None
     for name in eigene:
         setze(felder[name], None)
-    notiz.delete()
+    if notiz.deleted_at is None:
+        notiz.delete()
     beleg.save(update_fields=["modified"])
     geaendert = [name for name, wert in ((DATUM, tag), (ART, art)) if wert and name not in eigene]
     return ["zurückgenommen", *(f"{name} seither geändert, bleibt" for name in geaendert)], f"zurückgenommen: {', '.join(eigene) or 'nur die Notiz'}"
 
 
+def eingetragene():
+    return set(Note.objects.filter(user__isnull=True, note__startswith=ANFANG, document__deleted_at__isnull=True).values_list("document", flat=True))
+
+
 def laufe():
+    gruppen = defaultdict(list)
     if MODUS == "zuruecknehmen":
         nummern = GENANNT or set(Note.global_objects.filter(user__isnull=True, note__startswith=ANFANG).values_list("document", flat=True))
         arbeit = {nummer: lambda n=nummer: nimm_zurueck(n) for nummer in nummern}
     else:
         plan = lies_plan()
         arbeit = {nummer: lambda n=nummer: trage_ein(n, plan[n]) if n in plan else (["keine sichere Zahlung"], None) for nummer in GENANNT or plan}
-    gruppen = defaultdict(list)
+        # Kam das Geld zurück oder tauchte eine zweite passende Zahlung auf, entscheidet ein Mensch.
+        if unsicher := sorted(eingetragene() - set(plan)) if not GENANNT else []:
+            gruppen["eingetragen, aber nicht mehr sicher, bitte prüfen"] = unsicher
     for nummer in sorted(arbeit):
         with transaction.atomic():
             namen, aenderung = arbeit[nummer]()

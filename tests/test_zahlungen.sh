@@ -165,6 +165,42 @@ done
 [ "$(stand genau)" = "$nachher" ] || schlecht "ein unbrauchbarer Plan trägt nichts ein"
 gut "ein unbrauchbarer Plan bricht ab, bevor etwas geschrieben wird"
 
+# --- Eine Zahlung, die sich später als unsicher erweist ---
+buche() { PYTHONDONTWRITEBYTECODE=1 python3 - "$DATEN/bank/umsaetze.sqlite" "$1" <<'PY' || schlecht "Umsatz buchen"; }
+import contextlib, json, sqlite3, sys
+with contextlib.closing(sqlite3.connect(sys.argv[1])) as db, db:
+    if sys.argv[2] == "zurück":
+        roh = {"remittance_information": ["Retoure Rechnung 710012"], "debtor": {"name": "Beispielbank"}}
+        db.execute("INSERT INTO umsaetze (konto, tag, betrag, waehrung, richtung, roh) VALUES ('k', '2031-03-24', '112.00', 'EUR', 'CRDT', ?)", (json.dumps(roh),))
+    else:
+        db.execute("DELETE FROM umsaetze WHERE richtung = 'CRDT'")
+PY
+buche zurück
+lauf eintragen
+nennt "eingetragen, aber nicht mehr sicher, bitte prüfen" SPAETER
+[ "$(stand genau)" = "$nachher" ] || schlecht "eine zurückgekommene Zahlung ändert nichts von selbst"
+buche weg
+gut "kommt eine eingetragene Zahlung zurück, nennt der Lauf den Beleg"
+
+# --- Ein Fehler in der Datenbank ---
+im_archiv <<'PY' >/dev/null || schlecht "Störung einbauen"
+from django.db import connection
+with connection.cursor() as c:
+    c.execute("CREATE FUNCTION stoere() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'Geheimer Belegtext'; END $$ LANGUAGE plpgsql")
+    c.execute("CREATE TRIGGER stoere BEFORE UPDATE ON documents_customfieldinstance FOR EACH ROW EXECUTE FUNCTION stoere()")
+PY
+if zahlungen zuruecknehmen "$(nr NUMMER)" >/dev/null; then schlecht "ein Fehler in der Datenbank bricht ab"; fi
+if grep -qE "Geheimer|Traceback" "$ARBEIT/fehler"; then schlecht "die Fehlermeldung nennt keinen Inhalt"; fi
+grep -q "ABGLEICH: " "$ARBEIT/fehler" || schlecht "der Fehler wird gemeldet"
+im_archiv <<'PY' >/dev/null || schlecht "Störung ausbauen"
+from django.db import connection
+with connection.cursor() as c:
+    c.execute("DROP TRIGGER stoere ON documents_customfieldinstance")
+    c.execute("DROP FUNCTION stoere()")
+PY
+[ "$(stand genau)" = "$nachher" ] || schlecht "nach einem Fehler ist nichts halb geändert"
+gut "ein Fehler in der Datenbank ändert nichts und verrät keinen Inhalt"
+
 # --- Zurücknehmen, nachdem Menschen weitergearbeitet haben ---
 von_hand SPAETER Zahlungsart "\"$(art Karte)\""
 von_hand KARTE geprüft true
@@ -197,6 +233,8 @@ nennt "keine sichere Zahlung" OFFEN
 ist NAME "-|-|" "nicht genannte Belege bleiben"
 lauf zuruecknehmen "$(nr NUMMER)"
 ist NUMMER "-|-|" "auch das lässt sich zurücknehmen"
+lauf zuruecknehmen "$(nr GELOESCHT)"
+ist GELOESCHT "-|-|" "ausdrücklich genannt geht es auch ohne Notiz"
 gut "Zurückgenommenes bleibt es, bis jemand den Beleg nennt"
 
 # --- Papierkorb ---

@@ -34,14 +34,23 @@ SKONTO = re.compile(r"(\d(?:[.,]\d{1,2})?)\s*%\s*skonto|skonto\D{0,20}(\d(?:[.,]
 ERSTATTUNG = re.compile(r"erstatt|gutschrift(?!\s+auf)|credit note|guthaben|r[üu]ckzahlung|auszahlung", re.I)
 # Mit so einem Zusatz ist die Zahlung nur ein Teil des Ganzen, auch wenn Nummer und Betrag stimmen.
 ROEMISCH = r"(?:I{1,3}|IV|VI{0,3}|IX|X)"
-TEIL = re.compile(rf"\bteil\s?(?:\d{{1,2}}|{ROEMISCH})\b|\b(?:\d{{1,2}}|{ROEMISCH})\.\s?teil\b|\b\d{{1,2}} von \d{{1,2}}\b"
-                  r"|\b(?:teil(?:zahlung|rechnung|betrag)|anzahlung|abschlag(?:s?zahlung|s?rechnung)?|(?:monats|jahres)?raten?|rest(?:zahlung|betrag))\b", re.I)
-ANHANG = rf"(?:\s?\((?:\d{{1,2}}|[A-Z]{{1,3}})\)|-(?:[A-Z]{{2}}|(?-i:[A-Z]{{1,3}}))(?![A-Z0-9.])|\s(?-i:{ROEMISCH})(?![A-Z0-9.]))"
+TEIL = re.compile(rf"\bteil\s?(?:\d{{1,2}}|{ROEMISCH}|[A-H]|eins|zwei|drei|vier)\b|\b(?:\d{{1,2}}|{ROEMISCH})\.\s?teil\b|\b\d{{1,2}} von \d{{1,2}}\b"
+                  r"|\b(?:teil(?:zahlung|rechnung|betrag|betr|summe|zlg)|anz(?:ahlung|ahlg|lg)?|abschl(?:ag\w*)?|a[ ./-]?[ck]onto|storn\w*|rest(?:zahlung|betrag|summe|zlg)?)\b"
+                  r"|\b(?:monats|jahres|quartals|teil|erst|schluss|rest)?rate(?:n(?:zahlung)?)?\s?\d{0,2}\b", re.I)
+ANHANG = rf"(?:\s?\((?:\d{{1,2}}(?:/\d{{1,2}})?|[A-Z]{{1,3}})\)|-(?:[A-Z]{{2}}|(?-i:[A-Z]{{1,3}}))(?![A-Z0-9.])|\s(?-i:{ROEMISCH})(?![A-Z0-9.]))"
 # Die Zahlungsart: was der Umsatz selbst nennt, in dieser Reihenfolge, und was im Text des Belegs für oder gegen eine Überweisung spricht.
 ARTEN = (("Onlinedienst", re.compile(r"paypal|klarna", re.I)), ("Karte", re.compile(r"\b(?:visa|mastercard|girocard|maestro|debitkarte|kreditkarte|kartenzahlung)\b", re.I)),
          ("Lastschrift", re.compile(r"lastschrift", re.I)))
 BITTE = re.compile(r"überweis|zahlbar|begleich", re.I)
-ANDERS = re.compile(r"lastschrift|abbuch|abgebucht|einzug|eingezogen|einzieh|mandat|paypal|klarna|(?:kredit|ec-?|debit)[- ]?karte|kartenzahlung|girocard|\bbar\b|barzahlung", re.I)
+SATZ = r"(?:[^.!?]|(?<=\d)\.)"  # ein Zeichen im selben Satz, auch der Punkt in „20.03.“
+ANDERS = re.compile(r"lastschrift|abbuch|abgebucht|einzug|eingezogen|einzieh|mandat|paypal|klarna|(?:kredit|ec-?|debit)[- ]?karte|kartenzahlung|girocard|\bbar\b|barzahlung"
+                    r"|visa\b|mastercard|american express|direct debit|\bpay\b|(?:apple|google|amazon|giro)pay|sofortüberweisung"
+                    rf"|\b(?:buch|zieh)(?:en?|t)\b{SATZ}{{0,120}}\b(?:ab|ein)\b|\bkonto\b{SATZ}{{0,60}}belast|belast{SATZ}{{0,60}}\bkonto\b"
+                    rf"|\b(?:nichts?|keine?)\b{SATZ}{{0,40}}überweis|überweis{SATZ}{{0,40}}\b(?:nichts?|keine?)\b"
+                    r"|(?:bereits|schon) (?:be|ge)?(?:zahlt|glichen)|(?:dankend|betrag) erhalten", re.I)
+# Erwähnt der Beleg eine Erstattung nur für den Fall des Falles, ist er selbst keine.
+FLOSKEL = re.compile(r"\b(?:kein\w*|nicht|etwaig\w*|eventuell\w*|evtl|ggf|gegebenenfalls|falls|sofern|soweit|sollten?|wenn|möglich\w*)\b", re.I)
+RUECKGABE = re.compile(r"r(?:ü|ue?)ck(?:lastschrift|gabe|überweisung|ueberweisung)|retour", re.I)
 DARLEHEN = re.compile(r"darlehe?n|tilgung", re.I)
 # Rechtsformen und Wörter, die in vielen Namen stehen, unterscheiden niemanden.
 ALLERWELT = set("gmbh mbh ag kg kgaa ohg ug gbr eg ev se co inh und and der die das den dem des fur von vom zu zum zur im in am an bei mit dr med dent prof "
@@ -56,6 +65,7 @@ class Beleg(NamedTuple):
     art: str | None
     fach: str | None
     text: str
+    gelesen: date | None = None  # Tag des Einlesens
 
 
 class Umsatz(NamedTuple):
@@ -147,6 +157,26 @@ def erlaubt(beleg, zahlung):
     return not zahlung.eingang or bool(ERSTATTUNG.search(beleg.text)) and not DARLEHEN.search(zahlung.zweck)
 
 
+def ist_erstattung(beleg):
+    """Der Beleg selbst kündigt Geld an und bittet um keines."""
+    text = unicodedata.normalize("NFC", beleg.text)
+    return not BITTE.search(text) and any(ERSTATTUNG.search(satz) and not FLOSKEL.search(satz) for satz in re.split(r"[.!?]\s|\n\s*\n", text))
+
+
+def kam_zurueck(beleg, zahlung, gleich_hohe):
+    """Danach kam derselbe Betrag wieder herein, mit der Nummer, vom selben Gegenüber oder als Rückgabe der Bank."""
+    return not zahlung.eingang and any(
+        z.eingang and 0 <= (z.buchung - zahlung.buchung).days <= 400
+        and (traegt(z, nummern(beleg.text, RECHNUNG) + nummern(beleg.text, KUNDE)) or nennt(beleg.absender, z) or rufname(z.name) == rufname(zahlung.name) != () or RUECKGABE.search(z.zweck))
+        for z in gleich_hohe)
+
+
+def zweifel(beleg, zahlung, gleich_hohe):
+    """Was gegen eine sonst passende Zahlung spricht, oder nichts."""
+    return ("andere Nummer" if widerspricht(beleg, zahlung) else "Eingang ohne Erstattung" if zahlung.eingang and not ist_erstattung(beleg)
+            else "Geld kam zurück" if kam_zurueck(beleg, zahlung, gleich_hohe) else None)
+
+
 def einmalig(beleg, gleiche, passt):
     """Zahlungen in der Frist. Kommt dieselbe kurz davor oder danach noch einmal vor, ist es wohl ein Dauerauftrag und keine ist sicher.
     Ein Beleg ohne Datum bekommt alle und keine sicher, denn er kann einem anderen die Zahlung streitig machen."""
@@ -201,13 +231,13 @@ def sammel(beleg, zahlungen, offene):
     return []
 
 
-def vorschlag(beleg, gleiche, frei, offene):
+def vorschlag(beleg, gleiche, gleich_hohe, frei, offene):
     """Stufe 3: der beste Hinweis für einen Beleg ohne sichere Zahlung."""
     nach_nummer = per_nummer(beleg, gleiche)
     genau, einmal = nach_nummer if nach_nummer[0] else einmalig(beleg, gleiche, lambda z: nennt(beleg.absender, z))
     if genau:
-        grund = ("ohne Belegdatum" if beleg.tag is None else "andere Nummer" if widerspricht(beleg, genau[0]) else "mehrere Treffer" if len(genau) > 1 else "wiederkehrender Betrag" if not einmal
-                 else "Eingang ohne Nummer" if genau[0].eingang and not nach_nummer[0] else "zwei Belege für eine Zahlung")
+        grund = ("ohne Belegdatum" if beleg.tag is None else zweifel(beleg, genau[0], gleich_hohe) or ("mehrere Treffer" if len(genau) > 1 else "wiederkehrender Betrag" if not einmal
+                 else "Eingang ohne Nummer" if genau[0].eingang and not nach_nummer[0] else "zwei Belege für eine Zahlung"))
         return Treffer(3, grund, tuple(genau))
     namentlich = [z for z in frei if not z.eingang and zwischen(beleg, z, 0, 400) and nennt(beleg.absender, z)]
     nahe = [z for z in namentlich if zwischen(beleg, z, 0, FRIST)]
@@ -226,14 +256,14 @@ def ordne(belege, umsaetze):
     mit = {b.nummer: b for b in belege if b.betrag}
     gleiche = {n: [z for z in je_betrag[b.betrag] if erlaubt(b, z)] for n, b in mit.items()}
     sicher = {n: Treffer(1, "Rechnungsnummer" if traegt(z, eigene(mit[n], RECHNUNG)) else "Kundennummer", (z,)) for n, z in eindeutige({n: per_nummer(b, gleiche[n]) for n, b in mit.items()}).items()
-              if not widerspricht(mit[n], z)}
+              if not zweifel(mit[n], z, je_betrag[z.betrag])}
     namen = {n: einmalig(b, gleiche[n], lambda z, b=b: nennt(b.absender, z)) for n, b in mit.items() if n not in sicher}
     vergeben = {t.zahlungen[0].nummer for t in sicher.values()}
-    sicher |= {n: Treffer(2, "Name", (z,)) for n, z in eindeutige(namen).items() if z.nummer not in vergeben and not z.eingang and not widerspricht(mit[n], z)}
+    sicher |= {n: Treffer(2, "Name", (z,)) for n, z in eindeutige(namen).items() if z.nummer not in vergeben and not z.eingang and not zweifel(mit[n], z, je_betrag[z.betrag])}
     vergeben = {t.zahlungen[0].nummer for t in sicher.values()}
     frei = {z: None for z in umsaetze if z.nummer not in vergeben}
     offene = [b for n, b in mit.items() if n not in sicher]
-    return {b.nummer: sicher.get(b.nummer) or (vorschlag(b, gleiche[b.nummer], frei, offene) if b.betrag else Treffer(0)) for b in belege}
+    return {b.nummer: sicher.get(b.nummer) or (vorschlag(b, gleiche[b.nummer], je_betrag[b.betrag], frei, offene) if b.betrag else Treffer(0)) for b in belege}
 
 
 def nulllinie(belege, umsaetze):
@@ -264,7 +294,7 @@ def weiterlaufende(auszuege, umsaetze):
 def lies_belege(quelle):
     for b in json.load(quelle):
         euro = re.fullmatch(r"(?:EUR)?(\d+)\.(\d{2})", b["betrag"] or "")
-        yield Beleg(b["nummer"], b["tag"] and date.fromisoformat(b["tag"]), euro and cent(*euro.groups()), b["absender"], b["art"], b["fach"], b["text"] or "")
+        yield Beleg(b["nummer"], b["tag"] and date.fromisoformat(b["tag"]), euro and cent(*euro.groups()), b["absender"], b["art"], b["fach"], b["text"] or "", date.fromisoformat(b["gelesen"]))
 
 
 def lies_umsaetze(pfad):
@@ -296,9 +326,10 @@ def zahlungsart(beleg, zahlung):
 
 def plan(belege, umsaetze):
     """Je Beleg mit sicherer Zahlung, was eingetragen werden soll. Ohne Rechnungsnummer wartet es, bis auch die Umsätze da sind, an denen
-    eine wiederkehrende Zahlung auffiele. Fallen Buchung und Wertstellung in zwei Jahre, stehen beide Tage da, denn das entscheidet ein Mensch."""
+    eine wiederkehrende Zahlung auffiele. Ohne Belegdatum muss die Zahlung zum Tag des Einlesens passen, sonst fiele eine alte nicht auf. Fallen Buchung und Wertstellung in zwei Jahre, stehen beide Tage da, denn das entscheidet ein Mensch."""
     neuester = max((z.buchung for z in umsaetze), default=date.min)
     sicher = [(b, t, t.zahlungen[0]) for b, t in gezaehlte(belege, umsaetze)[2].items() if t.stufe in (1, 2)]
+    sicher = [(b, t, z) for b, t, z in sicher if b.tag or b.gelesen and zwischen(b._replace(tag=b.gelesen), z, -31, 400)]
     return [{"beleg": b.nummer, "tag": z.buchung.isoformat(), "wertstellung": z.wert.isoformat() if z.wert.year != z.buchung.year else None,
              "art": zahlungsart(b, z), "stufe": t.stufe, "grund": t.grund,
              "warten": t.grund != "Rechnungsnummer" and (neuester - b.tag).days < FRIST + 45} for b, t, z in sicher]
