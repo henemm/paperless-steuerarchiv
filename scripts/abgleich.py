@@ -34,10 +34,10 @@ SKONTO = re.compile(r"(\d(?:[.,]\d{1,2})?)\s*%\s*skonto|skonto\D{0,20}(\d(?:[.,]
 ERSTATTUNG = re.compile(r"erstatt|gutschrift(?!\s+auf)|credit note|guthaben|r[üu]ckzahlung|auszahlung", re.I)
 # Mit so einem Zusatz ist die Zahlung nur ein Teil des Ganzen, auch wenn Nummer und Betrag stimmen.
 ROEMISCH = r"(?:I{1,3}|IV|VI{0,3}|IX|X)"
-LUECKE = r"(?:[\s.:+#/(-]|\bn(?:umme)?r\b|\bno\b)"
+LUECKE = r"(?:[\s.,;:=+#/(-]|\bn(?:umme)?r\b|\bno\b)"
 TEIL = re.compile(rf"\bteil{LUECKE}*(?:\d{{1,2}}(?:v\d{{1,2}})?|{ROEMISCH}|eins|zwei|drei|vier)\b|\bteil{LUECKE}+[A-H]\b|\(teil\)|\b\d{{1,2}} von \d{{1,2}}\b"
                   rf"|\b(?:(?:\d{{1,2}}|{ROEMISCH})\.|\d{{1,2}}te[rn]?|(?:erst|zweit|dritt|viert|letzt)e[rn]?)[\s-]*teil\b"
-                  rf"|\b(?:teil(?:{LUECKE}*(?:zahl\w*|rechnung|rg|betr\w*|summe|zlg|leistung)|z|weise)|tz\d*|h(?:ä|ae?)lfte|anz(?:ahlung|ahlg|lg)?|abschl(?:ag\w*)?|a[ ./-]?[ck]onto|storn\w*|restl(?:ich\w*)?|rest(?:zahl\w*|rechnung|rg|betr\w*|summe|zlg|forderung)?)\b"
+                  rf"|\b(?:teil(?:{LUECKE}*(?:zahl\w*|rechnung|rg|betr\w*|beitr\w*|summe|zlg|leistung|ausgleich\w*|(?:ü|ue?)berw\w*)|z|weise)|tlg|zwischen[ -]?(?:zahl\w*|rechnung|rg|zlg)|tz\d*|h(?:ä|ae?)lfte|anz(?:ahlung|ahlg|lg)?|abschl(?:ag\w*)?|a[ ./-]?[ck]onto|storn\w*|restl(?:ich\w*)?|rest(?:zahl\w*|rechnung|rg|betr\w*|summe|zlg|forderung)?)\b"
                   r"|\b(?:monats|jahres|quartals|teil|erst|schluss|rest)?rate(?:n(?:z\w*)?)?\s?\d{0,2}\b", re.I)
 ANHANG = rf"(?:\s?\((?:\d{{1,2}}(?:/\d{{1,2}})?|[A-Z]{{1,3}})\)|-(?:[A-Z]{{2}}|(?-i:[A-Z]{{1,3}}))(?![A-ZÄÖÜß0-9.])|\s(?-i:{ROEMISCH})(?![A-Z0-9.]))"
 # Die Zahlungsart, wie der Umsatz sie nennt, in dieser Reihenfolge. Nur Onlinedienste stehen auch als Name da, „Maestro“ kann ein Lokal sein.
