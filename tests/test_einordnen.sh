@@ -56,6 +56,7 @@ services:
   webserver:
     environment:
       EINORDNEN_WARTEN: 10
+      PAPERLESS_TRAIN_TASK_CRON: disable  # sonst lernt Paperless um fünf nach voll mitten in der Probe
   vermittler:
     environment:
       VERMITTLER_PROGRAMM: /ersatz/claude
