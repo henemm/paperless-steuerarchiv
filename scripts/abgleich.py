@@ -1,6 +1,7 @@
 """Ordnet Belegen die passenden Zahlungen zu, nur nach Regeln, und zählt aus, wie oft das gelingt. Aufgerufen von abgleich.sh.
 
-Liest Belege als JSON von der Standardeingabe und Umsätze aus der Ablage der Bankverbindung, trägt nichts ein und gibt nur Zahlen aus.
+Liest Belege als JSON von der Standardeingabe und Umsätze aus der Ablage der Bankverbindung und trägt nichts ein. Gibt nur Zahlen aus,
+mit „plan“ als zweiter Angabe stattdessen als JSON, was bei den sicheren Zahlungen am Beleg stehen soll (zahlungen.py trägt es ein).
 Stufe 1, sicher: Betrag gleich, Rechnungs- oder Kundennummer im Verwendungszweck.
 Stufe 2, sicher: Betrag gleich, Name passt, höchstens 60 Tage nach dem Belegdatum, und beides nur einmal.
 Stufe 3, unklar: ein Vorschlag mit Grund. Stufe 0: keine passende Zahlung.
@@ -25,12 +26,22 @@ HANDWERK = "Handwerker und Haushaltshilfe"
 GELD = re.compile(r"(?<![\d.,])([-–−]\s?)?(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?![\d,]|\.\d|\s*%)")
 DATUM = re.compile(r"\b\d{1,2}\.\s?\d{1,2}\.\s?\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b")
 WERT = r"(?:\s*(?:nummer|nr|no)\b)?[\s.:#]{0,6}((?:[A-Z]{1,6}[-/. ]?)?\d+(?:[-/.]?[A-Z]{0,3}\d+| [A-Z]{0,3}\d{2,})*)"
-POSTLEITZAHL = re.compile(r"\b\d{5}(?:[^\S\n]+|\s?\n(?=[^\n:,]+(?:\n|$)))(?=[A-ZÄÖÜ][A-Za-zÄÖÜäöüß]{2})")
+POSTLEITZAHL = re.compile(r"\b\d{5}(?:[^\S\n]+|\s?\n(?=[^\n:,]+(?:\n|$)))(?=[A-ZÄÖÜ](?:[A-Za-zÄÖÜäöüß]{2}|[a-zäöüß]{0,3}\. ?[A-ZÄÖÜ]))")
 RECHNUNG = re.compile(r"(?:rechnungs?|beleg|invoice)[- ]?(?:nummer|nr|no|number)\b" + WERT, re.I)
 KUNDE = re.compile(r"(?:(?:kunden|vertrags?|versicherungs(?:schein)?|mitglieds?|beitrags|steuer|objekt|policen)[- ]?(?:nummer|nr|konto)"
                    r"|kassenzeichen|aktenzeichen|buchungszeichen|gesch[äa]ftszeichen|vertragskonto)\b" + WERT, re.I)
 SKONTO = re.compile(r"(\d(?:[.,]\d{1,2})?)\s*%\s*skonto|skonto\D{0,20}(\d(?:[.,]\d{1,2})?)\s*%", re.I)
 ERSTATTUNG = re.compile(r"erstatt|gutschrift(?!\s+auf)|credit note|guthaben|r[üu]ckzahlung|auszahlung", re.I)
+# Mit so einem Zusatz ist die Zahlung nur ein Teil des Ganzen, auch wenn Nummer und Betrag stimmen.
+ROEMISCH = r"(?:I{1,3}|IV|VI{0,3}|IX|X)"
+TEIL = re.compile(rf"\bteil\s?(?:\d{{1,2}}|{ROEMISCH})\b|\b(?:\d{{1,2}}|{ROEMISCH})\.\s?teil\b|\b\d{{1,2}} von \d{{1,2}}\b"
+                  r"|\b(?:teil(?:zahlung|rechnung|betrag)|anzahlung|abschlag(?:s?zahlung|s?rechnung)?|(?:monats|jahres)?raten?|rest(?:zahlung|betrag))\b", re.I)
+ANHANG = rf"(?:\s?\((?:\d{{1,2}}|[A-Z]{{1,3}})\)|-(?:[A-Z]{{2}}|(?-i:[A-Z]{{1,3}}))(?![A-Z0-9.])|\s(?-i:{ROEMISCH})(?![A-Z0-9.]))"
+# Die Zahlungsart: was der Umsatz selbst nennt, in dieser Reihenfolge, und was im Text des Belegs für oder gegen eine Überweisung spricht.
+ARTEN = (("Onlinedienst", re.compile(r"paypal|klarna", re.I)), ("Karte", re.compile(r"\b(?:visa|mastercard|girocard|maestro|debitkarte|kreditkarte|kartenzahlung)\b", re.I)),
+         ("Lastschrift", re.compile(r"lastschrift", re.I)))
+BITTE = re.compile(r"überweis|zahlbar|begleich", re.I)
+ANDERS = re.compile(r"lastschrift|abbuch|abgebucht|einzug|eingezogen|einzieh|mandat|paypal|klarna|(?:kredit|ec-?|debit)[- ]?karte|kartenzahlung|girocard|\bbar\b|barzahlung", re.I)
 DARLEHEN = re.compile(r"darlehe?n|tilgung", re.I)
 # Rechtsformen und Wörter, die in vielen Namen stehen, unterscheiden niemanden.
 ALLERWELT = set("gmbh mbh ag kg kgaa ohg ug gbr eg ev se co inh und and der die das den dem des fur von vom zu zum zur im in am an bei mit dr med dent prof "
@@ -116,8 +127,11 @@ def traegt(zahlung, gesucht):
 
 
 def widerspricht(beleg, zahlung):
-    """Die Zahlung nennt eine andere Rechnungs- oder Kundennummer derselben Form. Die eigene Kundennummer entkräftet keine fremde Rechnungsnummer."""
+    """Die Zahlung nennt eine andere Rechnungs- oder Kundennummer derselben Form oder zur richtigen einen Zusatz wie „Teil 2“.
+    Die eigene Kundennummer entkräftet keine fremde Rechnungsnummer."""
     rechnung, kunde, rest = nummern(beleg.text, RECHNUNG), nummern(beleg.text, KUNDE), DATUM.sub(" | ", zahlung.zweck)
+    if TEIL.search(rest) or any(re.search(genau(n).pattern + ANHANG, rest, re.I) for n in rechnung + kunde):
+        return True
     for n in rechnung + kunde:
         rest = genau(n).sub(" | ", rest)
     fremd = () if traegt(zahlung, rechnung) else rechnung if traegt(zahlung, kunde) else rechnung + kunde
@@ -140,9 +154,13 @@ def einmalig(beleg, gleiche, passt):
     return [z for z in passende if beleg.tag is None or zwischen(beleg, z, 0, FRIST)], sum(zwischen(beleg, z, -45, FRIST + 45) for z in passende) == 1
 
 
+def eigene(beleg, muster):
+    """Hinter einem leeren Feld steht oft die Anschrift, und eine Postleitzahl ist keine Nummer."""
+    return nummern(POSTLEITZAHL.sub(" | ", beleg.text), muster)
+
+
 def per_nummer(beleg, gleiche):
-    # Hinter einem leeren Feld steht oft die Anschrift, und eine Postleitzahl ist keine Nummer.
-    rechnung, kunde = (nummern(POSTLEITZAHL.sub(" | ", beleg.text), muster) for muster in (RECHNUNG, KUNDE))
+    rechnung, kunde = eigene(beleg, RECHNUNG), eigene(beleg, KUNDE)
     treffer = [z for z in gleiche if traegt(z, rechnung) and (beleg.tag is None or zwischen(beleg, z, -31, 400))]
     return (treffer, len(treffer) == 1) if treffer else einmalig(beleg, gleiche, lambda z: traegt(z, kunde))
 
@@ -207,7 +225,7 @@ def ordne(belege, umsaetze):
         je_betrag[z.betrag].append(z)
     mit = {b.nummer: b for b in belege if b.betrag}
     gleiche = {n: [z for z in je_betrag[b.betrag] if erlaubt(b, z)] for n, b in mit.items()}
-    sicher = {n: Treffer(1, "Nummer", (z,)) for n, z in eindeutige({n: per_nummer(b, gleiche[n]) for n, b in mit.items()}).items()
+    sicher = {n: Treffer(1, "Rechnungsnummer" if traegt(z, eigene(mit[n], RECHNUNG)) else "Kundennummer", (z,)) for n, z in eindeutige({n: per_nummer(b, gleiche[n]) for n, b in mit.items()}).items()
               if not widerspricht(mit[n], z)}
     namen = {n: einmalig(b, gleiche[n], lambda z, b=b: nennt(b.absender, z)) for n, b in mit.items() if n not in sicher}
     vergeben = {t.zahlungen[0].nummer for t in sicher.values()}
@@ -257,16 +275,41 @@ def lies_umsaetze(pfad):
                          (roh.get("debtor" if eingang else "creditor") or {}).get("name") or "", " ".join(roh.get("remittance_information") or []))
 
 
+def gezaehlte(belege, umsaetze):
+    """Rechnungen und Bescheide, davon die vor dem ältesten Umsatz, und die Treffer der übrigen mit Betrag."""
+    rechnungen = [b for b in belege if b.art in RECHNUNGEN]
+    beginn = min((z.buchung for z in umsaetze), default=date.max)
+    frueher = [b for b in rechnungen if b.betrag and b.tag and b.tag < beginn]
+    # Auch ein früherer Beleg kann die Zahlung wollen, deshalb ordnet der Abgleich alle und zählt danach.
+    alle = ordne(rechnungen, umsaetze)
+    return rechnungen, frueher, {b: alle[b.nummer] for b in rechnungen if b.betrag and b not in frueher}
+
+
+def zahlungsart(beleg, zahlung):
+    """Was Umsatz oder Beleg selbst sagen. Überweisung und Lastschrift sehen im Umsatz gleich aus, deshalb muss der Beleg um die Zahlung bitten."""
+    for art, muster in ARTEN:
+        if muster.search(f"{zahlung.name} {zahlung.zweck}"):
+            return art
+    text = unicodedata.normalize("NFC", beleg.text)
+    return "Überweisung" if zahlung.eingang or BITTE.search(text) and not ANDERS.search(text) else None
+
+
+def plan(belege, umsaetze):
+    """Je Beleg mit sicherer Zahlung, was eingetragen werden soll. Ohne Rechnungsnummer wartet es, bis auch die Umsätze da sind, an denen
+    eine wiederkehrende Zahlung auffiele. Fallen Buchung und Wertstellung in zwei Jahre, stehen beide Tage da, denn das entscheidet ein Mensch."""
+    neuester = max((z.buchung for z in umsaetze), default=date.min)
+    sicher = [(b, t, t.zahlungen[0]) for b, t in gezaehlte(belege, umsaetze)[2].items() if t.stufe in (1, 2)]
+    return [{"beleg": b.nummer, "tag": z.buchung.isoformat(), "wertstellung": z.wert.isoformat() if z.wert.year != z.buchung.year else None,
+             "art": zahlungsart(b, z), "stufe": t.stufe, "grund": t.grund,
+             "warten": t.grund != "Rechnungsnummer" and (neuester - b.tag).days < FRIST + 45} for b, t, z in sicher]
+
+
 def zeige(belege, umsaetze):
     auszuege = [b for b in belege if ist_auszug(b)]
     andere = [b for b in belege if b not in auszuege]
-    rechnungen = [b for b in andere if b.art in RECHNUNGEN]
-    beginn = min((z.buchung for z in umsaetze), default=date.max)
-    frueher = [b for b in rechnungen if b.betrag and b.tag and b.tag < beginn]
-    zaehlt = [b for b in rechnungen if b.betrag and b not in frueher]
-    # Auch ein früherer Beleg kann die Zahlung wollen, deshalb ordnet der Abgleich alle und zählt danach.
-    alle, null = ordne(rechnungen, umsaetze), nulllinie(zaehlt, umsaetze)
-    treffer = {b.nummer: alle[b.nummer] for b in zaehlt}
+    rechnungen, frueher, je_beleg = gezaehlte(andere, umsaetze)
+    zaehlt, treffer = list(je_beleg), {b.nummer: t for b, t in je_beleg.items()}
+    null = nulllinie(zaehlt, umsaetze)
 
     print(f"{'':36}{'Belege':>10}{'Stufe 1':>10}{'Stufe 2':>10}{'unklar':>10}{'keine':>10}{'Nulllinie':>11}")
     for name, gruppe in (("Rechnungen und Bescheide", zaehlt), (f"davon {HANDWERK}", [b for b in zaehlt if b.fach == HANDWERK]),
@@ -298,7 +341,11 @@ def zahlen(werte):
 
 if __name__ == "__main__":
     try:
-        zeige(list(lies_belege(sys.stdin)), sorted(lies_umsaetze(sys.argv[1]), key=lambda z: (z.buchung, z.nummer)))
+        alle_belege, alle_umsaetze = list(lies_belege(sys.stdin)), sorted(lies_umsaetze(sys.argv[1]), key=lambda z: (z.buchung, z.nummer))
+        if sys.argv[2:] == ["plan"]:
+            print(json.dumps(plan(alle_belege, alle_umsaetze)))
+        else:
+            zeige(alle_belege, alle_umsaetze)
     except (sqlite3.Error, ArithmeticError, AttributeError, KeyError, TypeError, ValueError) as fehler:
         # Ohne den Wortlaut, denn der könnte einen Betrag oder Namen nennen.
         sys.exit(f"ABGLEICH: Belege oder Umsätze sind nicht lesbar ({type(fehler).__name__})")

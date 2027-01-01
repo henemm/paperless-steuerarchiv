@@ -76,6 +76,17 @@ for danach in ("\nDatum: 10.03.2031", "\n\nGuten Tag Frau Beispiel,"):
     erwarte("fünfstellige Kundennummer am Zeilenende", [beleg(text=f"Kundennummer: 12345{danach}")], [zahlung(zweck="Kunde 12345", **fremd)], (1,))
 gut("Stufe 1 braucht gleichen Betrag und eine ganze Rechnungs- oder Kundennummer")
 
+# Steht bei der richtigen Nummer, dass es nur ein Teil ist, zählt auch derselbe Betrag nicht als sicher.
+for zweck in ("123456 Teil 2", "123456, Teilzahlung", "2. Rate zu 123456", "RE 123456 1. Abschlag", "Abschlagsrechnung 2 RE 123456", "123456 Teil II", "II. Teil 123456", "123456 (2)", "123456 (AB)", "123456-AB", "123456 II",
+              "Anzahlung 123456", "123456 Restzahlung", "3 von 4, 123456"):
+    erwarte(f"{zweck} ist nur ein Teil", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck=zweck, **fremd)], (3, (1,), "andere Nummer"))
+    erwarte(f"{zweck} macht auch den Namen unsicher", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck=zweck)], (3, (1,), "andere Nummer"))
+for zweck in ("123456 Malerarbeiten", "RE 123456 v. 10.03.", "123456 Ersatzteil 12", "123456 Urteil", "123456-Bau GmbH", "123456 (Malerarbeiten)", "123456 Karate 2"):
+    erwarte(f"{zweck} meint die ganze Rechnung", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck=zweck, **fremd)], (1, (1,), "Rechnungsnummer"))
+erwarte("Herkunft Kundennummer", [beleg(text=kunde)], [zahlung(zweck="KD 47110815", **fremd)], (1, (1,), "Kundennummer"))
+erwarte("Postleitzahl mit abgekürztem Ort", [beleg(text="Kundennummer: 12345 St. Muster")], [zahlung(zweck="12345 St. Muster", **fremd)], (3,))
+gut("ein Zusatz wie „Teil 2“ macht die richtige Nummer unklar")
+
 # --- Stufe 2: Betrag, Name, Zeitraum, beides einmalig ---
 ohne = dict(text="Vielen Dank")
 erwarte("Name und Betrag", [beleg(**ohne)], [zahlung()], (2, (1,)))
@@ -151,6 +162,41 @@ pruefe(not abgleich.nulllinie([beleg(**ohne)], [zahlung(1), zahlung(2, **fremd)]
 pruefe(not abgleich.nulllinie([beleg(**ohne)], [zahlung(eingang=True)]), "ein Eingang bezahlt auch in der Nulllinie keine Rechnung")
 gut("die Nulllinie kennt nur Betrag, Richtung und Zeitraum")
 
+# --- Was am Beleg eingetragen würde ---
+spaeter = zahlung(99, betrag=1, tage=300, name="Kiosk")
+frueher = zahlung(98, betrag=2, tage=-1, name="Kiosk")
+
+
+def plane(was, soll, b, *umsaetze):
+    ist = abgleich.plan([b], [frueher, *umsaetze])
+    pruefe(ist == soll, f"{was}: {ist} statt {soll}")
+
+
+ohne_art = dict(beleg=1, tag="2031-03-15", wertstellung=None, art=None, stufe=1, grund="Rechnungsnummer", warten=False)
+plane("Rechnungsnummer zählt sofort", [ohne_art], beleg(), zahlung(zweck="RE-2031-0815"))
+plane("unklar steht nicht im Plan", [], beleg(**ohne), zahlung(1), zahlung(2), spaeter)
+plane("vor dem ältesten Umsatz", [], beleg(tag=TAG - timedelta(days=2)), zahlung(zweck="RE-2031-0815"))
+plane("keine Rechnung", [], beleg(art="Vertrag"), zahlung(zweck="RE-2031-0815"))
+for tage, warten in ((104, True), (105, False)):
+    neueste = zahlung(99, betrag=1, tage=tage, name="Kiosk")
+    plane(f"Name, letzter Umsatz nach {tage} Tagen", [ohne_art | dict(stufe=2, grund="Name", warten=warten)], beleg(**ohne), zahlung(), neueste)
+    plane(f"Kundennummer, letzter Umsatz nach {tage} Tagen", [ohne_art | dict(grund="Kundennummer", warten=warten)], beleg(text=kunde), zahlung(zweck="KD 47110815"), neueste)
+plane("Buchung und Wertstellung in zwei Jahren", [ohne_art | dict(tag="2032-01-02", wertstellung="2031-12-31")], beleg(), zahlung(tage=298, wert=date(2031, 12, 31), zweck="RE-2031-0815"))
+plane("Wertstellung im selben Jahr", [ohne_art], beleg(), zahlung(wert=TAG, zweck="RE-2031-0815"))
+gut("der Plan nennt nur Sicheres, wartet ohne Rechnungsnummer ab und lässt den Jahreswechsel offen")
+
+RE = "Rechnungsnummer: RE-2031-0815\n"
+for text, umsatz, art in (
+        ("", dict(name="PayPal Europe"), "Onlinedienst"), ("", dict(zweck="Klarna Bestellung"), "Onlinedienst"), ("", dict(zweck="PAYPAL VISA"), "Onlinedienst"),
+        ("", dict(zweck="VISA Debitkarte"), "Karte"), ("Bitte überweisen", dict(zweck="Kartenzahlung girocard"), "Karte"), ("", dict(zweck="Visavis Muster"), None),
+        ("", dict(zweck="SEPA-Lastschrift"), "Lastschrift"), ("Ihre Erstattung", dict(eingang=True), "Überweisung"),
+        ("Bitte überweisen Sie den Betrag", {}, "Überweisung"), ("zahlbar innerhalb von 14 Tagen", {}, "Überweisung"), ("Bitte u\u0308berweisen", {}, "Überweisung"), ("Wir bitten um Begleichung", {}, "Überweisung"),
+        ("Bitte überweisen oder per Lastschrift", {}, None), ("Zahlbar, wird vom Konto abgebucht", {}, None), ("zahlbar per SEPA-Mandat", {}, None), ("Der Betrag wird eingezogen, zahlbar sofort", {}, None),
+        ("zahlbar bar oder per PayPal", {}, None), ("zahlbar per Kreditkarte", {}, None), ("Vielen Dank", {}, None)):
+    umsatz = zahlung(**{**umsatz, "zweck": f"RE-2031-0815 {umsatz.get('zweck', '')}"})
+    plane(f"Zahlungsart bei „{text}“ und {umsatz.name} {umsatz.zweck}", [ohne_art | dict(art=art)], beleg(text=RE + text), umsatz)
+gut("die Zahlungsart steht nur da, wenn Umsatz oder Beleg sie nennen")
+
 # --- Abgelegte Kontoumsätze ---
 auszug = "Beispielbank, Umsätze\n01.03.2031 Kiosk -3,00 €\n" + "\n".join(f"0{m}.03.2031 Gärtnerei Grün -{m}0,00 €" for m in range(1, 8))
 pruefe(abgleich.ist_auszug(beleg(text=auszug, art="Sonstiges")) and abgleich.ist_auszug(beleg(text=auszug, art=None)), "Kontoumsätze sind erkennbar")
@@ -219,6 +265,13 @@ for wort in ("Maler", "Lehm", "Grün", "Erika", "119", "45", "0815", "901", "203
 pruefe((arbeit / "umsaetze.sqlite").read_bytes() == vorher, "die Umsätze bleiben unverändert")
 gut("der ganze Lauf nennt nur Zahlen und meldet den Jahreswechsel")
 
+geplant = subprocess.run([sys.executable, "scripts/abgleich.py", str(arbeit / "umsaetze.sqlite"), "plan"], input=json.dumps(belege), capture_output=True, text=True)
+pruefe(geplant.returncode == 0 and {(e["beleg"], e["tag"], e["warten"]) for e in json.loads(geplant.stdout)} == {(901, "2031-03-15", False), (902, "2032-01-02", True)},
+       f"der Plan kommt als JSON ({geplant.stdout}{geplant.stderr})")
+for wort in ("Maler", "Lehm", "119", "45", "0815", "Vielen"):
+    pruefe(wort not in geplant.stdout, f"der Plan nennt keine Namen, Beträge und Nummern, nicht {wort}")
+gut("der Plan für das Eintragen enthält nur Belegnummer, Tage, Zahlungsart und Herkunft")
+
 # Im Container ist das Dateisystem schreibgeschützt: Auch viele Umsätze müssen ohne Zwischendatei lesbar sein.
 with ablage.ablage() as db:
     db.executemany("INSERT INTO umsaetze (konto, tag, betrag, waehrung, richtung, roh) VALUES ('k', '2031-08-01', '1', 'EUR', 'DBIT', ?)",
@@ -241,18 +294,35 @@ echo "${*//$'\n'/ }" >> "$PROTOKOLL"
 case "$1" in
     inspect) echo true ;;
     exec) cat >/dev/null; [ -z "${SCHLECHT:-}" ] || exit 3; echo '[]' ;;
-    run) echo "gelesen: $(cat)" ;;
+    run) eingabe=$(cat); [ -z "${KEINPLAN:-}" ] || exit 3; echo "gelesen: $eingabe" ;;
 esac
 SH2
 chmod +x "$ARBEIT/bin/docker"
 touch "$ARBEIT/daten/bank/umsaetze.sqlite"
-aufruf() { PROTOKOLL=$ARBEIT/protokoll PATH=$ARBEIT/bin:$PATH ARCHIV_DATEN=$ARBEIT/daten scripts/abgleich.sh; }
+aufruf() { PROTOKOLL=$ARBEIT/protokoll PATH=$ARBEIT/bin:$PATH ARCHIV_DATEN=$ARBEIT/daten scripts/abgleich.sh "$@"; }
 [ "$(aufruf)" = "gelesen: []" ] || { echo "FEHLT die Belege kommen beim Abgleich an"; exit 1; }
 lauf=$(grep '^run ' "$ARBEIT/protokoll")
 for teil in "--network none" "--read-only" "--log-driver none" "--cap-drop ALL" "$ARBEIT/daten/bank:/bank:ro" "--entrypoint python steuerarchiv-bank -c"; do
     [[ "$lauf" == *"$teil"* ]] || { echo "FEHLT beim Abgleich: $teil"; exit 1; }
 done
 if SCHLECHT=1 aufruf >/dev/null 2>&1; then echo "FEHLT ein Fehler im Archiv bricht ab"; exit 1; fi
+
+# Eintragen: lesen, rechnen ohne Netz, dann schreibt das Archiv. Scheitert vorher etwas, kommt es nicht dazu.
+schreibt() { grep -c '^exec .*ZAHLUNGEN=' "$ARBEIT/protokoll" || true; }
+: > "$ARBEIT/protokoll"
+aufruf zeigen 12 >/dev/null || { echo "FEHLT zeigen läuft"; exit 1; }
+grep -q '^run .*--network none .*/bank/umsaetze.sqlite plan$' "$ARBEIT/protokoll" || { echo "FEHLT der Plan entsteht ohne Netz"; exit 1; }
+grep -q '^exec .*ZAHLUNGEN=zeigen .*ZAHLUNGEN_BELEGE=12 ' "$ARBEIT/protokoll" || { echo "FEHLT Modus und Belegnummer kommen an"; exit 1; }
+: > "$ARBEIT/protokoll"
+if SCHLECHT=1 aufruf eintragen >/dev/null 2>&1 || [ "$(schreibt)" != 0 ]; then echo "FEHLT ohne Belege wird nichts eingetragen"; exit 1; fi
+if KEINPLAN=1 aufruf eintragen >/dev/null 2>&1 || [ "$(schreibt)" != 0 ]; then echo "FEHLT ohne Plan wird nichts eingetragen"; exit 1; fi
+: > "$ARBEIT/protokoll"
+aufruf zuruecknehmen >/dev/null || { echo "FEHLT zurücknehmen läuft"; exit 1; }
+if grep -q '^run ' "$ARBEIT/protokoll" || [ "$(schreibt)" != 1 ]; then echo "FEHLT zurücknehmen braucht keine Umsätze"; exit 1; fi
+for falsch in "eintragen 12x" "messen" "zeigen -1"; do
+    # shellcheck disable=SC2086
+    if aufruf $falsch >/dev/null 2>&1; then echo "FEHLT „$falsch“ wird abgelehnt"; exit 1; fi
+done
 rm "$ARBEIT/daten/bank/umsaetze.sqlite"
 if aufruf >/dev/null 2>&1; then echo "FEHLT ohne Umsätze bricht der Aufruf ab"; exit 1; fi
 echo "ok   der Abgleich läuft ohne Netz und liest nur"
