@@ -76,7 +76,7 @@ lege_an("ANDERS", 106, nummer(710006))
 lege_an("GELEERT", 107, nummer(710007))
 lege_an("OHNEFELD", 108, nummer(710008), ohne=("Zahlungsart",))
 lege_an("TEIL", 109, nummer(710009))
-lege_an("SCHONDA", 110, nummer(710010), Zahlungsart={"value_select": wahl["Überweisung"]})
+lege_an("SCHONDA", 110, nummer(710010), Zahlungsart={"value_select": wahl["Onlinedienst"]})
 lege_an("NOTIZ", 111, nummer(710011))
 lege_an("SPAETER", 112, nummer(710012))
 lege_an("GELOESCHT", 113, nummer(710013))
@@ -95,9 +95,9 @@ ablage.richte_ein()
 def roh(nummer, tag, betrag, name, zweck, wert=None):
     return {"entry_reference": str(nummer), "booking_date": tag, "value_date": wert or tag, "transaction_amount": {"amount": f"{betrag}.00", "currency": "EUR"},
             "credit_debit_indicator": "DBIT", "creditor": {"name": name}, "remittance_information": [zweck]}
-umsaetze = [roh(n, "2031-03-20", 100 + n, "Werkstatt Irgendwo", f"Rechnung 7100{n:02}") for n in (1, 5, 6, 7, 8, 10, 11, 12, 13, 14)]
+umsaetze = [roh(n, "2031-03-20", 100 + n, "Werkstatt Irgendwo", f"PayPal Rechnung 7100{n:02}") for n in (1, 5, 6, 7, 8, 10, 11, 12, 13, 14)]
 umsaetze += [roh(2, "2031-03-20", 102, "Werkstatt NAME", "Danke"), roh(3, "2032-01-25", 103, "Werkstatt WARTET", "Danke"),
-             roh(4, "2032-01-02", 104, "Werkstatt Irgendwo", "Rechnung 710004", wert="2031-12-31"), roh(9, "2031-03-20", 109, "Werkstatt Irgendwo", "Rechnung 710009 Teil 2"),
+             roh(4, "2032-01-02", 104, "Werkstatt Irgendwo", "PayPal Rechnung 710004", wert="2031-12-31"), roh(9, "2031-03-20", 109, "Werkstatt Irgendwo", "Rechnung 710009 Teil 2"),
              roh(15, "2031-03-20", 115, "Werkstatt Irgendwo", "VISA Rechnung 710015"),
              roh(90, "2031-01-02", 7, "Kiosk", ""), roh(91, "2032-03-01", 8, "Kiosk", "")]
 with ablage.ablage() as db:
@@ -115,26 +115,26 @@ anfang=$(stand) anfang_genau=$(stand genau)
 # --- Zeigen ---
 lauf zeigen
 [ "$(stand genau)" = "$anfang_genau" ] || schlecht "zeigen ändert nichts"
-grep -qxF "Beleg $(nr NUMMER): Zahlungsdatum 20.03.2031, Zahlungsart Überweisung eingetragen (Stufe 1, Rechnungsnummer)" "$ARBEIT/lauf" || schlecht "zeigen nennt, was käme ($(cat "$ARBEIT/lauf"))"
+grep -qxF "Beleg $(nr NUMMER): Zahlungsdatum 20.03.2031, Zahlungsart Onlinedienst eingetragen (Stufe 1, Rechnungsnummer)" "$ARBEIT/lauf" || schlecht "zeigen nennt, was käme ($(cat "$ARBEIT/lauf"))"
 grep '^Beleg' "$ARBEIT/lauf" > "$ARBEIT/gezeigt"
 gut "zeigen nennt die geplanten Einträge und ändert nichts"
 
 # --- Eintragen ---
 lauf eintragen
 [ "$(grep '^Beleg' "$ARBEIT/lauf")" = "$(cat "$ARBEIT/gezeigt")" ] || schlecht "eingetragen wird genau das Gezeigte"
-VOLL="2031-03-20|Überweisung|Bank: Zahlungsdatum 20.03.2031, Zahlungsart Überweisung eingetragen (Stufe 1, Rechnungsnummer)."
+VOLL="2031-03-20|Onlinedienst|Bank: Zahlungsdatum 20.03.2031, Zahlungsart Onlinedienst eingetragen (Stufe 1, Rechnungsnummer)."
 ist NUMMER "$VOLL" "Datum und Art stehen am Beleg"
-ist KARTE "2031-03-20|Karte|Bank: Zahlungsdatum 20.03.2031, Zahlungsart Karte eingetragen (Stufe 1, Rechnungsnummer)." "die Karte erkennt der Umsatz"
+ist KARTE "2031-03-20|Karte|Bank: Zahlungsdatum 20.03.2031, Zahlungsart Karte eingetragen (Stufe 1, Rechnungsnummer)." "die Karte nennt der Umsatz"
 ist NAME "2031-03-20|-|Bank: Zahlungsdatum 20.03.2031 eingetragen (Stufe 2, Name)." "eine unbekannte Zahlungsart bleibt leer"
-ist WECHSEL "-|Überweisung|Bank: Zahlungsart Überweisung eingetragen; Zahlungsdatum offen, gebucht am 02.01.2032, Wertstellung 31.12.2031 (Stufe 1, Rechnungsnummer)." "über den Jahreswechsel bleibt das Datum offen"
-ist SCHONDA "2031-03-20|Überweisung|Bank: Zahlungsdatum 20.03.2031 eingetragen (Stufe 1, Rechnungsnummer)." "nur Leeres wird gefüllt"
+ist WECHSEL "-|Onlinedienst|Bank: Zahlungsart Onlinedienst eingetragen; Zahlungsdatum offen, gebucht am 02.01.2032, Wertstellung 31.12.2031 (Stufe 1, Rechnungsnummer)." "über den Jahreswechsel bleibt das Datum offen"
+ist SCHONDA "2031-03-20|Onlinedienst|Bank: Zahlungsdatum 20.03.2031 eingetragen (Stufe 1, Rechnungsnummer)." "nur Leeres wird gefüllt"
 ist OHNEFELD "2031-03-20|fehlt|Bank: Zahlungsdatum 20.03.2031 eingetragen (Stufe 1, Rechnungsnummer)." "ein fehlendes Feld kommt nicht dazu"
 gut "sichere Zahlungen stehen mit Datum, Art und Herkunft am Beleg"
 ist GEPRUEFT "-|-|" "Geprüftes bleibt"
-ist ANDERS "2031-03-11|Überweisung|Bank: Zahlungsart Überweisung eingetragen (Stufe 1, Rechnungsnummer)." "ein Wert von Hand bleibt"
-ist GELEERT "-|Überweisung|Bank: Zahlungsart Überweisung eingetragen (Stufe 1, Rechnungsnummer)." "von Hand Geleertes bleibt leer"
+ist ANDERS "2031-03-11|Onlinedienst|Bank: Zahlungsart Onlinedienst eingetragen (Stufe 1, Rechnungsnummer)." "ein Wert von Hand bleibt"
+ist GELEERT "-|Onlinedienst|Bank: Zahlungsart Onlinedienst eingetragen (Stufe 1, Rechnungsnummer)." "von Hand Geleertes bleibt leer"
 for wort in TEIL WARTET OFFEN; do ist "$wort" "-|-|" "ohne sichere Zahlung bleibt alles leer"; done
-ist NOTIZ "2031-03-20|Überweisung|$MENSCH / ${VOLL##*|}" "die Notiz eines Menschen zählt nicht als eigene"
+ist NOTIZ "2031-03-20|Onlinedienst|$MENSCH / ${VOLL##*|}" "die Notiz eines Menschen zählt nicht als eigene"
 nennt "geprüft, bleibt" GEPRUEFT
 nennt "wartet auf weitere Umsätze" WARTET
 nennt "Zahlungsdatum von Hand geleert, bleibt" GELEERT
@@ -217,7 +217,7 @@ ist NUMMER "-|-|" "ein genannter Beleg ist wieder leer"
 lauf zuruecknehmen
 ist SPAETER "-|Karte|" "ein seither von Hand geänderter Wert bleibt"
 ist KARTE "2031-03-20|Karte|Bank: Zahlungsdatum 20.03.2031, Zahlungsart Karte eingetragen (Stufe 1, Rechnungsnummer)." "seither Geprüftes bleibt samt Notiz"
-ist GELOESCHT "2031-03-20|Überweisung|" "ohne Notiz ändert die Rücknahme nichts"
+ist GELOESCHT "2031-03-20|Onlinedienst|" "ohne Notiz ändert die Rücknahme nichts"
 nennt "Zahlungsart seither geändert, bleibt" SPAETER
 nennt "geprüft, bleibt" KARTE
 nennt "Notiz gelöscht, die Werte stehen noch da" GELOESCHT
@@ -259,7 +259,7 @@ lauf zuruecknehmen "$(nr PAPIERKORB)"
 ist PAPIERKORB "-|-|" "danach lässt es sich zurücknehmen"
 gut "der Papierkorb bringt Belege unverändert zurück"
 
-for wort in Werkstatt WECHSEL 7100 101 114,00 EUR Danke Kiosk; do
+for wort in Werkstatt WECHSEL 7100 101 114,00 EUR Danke Kiosk PayPal; do
     ! grep -qF "$wort" "$ARBEIT/ausgabe" || schlecht "die Ausgabe nennt keine Namen, Beträge und Nummern der Zahlungen, nicht $wort"
 done
 gut "die Ausgabe nennt nur Belegnummern, Tage und Zahlungsarten"
