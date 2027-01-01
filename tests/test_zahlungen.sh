@@ -83,6 +83,7 @@ lege_an("GELOESCHT", 113, nummer(710013))
 lege_an("PAPIERKORB", 114, nummer(710014))
 lege_an("KARTE", 115, nummer(710015))
 lege_an("OFFEN", 116, nummer(710016))
+lege_an("BAR", 117, nummer(710017), Zahlungsart={"value_select": wahl["Bar"]})
 print(json.dumps(nummern))
 PY
 PYTHONDONTWRITEBYTECODE=1 python3 - "$DATEN/bank" <<'PY' || schlecht "Umsätze anlegen"
@@ -99,6 +100,7 @@ umsaetze = [roh(n, "2031-03-20", 100 + n, "Werkstatt Irgendwo", f"PayPal Rechnun
 umsaetze += [roh(2, "2031-03-20", 102, "Werkstatt NAME", "Danke"), roh(3, "2032-01-25", 103, "Werkstatt WARTET", "Danke"),
              roh(4, "2032-01-02", 104, "Werkstatt Irgendwo", "PayPal Rechnung 710004", wert="2031-12-31"), roh(9, "2031-03-20", 109, "Werkstatt Irgendwo", "Rechnung 710009 Teil 2"),
              roh(15, "2031-03-20", 115, "Werkstatt Irgendwo", "VISA Rechnung 710015"),
+             roh(17, "2031-03-20", 117, "Werkstatt Irgendwo", "Rechnung 710017"),
              roh(90, "2031-01-02", 7, "Kiosk", ""), roh(91, "2032-03-01", 8, "Kiosk", "")]
 with ablage.ablage() as db:
     db.execute("INSERT INTO konten VALUES ('k', 'u', 0, NULL, '{}')")
@@ -131,7 +133,8 @@ ist SCHONDA "2031-03-20|Onlinedienst|Bank: Zahlungsdatum 20.03.2031 eingetragen 
 ist OHNEFELD "2031-03-20|fehlt|Bank: Zahlungsdatum 20.03.2031 eingetragen (Stufe 1, Rechnungsnummer)." "ein fehlendes Feld kommt nicht dazu"
 gut "sichere Zahlungen stehen mit Datum, Art und Herkunft am Beleg"
 ist GEPRUEFT "-|-|" "Geprüftes bleibt"
-ist ANDERS "2031-03-11|Onlinedienst|Bank: Zahlungsart Onlinedienst eingetragen (Stufe 1, Rechnungsnummer)." "ein Wert von Hand bleibt"
+ist ANDERS "2031-03-11|-|" "widerspricht ein Wert der Zahlung, kommt auch das andere Feld nicht aus ihr"
+ist BAR "-|Bar|" "was bar bezahlt ist, steht nicht auf dem Konto"
 ist GELEERT "-|Onlinedienst|Bank: Zahlungsart Onlinedienst eingetragen (Stufe 1, Rechnungsnummer)." "von Hand Geleertes bleibt leer"
 for wort in TEIL WARTET OFFEN; do ist "$wort" "-|-|" "ohne sichere Zahlung bleibt alles leer"; done
 ist NOTIZ "2031-03-20|Onlinedienst|$MENSCH / ${VOLL##*|}" "die Notiz eines Menschen zählt nicht als eigene"
@@ -139,6 +142,7 @@ nennt "geprüft, bleibt" GEPRUEFT
 nennt "wartet auf weitere Umsätze" WARTET
 nennt "Zahlungsdatum von Hand geleert, bleibt" GELEERT
 nennt "Zahlungsdatum steht schon da, aber anders, bitte prüfen" ANDERS
+nennt "Zahlungsart steht schon da, aber anders, bitte prüfen" BAR
 nennt "Zahlungsart fehlt am Beleg, bleibt so" OHNEFELD
 nennt "Zahlungsart nicht erkennbar, bleibt leer" NAME
 nennt "Zahlungsdatum offen, Buchung und Wertstellung in zwei Jahren" WECHSEL
