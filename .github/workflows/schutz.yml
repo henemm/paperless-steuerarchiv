@@ -42,6 +42,8 @@ jobs:
         run: tests/test_bankseite.sh
       - name: Test des täglichen Abrufs bei der Bank
         run: tests/test_bankabruf.sh
+      - name: Test des Abgleichs von Belegen und Umsätzen
+        run: tests/test_abgleich.sh
       - name: Ganze Historie prüfen
         run: |
           touch /tmp/leer.txt
