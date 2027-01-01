@@ -218,6 +218,17 @@ konten alltag anna >/dev/null || schlecht "Konto nach dem Ausblenden"
 [ "$(sichtbar bert dashboard)" = "$start" ] || schlecht "bert behält seine Startseite"
 gut "jedes Alltagskonto hat Startseite und Seitenleiste, auch ein späteres; Ausgeblendetes bleibt weg"
 
+# --- Vorschläge beim Öffnen ---
+quelle() { lies "$1" ui_settings/ .settings.document_editing.suggestion_source; }
+for person in anna bert carla; do
+    [ "$(quelle $person)" = both ] || schlecht "$person sieht beim Öffnen auch die Vorschläge des eingebauten Lernens ($(quelle $person))"
+done
+klappt json anna POST ui_settings/ "$(lies anna ui_settings/ '.settings.document_editing.suggestion_source = "ai" | {settings} | tostring')"
+scripts/ordnung.sh einrichten >/dev/null || schlecht "Ordnung nach eigener Wahl der Vorschläge"
+konten alltag anna >/dev/null || schlecht "Konto nach eigener Wahl der Vorschläge"
+[ "$(quelle anna)" = ai ] || schlecht "die eigene Wahl der Vorschläge bleibt ($(quelle anna))"
+gut "jedes Alltagskonto sieht beim Öffnen die Vorschläge des Lernens und von Claude; eine eigene Wahl bleibt"
+
 # --- Ein Konto sperren ---
 anzahl=$(lies bert documents/ .count)
 klappt json test PATCH "users/$konto/" '{"is_active":false}'

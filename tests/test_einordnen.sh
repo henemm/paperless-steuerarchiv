@@ -2,7 +2,7 @@
 # Neue Belege im Wegwerf-Archiv: Die Regeln von Paperless ordnen ein, Claude prüft und ergänzt. Statt claude antwortet ein Ersatzprogramm.
 # Zwei unabhängige Teile:
 #   test_einordnen.sh pruefen   Einordnen, Freigabe, Gewähltes und Grenzen
-#   test_einordnen.sh ausfall   Nachholen nach Ausfall und Absturz, Änderungen von Hand, Lernen
+#   test_einordnen.sh ausfall   Nachholen nach Ausfall und Absturz, Änderungen von Hand, Lernen, unsichere Absender
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -254,4 +254,36 @@ archiv up -d --no-build --no-deps --wait --wait-timeout 60 vermittler 2>/dev/nul
 erwarte KENNWORTLERNT "Stadtwerke Probe|Bescheid|Eingang,Haus,Steuer|Titel KENNWORTLERNT|2025-03-14" "erkennt Claude nichts, bleiben die Regelwerte"
 [[ "$(notiz KENNWORTLERNT)" == *"Claude liest: Absender nichts statt „Stadtwerke Probe“"* && "$(notiz KENNWORTLERNT)" != *"Deine Angaben"* ]] || schlecht "ohne Angaben von Hand nennt die Notiz keine ($(notiz KENNWORTLERNT))"
 gut "erkennt Claude nichts, bleiben die Regelwerte, und der Beleg bleibt im Eingang"
-ungeprueft 7
+
+# --- Unsichere Absender ---
+# Vier bestätigte Belege von zwei weiteren Absendern, damit das Lernen sich zwischen mehreren entscheiden muss.
+verwalte shell -c "
+from documents.models import Correspondent, Document, DocumentType
+for absender, art, texte in (
+    ('Gärtnerei Probe', 'Vertrag', ('Gärtnerei: Hecke geschnitten, Rasen gemäht', 'Gärtnerei: Rasen gedüngt, Hecke gepflanzt')),
+    ('Schornsteinfeger Probe', 'Wartungsprotokoll', ('Schornsteinfeger: Kamin gekehrt, Heizung gemessen', 'Schornsteinfeger: Heizung geprüft, Kamin besichtigt')),
+):
+    wer = Correspondent.objects.create(name=absender, matching_algorithm=Correspondent.MATCH_AUTO)
+    for text in texte:
+        Document.objects.create(title=text, content=text, checksum=text[:64], mime_type='text/plain', correspondent=wer, document_type=DocumentType.objects.get(name=art))" >/dev/null 2>"$ARBEIT/fehler" ||
+    { tail -n 3 "$ARBEIT/fehler" >&2; schlecht "bestätigte Belege anlegen"; }
+verwalte document_create_classifier >/dev/null || schlecht "Lernen aus mehreren Absendern"
+lege_ab unklar <<< "KENNWORTUNKLAR Hecke und Rasen, dazu Kamin"
+lege_ab klar <<< "KENNWORTKLAR Gärtnerei: Rasen gedüngt, Hecke geschnitten"
+# Ohne diese Ausgangslage bewiese der Rest nichts: Absender und Art liegen zwischen der Schwelle von Paperless und der strengeren.
+sicherheit=$(verwalte shell -c "
+from documents.classifier import load_classifier
+from documents.models import Document
+lernen = load_classifier()
+for wort in 'KENNWORTUNKLAR', 'KENNWORTKLAR':
+    X = lernen._vectorize(Document.objects.get(content__contains=wort).suggestion_content)
+    werte = [netz.predict_proba(X)[0].max() for netz in (lernen.correspondent_classifier, lernen.document_type_classifier)]
+    print('Lage', 'unsicher' if all(0.3 < w < 0.5 for w in werte) else 'sicher' if all(w > 0.5 for w in werte) else 'gemischt', *werte)" 2>/dev/null | grep '^Lage')
+[ "$(cut -d' ' -f2 <<< "$sicherheit" | paste -sd,)" = unsicher,sicher ] || schlecht "Ausgangslage für unsichere Absender ($sicherheit)"
+# Claude erkennt bei beiden nichts, es bleibt also stehen, was das Lernen eingetragen hat.
+erwarte KENNWORTUNKLAR "-|Vertrag|Eingang|Titel KENNWORTUNKLAR|2025-03-14" "ein unsicherer Absender bleibt leer, die Art nicht"
+erwarte KENNWORTKLAR "Gärtnerei Probe|Vertrag|Eingang|Titel KENNWORTKLAR|2025-03-14" "ein sicherer Absender wird eingetragen"
+gaertnerei=$(api 'correspondents/?page_size=100' | jq '.results[] | select(.name == "Gärtnerei Probe") | .id')
+[ "$(api "documents/$(nummer KENNWORTUNKLAR)/suggestions/" | jq -c .correspondents)" = "[$gaertnerei]" ] || schlecht "der unsichere Absender steht als Vorschlag bereit"
+gut "ein unsicherer Absender bleibt leer und steht beim Öffnen als Vorschlag bereit; ein sicherer wird eingetragen, die Art wie bisher"
+ungeprueft 9
