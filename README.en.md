@@ -328,6 +328,16 @@ On new documents with the tag "Steuer" (tax) the field is filled like this:
 
 If nobody is found, the note says "Person unklar" (unclear). What you chose or emptied yourself stays, and so does a document with "geprüft: yes". If the file is faulty, "Person" stays empty and the note says so; Claude still fills in the other fields. With every new document, everyone available in the field "Person" is sent to Anthropic together with their spellings from the file. The entries under `zuordnung` are not sent.
 
+**Filling in existing documents:** for documents with a tax category that are already in the archive there is a separate run. The same order applies as for new ones. `zeigen` (show) counts what the assignment decides and how many documents Claude would have to read, without asking Claude. Then fill in (`eintragen`) a few first by giving their numbers, and then all:
+
+```bash
+sudo scripts/personen.sh zeigen
+sudo scripts/personen.sh eintragen 12 34
+sudo scripts/personen.sh eintragen
+```
+
+Make a backup first; undoing it is only possible by hand or from the backup. The text of every document the assignment does not decide is sent to Anthropic once more, and each takes about as long as a new one; new documents have to wait meanwhile. Other fields do not change. The result is noted on the document, for example „Nachtrag: Person Tom.“ or „Nachtrag: Person offen, gelesen: Erika, die Regeln lesen Tom.“ Checked documents and what you chose or emptied yourself stay. If Claude cannot be reached three times in a row, the run stops and the next call continues there. What has been read and is still open is only read again if you give its number. If the file is missing or faulty, or someone in it is missing from the field's options, the run changes nothing. The output only gives document numbers, no names.
+
 ### Hints for Claude
 
 If a document is filed wrongly, or you know something it does not say, write it in your own words into the field "Hinweis an Claude" (hint for Claude), in the browser or in the phone app. For example: "This was the repair in the flat we let". After you save, Claude reads the document together with your hint, fills in the values and writes into the field "Antwort von Claude" (answer from Claude), in German, what it changed, what was there before and why. This usually takes less than a minute.

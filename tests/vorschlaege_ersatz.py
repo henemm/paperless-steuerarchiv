@@ -16,7 +16,9 @@ VOLL = {
     "Steuerjahr": 2025, "Steuerkategorie": "Handwerker und Haushaltshilfe"}
 UNSICHER = {"Frist": "2025-03-28"}
 # Wen Claude auf diesen Belegen liest, auf allen anderen niemanden.
-PERSON = {"KENNWORTEINIG": "Tom", "KENNWORTSTREIT": "Erika", "KENNWORTSPENDE": "Tom", "KENNWORTOHNEWEN": "Tom", "KENNWORTGEWAEHLT": "Tom", "KENNWORTGELEERT": "Tom", "KENNWORTBRUCH": "Tom", "KENNWORTNEULING": "Tom"}
+PERSON = {"KENNWORTSTREIT": "Erika", "KENNWORTNACHSTREIT": "Erika"} | dict.fromkeys((f"KENNWORT{wort}" for wort in (
+    "EINIG", "SPENDE", "OHNEWEN", "GEWAEHLT", "GELEERT", "BRUCH", "NEULING",
+    "NACHEINIG", "NACHSPENDE", "NACHWAHL", "NACHGELEERT", "NACHGEPRUEFT")), "Tom")
 
 text = sys.stdin.read()
 kennwort = re.search("KENNWORT[A-Z]+", text)[0]
@@ -33,9 +35,10 @@ else:
     erste = not protokoll.exists()
     with open(protokoll, "a") as datei:
         datei.write(json.dumps({"text": text, "auftrag": sys.argv[1:]}, ensure_ascii=False) + "\n")
-    # Bei diesem Beleg greift der Test ein, während Claude liest.
+    # Bei diesen Belegen greift der Test ein, während Claude liest, beim zweiten erst während des Nachtrags.
     ende = time.monotonic() + 90
-    while kennwort == "KENNWORTGEPRUEFT" and not Path("/protokoll/weiter").exists() and time.monotonic() < ende:
+    zeichen = {"KENNWORTGEPRUEFT": "weiter", "KENNWORTNACHWAHL": None if erste else "nachwahl"}.get(kennwort)
+    while zeichen and not Path("/protokoll", zeichen).exists() and time.monotonic() < ende:
         time.sleep(0.2)
     if kennwort == "KENNWORTSPAET" and erste:
         ergebnis |= {"is_error": True, "result": "Kontingent aufgebraucht", "api_error_status": 429}

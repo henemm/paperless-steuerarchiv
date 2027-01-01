@@ -326,6 +326,16 @@ An neuen Belegen mit dem Schlagwort „Steuer“ füllt sich das Feld so:
 
 Findet sich niemand, steht „Person unklar“ in der Notiz. Was du selbst gewählt oder geleert hast, bleibt, ebenso ein Beleg mit „geprüft: ja“. Ist die Datei fehlerhaft, bleibt „Person“ leer, und die Notiz sagt es; die anderen Felder füllt Claude trotzdem. An Anthropic gehen dabei mit jedem neuen Beleg alle, die im Feld „Person“ zur Wahl stehen, mit ihren Schreibweisen aus der Datei. Die Einträge unter `zuordnung` gehen nicht mit.
 
+**Vorhandene Belege nachtragen:** Für Belege mit Steuerkategorie, die schon im Archiv liegen, gibt es einen eigenen Lauf. Es gilt dieselbe Reihenfolge wie bei neuen. `zeigen` zählt, was die Zuordnung entscheidet und wie viele Belege Claude lesen müsste, und fragt Claude dabei nicht. Trag danach zuerst einige wenige ein, nenne dazu ihre Nummern, und dann alle:
+
+```bash
+sudo scripts/personen.sh zeigen
+sudo scripts/personen.sh eintragen 12 34
+sudo scripts/personen.sh eintragen
+```
+
+Sichere vorher, rückgängig geht es nur von Hand oder aus der Sicherung. Der Text jedes Belegs, den die Zuordnung nicht entscheidet, geht dafür noch einmal an Anthropic, und jeder braucht etwa so lange wie ein neuer; neue Belege warten in der Zeit mit. Andere Felder ändern sich nicht. Das Ergebnis steht als Notiz am Beleg, etwa „Nachtrag: Person Tom.“ oder „Nachtrag: Person offen, gelesen: Erika, die Regeln lesen Tom.“ Geprüfte Belege und was du selbst gewählt oder geleert hast, bleiben. Ist Claude dreimal hintereinander nicht erreichbar, hält der Lauf an, und der nächste Aufruf macht dort weiter. Was schon gelesen und offen ist, liest Claude nur noch einmal, wenn du die Nummer nennst. Fehlt die Datei, ist sie fehlerhaft oder fehlt jemand daraus in der Auswahl des Felds, ändert der Lauf nichts. Die Ausgabe nennt nur Belegnummern, keine Namen.
+
 ### Hinweis an Claude
 
 Liegt ein Beleg falsch oder weißt du etwas, das nicht auf ihm steht, schreibst du es in eigenen Worten in das Feld „Hinweis an Claude“, im Browser oder in der App am Telefon. Zum Beispiel: „Das war die Reparatur in der vermieteten Wohnung“. Nach dem Speichern liest Claude den Beleg mit deinem Hinweis, trägt die Werte ein und schreibt in das Feld „Antwort von Claude“, was es geändert hat, was vorher da stand und warum. Das dauert meist unter einer Minute.
