@@ -120,9 +120,9 @@ services:
       PAPERLESS_REMOTE_OCR_ALLOW_INTERNAL_ENDPOINTS: "false"
       # Begrenzt die Konten von Claude. Fehlt die Sperre oder passt sie nicht zur Version, startet Paperless nicht.
       # Die zweite Erweiterung lässt Claude neue Belege einordnen, die dritte danach die Steuerfelder vorschlagen.
-      # Beides wirkt nur mit eingeschalteter KI, und die Reihenfolge zählt. Immer gilt, dass die zweite unsichere Absender
-      # des eingebauten Lernens nicht einträgt.
-      PAPERLESS_APPS: steuerarchiv_sperre,steuerarchiv_einordnen,steuerarchiv_steuerfelder
+      # Mit der vierten handelt Claude nach dem Feld „Hinweis an Claude“. Das wirkt nur mit eingeschalteter KI, und die
+      # Reihenfolge zählt. Immer gilt, dass die zweite unsichere Absender des eingebauten Lernens nicht einträgt.
+      PAPERLESS_APPS: steuerarchiv_sperre,steuerarchiv_einordnen,steuerarchiv_steuerfelder,steuerarchiv_hinweis
       USERMAP_UID: ${ARCHIV_UID:-1000}
       USERMAP_GID: ${ARCHIV_GID:-1000}
     # Ändert sich eine davon, legt Docker den Container neu an; sonst liefe die alte weiter.
@@ -166,6 +166,11 @@ services:
       - type: bind
         source: ./steuerfelder
         target: /usr/src/paperless/src/steuerarchiv_steuerfelder
+        read_only: true
+        bind: *nie_anlegen
+      - type: bind
+        source: ./hinweis
+        target: /usr/src/paperless/src/steuerarchiv_hinweis
         read_only: true
         bind: *nie_anlegen
       # Der Ordner und nicht die Datei: Sonst sähe Paperless eine ersetzte Zuordnungsliste erst nach einem Neustart.

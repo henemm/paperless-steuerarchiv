@@ -78,7 +78,7 @@ belege() { api 'documents/?page_size=100' | jq -S '[.results[] | del(.__search_h
 { stand; belege; } > "$ARBEIT/vorher"
 export COMPOSE_FILE=compose.yaml
 starte
-[ "$(archiv exec -T webserver printenv PAPERLESS_APPS PAPERLESS_AI_ENABLED | paste -sd' ')" = "steuerarchiv_sperre,steuerarchiv_einordnen,steuerarchiv_steuerfelder false" ] || schlecht "die Erweiterungen sind da und abgeschaltet"
+[ "$(archiv exec -T webserver printenv PAPERLESS_APPS PAPERLESS_AI_ENABLED | paste -sd' ')" = "steuerarchiv_sperre,steuerarchiv_einordnen,steuerarchiv_steuerfelder,steuerarchiv_hinweis false" ] || schlecht "die Erweiterungen sind da und abgeschaltet"
 einrichten >/dev/null || schlecht "Einrichten mit den Erweiterungen"
 { stand; belege; } | diff "$ARBEIT/vorher" - >&2 || schlecht "ohne Modell bleibt alles, wie es war"
 gut "ohne Modell ändern die Erweiterungen weder Ordnung noch vorhandene Belege"
@@ -86,7 +86,7 @@ lege_ab danach <<< "Musterfirma Dachdeckerei, Zweitschrift"
 finde Zweitschrift || schlecht "Beleg wird mit den Erweiterungen eingelesen"
 # Was sonst alle 15 Minuten läuft, sofort.
 # shellcheck disable=SC2016
-archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py shell -c "from steuerarchiv_einordnen import apps as a; from steuerarchiv_steuerfelder import apps as b; a.nachholen(); b.nachholen()"' >/dev/null 2>&1 || schlecht "Nachholen ohne Modell"
+archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py shell -c "from steuerarchiv_einordnen import apps as a; from steuerarchiv_steuerfelder import apps as b; from steuerarchiv_hinweis import apps as c; a.nachholen(); b.nachholen(); c.nachholen()"' >/dev/null 2>&1 || schlecht "Nachholen ohne Modell"
 wesentlich='{tags, notes, correspondent, document_type, felder: [.custom_fields[] | {field, value}] | sort_by(.field)}'
 erster=$(belege | jq -c ".[0] | $wesentlich")
 for _ in $(seq 15); do
