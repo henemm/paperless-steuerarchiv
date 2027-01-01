@@ -187,4 +187,24 @@ mcp pflegen <<< "$aendern"
 geht_nicht 0 "Ändern mit dem Schlüssel für lesen"
 beleg "$D" | diff "$ARBEIT/zurueck" - >&2 || schlecht "mit dem Schlüssel für lesen ändert sich nichts"
 gut "mit dem Schlüssel für lesen lehnt das Archiv jede Änderung ab, auch ohne Nur-Lesen-Schalter"
+
+# --- Abgleich mit dem Konto: Was das Archiv dafür herausgibt ---
+fuer_abgleich() {
+    # Wie scripts/abgleich.sh
+    # shellcheck disable=SC2016
+    archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && programm=$(cat) &&
+        exec s6-setuidgid paperless python3 manage.py shell --no-imports -c "$programm"' < scripts/abgleich_belege.py
+}
+absender=$(api correspondents/ --json '{"name":"Dachdeckerei Probe"}' | jq .id)
+api "documents/$D/" -X PATCH --json "{\"correspondent\":$absender}" >/dev/null || schlecht "Absender eintragen"
+# Ohne lesbares Datum trägt Paperless den Tag des Einlesens ein.
+V=$(api 'documents/?title__icontains=Stromvertrag' | jq '.results[0].id')
+api "documents/$V/" -X PATCH --json "$(api "documents/$V/" | jq '{created: .added[:10]}')" >/dev/null || schlecht "Tag des Einlesens eintragen"
+fuer_abgleich > "$ARBEIT/abgleich" || schlecht "das Archiv gibt die Belege für den Abgleich heraus"
+jq -e --argjson d "$D" --argjson v "$V" 'length == 10
+    and (.[] | select(.nummer == $d) | del(.text) == {nummer: $d, tag: "2025-09-18", betrag: "EUR1190.00", fach: "Handwerker und Haushaltshilfe", absender: "Dachdeckerei Probe", art: "Rechnung"}
+        and (.text | contains("Arbeitskosten 714,00 EUR")))
+    and (.[] | select(.nummer == $v) | .tag == null and .betrag == null and .fach == null and .absender == null and .art == "Vertrag")' "$ARBEIT/abgleich" >/dev/null ||
+    schlecht "Datum, Betrag, Fach, Absender, Art und Text stimmen ($(jq -c 'map(del(.text))' "$ARBEIT/abgleich"))"
+gut "für den Abgleich nennt das Archiv Datum, Betrag, Fach, Absender, Art und Text, und ein Tag des Einlesens gilt nicht als Datum"
 echo "Alle Prüfungen bestanden."

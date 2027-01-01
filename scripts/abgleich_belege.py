@@ -1,10 +1,14 @@
 """Gibt die Belege mit Datum, Betrag, Absender und Text als JSON aus, für den Abgleich. Läuft in Paperless, aufgerufen von abgleich.sh, und liest nur."""
 
 import json
+import sys
 
 from django.utils import timezone
 
 from documents.models import CustomFieldInstance, Document
+
+# Ohne den Wortlaut, denn der könnte aus einem Beleg stammen.
+sys.excepthook = lambda art, *_: print(f"ABGLEICH: Die Belege sind nicht lesbar ({art.__name__})", file=sys.stderr)
 
 
 def feld(beleg, name):

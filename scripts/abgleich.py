@@ -20,15 +20,17 @@ from itertools import combinations
 from typing import NamedTuple
 
 FRIST = 60
+RECHNUNGEN = ("Rechnung", "Bescheid")
 HANDWERK = "Handwerker und Haushaltshilfe"
 GELD = re.compile(r"(?<![\d.,])([-–−]\s?)?(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?![\d,]|\.\d|\s*%)")
 DATUM = re.compile(r"\b\d{1,2}\.\s?\d{1,2}\.\s?\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b")
 WERT = r"(?:\s*(?:nummer|nr|no)\b)?[\s.:#]{0,6}((?:[A-Z]{1,6}[-/. ]?)?\d+(?:[-/. ]?[A-Z]{0,3}\d+)*)"
+POSTLEITZAHL = re.compile(r"\b\d{5} (?=[A-ZÄÖÜ][a-zäöüß]{2})")
 RECHNUNG = re.compile(r"(?:rechnungs?|beleg|invoice)[- ]?(?:nummer|nr|no|number)\b" + WERT, re.I)
 KUNDE = re.compile(r"(?:(?:kunden|vertrags?|versicherungs(?:schein)?|mitglieds?|beitrags|steuer|objekt|policen)[- ]?(?:nummer|nr|konto)"
                    r"|kassenzeichen|aktenzeichen|buchungszeichen|gesch[äa]ftszeichen|vertragskonto)\b" + WERT, re.I)
 SKONTO = re.compile(r"(\d(?:[.,]\d{1,2})?)\s*%\s*skonto|skonto\D{0,20}(\d(?:[.,]\d{1,2})?)\s*%", re.I)
-ERSTATTUNG = re.compile(r"erstatt|gutschrift|credit note|guthaben|r[üu]ckzahlung|auszahlung", re.I)
+ERSTATTUNG = re.compile(r"erstatt|gutschrift(?! auf)|credit note|guthaben|r[üu]ckzahlung|auszahlung", re.I)
 DARLEHEN = re.compile(r"darlehe?n|tilgung", re.I)
 # Rechtsformen und Wörter, die in vielen Namen stehen, unterscheiden niemanden.
 ALLERWELT = set("gmbh mbh ag kg kgaa ohg ug gbr eg ev se co inh und and der die das den dem des fur von vom zu zum zur im in am an bei mit dr med dent prof "
@@ -63,9 +65,9 @@ class Treffer(NamedTuple):
 
 @lru_cache(maxsize=None)
 def woerter(text):
-    """Ohne Umlaute, Akzente und Groß- und Kleinschreibung: „Müßig“ und „MUESSIG“ sind dasselbe Wort."""
-    text = "".join(z for z in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(z))
-    return tuple(re.findall(r"[a-z0-9]+", re.sub("([aou])e", r"\1", text)))
+    """Ohne Akzente, Groß- und Kleinschreibung: „Müßig“ und „MUESSIG“ sind dasselbe Wort, „Bauer“ und „Baur“ nicht."""
+    text = unicodedata.normalize("NFC", text).casefold().translate({ord("ä"): "ae", ord("ö"): "oe", ord("ü"): "ue"})
+    return tuple(re.findall(r"[a-z0-9]+", "".join(z for z in unicodedata.normalize("NFKD", text) if not unicodedata.combining(z))))
 
 
 @lru_cache(maxsize=None)
@@ -75,21 +77,33 @@ def rufname(absender):
 
 @lru_cache(maxsize=None)
 def nennt(absender, zahlung):
-    """Mehr als die Hälfte der unterscheidenden Wörter steht ganz in der Zahlung, oder der Name steht dort zusammengeschrieben."""
-    name, ziel = rufname(absender), woerter(f"{zahlung.name} {zahlung.zweck}")
-    return bool(name) and (2 * len(set(name) & set(ziel)) > len(name) or "".join(name) in {*ziel, *map("".join, zip(ziel, ziel[1:]))})
+    """Alle unterscheidenden Wörter stehen in der Zahlung, auch zusammengeschrieben. Ein einzelnes Wort muss der ganze Name sein,
+    und der Absender darf mehr Wörter haben, etwa einen Titel."""
+    name, empfaenger, ziel = rufname(absender), rufname(zahlung.name), woerter(f"{zahlung.name} {zahlung.zweck}")
+    if len(name) < 2:
+        return bool(name) and name == empfaenger
+    if len(empfaenger) > 1 and set(empfaenger) <= set(name):
+        return True
+    return set(name) <= set(ziel) or "".join(name) in {*ziel, *map("".join, zip(ziel, ziel[1:]))}
 
 
 @lru_cache(maxsize=None)
 def nummern(text, muster):
-    """Suchmuster für die Nummern hinter einer Bezeichnung, mit beliebigen Trennzeichen zwischen den Ziffern."""
-    roh = {re.sub(r"[^A-Z0-9]", "", n.upper()) for n in muster.findall(DATUM.sub(" | ", text))}
-    gut = [n for n in roh if len(n) >= 5 and sum(z.isdigit() for z in n) >= 4]
-    return tuple(re.compile(r"(?<![A-Z0-9])" * n[0].isalpha() + r"(?<!\d)" + r"[\s./-]*".join(n) + r"(?!\d)", re.I) for n in gut)
+    """Je Nummer hinter einer Bezeichnung zwei Suchmuster: genau diese, und jede andere derselben Form. Trennzeichen dürfen nur an ihren Nahtstellen abweichen."""
+    funde = {tuple(re.findall(r"[A-Z]+|\d+", n.upper())) for n in muster.findall(POSTLEITZAHL.sub(" | ", DATUM.sub(" | ", text)))}
+    gut = [n for n in funde if len("".join(n)) >= 5 and sum(z.isdigit() for z in "".join(n)) >= 4]
+    return tuple(tuple(re.compile(r"(?<![A-Z0-9])(?<!\d[-/.])" + r"[\s./-]*".join(teile) + r"(?![-/.]?\d)", re.I)
+                       for teile in (n, [re.sub(r"\d", r"\\d", t) for t in n])) for n in gut)
 
 
 def traegt(zahlung, muster):
-    return any(m.search(zahlung.zweck) for m in muster)
+    return any(genau.search(zahlung.zweck) for genau, _ in muster)
+
+
+def widerspricht(beleg, zahlung):
+    """Die Zahlung nennt eine andere Nummer derselben Form, gehört also wohl zu einer anderen Rechnung oder einem anderen Vertrag."""
+    muster = nummern(beleg.text, RECHNUNG) + nummern(beleg.text, KUNDE)
+    return not traegt(zahlung, muster) and any(form.search(DATUM.sub(" | ", zahlung.zweck)) for _, form in muster)
 
 
 def zwischen(beleg, zahlung, von, bis):
@@ -102,9 +116,10 @@ def erlaubt(beleg, zahlung):
 
 
 def einmalig(beleg, gleiche, passt):
-    """Zahlungen in der Frist. Kommt dieselbe kurz davor oder danach noch einmal vor, ist es wohl ein Dauerauftrag und keine ist sicher."""
+    """Zahlungen in der Frist. Kommt dieselbe kurz davor oder danach noch einmal vor, ist es wohl ein Dauerauftrag und keine ist sicher.
+    Ein Beleg ohne Datum bekommt alle und keine sicher, denn er kann einem anderen die Zahlung streitig machen."""
     passende = [z for z in gleiche if passt(z)]
-    return [z for z in passende if zwischen(beleg, z, 0, FRIST)], sum(zwischen(beleg, z, -45, FRIST + 45) for z in passende) == 1
+    return [z for z in passende if beleg.tag is None or zwischen(beleg, z, 0, FRIST)], sum(zwischen(beleg, z, -45, FRIST + 45) for z in passende) == 1
 
 
 def per_nummer(beleg, gleiche):
@@ -155,7 +170,7 @@ def vorschlag(beleg, gleiche, frei, offene):
     nach_nummer = per_nummer(beleg, gleiche)
     genau, einmal = nach_nummer if nach_nummer[0] else einmalig(beleg, gleiche, lambda z: nennt(beleg.absender, z))
     if genau:
-        grund = ("mehrere Treffer" if len(genau) > 1 else "wiederkehrender Betrag" if not einmal
+        grund = ("ohne Belegdatum" if beleg.tag is None else "andere Nummer" if widerspricht(beleg, genau[0]) else "mehrere Treffer" if len(genau) > 1 else "wiederkehrender Betrag" if not einmal
                  else "Eingang ohne Nummer" if genau[0].eingang and not nach_nummer[0] else "zwei Belege für eine Zahlung")
         return Treffer(3, grund, tuple(genau))
     namentlich = [z for z in frei if not z.eingang and zwischen(beleg, z, 0, 400) and nennt(beleg.absender, z)]
@@ -177,7 +192,7 @@ def ordne(belege, umsaetze):
     sicher = {n: Treffer(1, "Nummer", (z,)) for n, z in eindeutige({n: per_nummer(b, gleiche[n]) for n, b in mit.items()}).items()}
     namen = {n: einmalig(b, gleiche[n], lambda z, b=b: nennt(b.absender, z)) for n, b in mit.items() if n not in sicher}
     vergeben = {t.zahlungen[0].nummer for t in sicher.values()}
-    sicher |= {n: Treffer(2, "Name", (z,)) for n, z in eindeutige(namen).items() if z.nummer not in vergeben and not z.eingang}
+    sicher |= {n: Treffer(2, "Name", (z,)) for n, z in eindeutige(namen).items() if z.nummer not in vergeben and not z.eingang and not widerspricht(mit[n], z)}
     vergeben = {t.zahlungen[0].nummer for t in sicher.values()}
     frei = {z: None for z in umsaetze if z.nummer not in vergeben}
     offene = [b for n, b in mit.items() if n not in sicher]
@@ -185,8 +200,8 @@ def ordne(belege, umsaetze):
 
 
 def nulllinie(belege, umsaetze):
-    """Zum Vergleich: nur Betrag und Frist, entschieden bei genau einer Zahlung."""
-    passend = {b.nummer: [z for z in umsaetze if z.betrag == b.betrag and zwischen(b, z, 0, FRIST)] for b in belege if b.betrag}
+    """Zum Vergleich: nur Betrag samt Richtung und Frist, entschieden bei genau einer Zahlung."""
+    passend = {b.nummer: [z for z in umsaetze if z.betrag == b.betrag and erlaubt(b, z) and zwischen(b, z, 0, FRIST)] for b in belege if b.betrag}
     return {n: zahlungen[0] for n, zahlungen in passend.items() if len(zahlungen) == 1}
 
 
@@ -194,10 +209,10 @@ def cent(ganze, rest):
     return int(ganze.replace(".", "") + rest)
 
 
-def ist_auszug(text):
-    """Früher als Nachweis abgelegte Umsatzlisten einer Bank: fast nur Abgänge, und dazu Tage. Die fehlen auf einer Gutschrift."""
-    minus = [bool(vorn) for vorn, _, _ in GELD.findall(text)]
-    return sum(minus) >= 5 and sum(minus) >= 0.6 * len(minus) and 2 * len(re.findall(r"\b\d{1,2}\.\s?\d{1,2}\.", text)) >= sum(minus)
+def ist_auszug(beleg):
+    """Früher als Nachweis abgelegte Umsatzlisten einer Bank: fast nur Abgänge. Auch Abrechnungen mit Abschlägen sehen so aus, sie sind aber als Rechnung eingeordnet."""
+    minus = [bool(vorn) for vorn, _, _ in GELD.findall(beleg.text)]
+    return beleg.art not in RECHNUNGEN and sum(minus) >= 5 and sum(minus) >= 0.6 * len(minus)
 
 
 def weiterlaufende(auszuege, umsaetze):
@@ -224,13 +239,15 @@ def lies_umsaetze(pfad):
 
 
 def zeige(belege, umsaetze):
-    auszuege = [b for b in belege if ist_auszug(b.text)]
+    auszuege = [b for b in belege if ist_auszug(b)]
     andere = [b for b in belege if b not in auszuege]
-    rechnungen = [b for b in andere if b.art in ("Rechnung", "Bescheid")]
+    rechnungen = [b for b in andere if b.art in RECHNUNGEN]
     beginn = min((z.buchung for z in umsaetze), default=date.max)
     frueher = [b for b in rechnungen if b.betrag and b.tag and b.tag < beginn]
     zaehlt = [b for b in rechnungen if b.betrag and b not in frueher]
-    treffer, null = ordne(zaehlt, umsaetze), nulllinie(zaehlt, umsaetze)
+    # Auch ein früherer Beleg kann die Zahlung wollen, deshalb ordnet der Abgleich alle und zählt danach.
+    alle, null = ordne(rechnungen, umsaetze), nulllinie(zaehlt, umsaetze)
+    treffer = {b.nummer: alle[b.nummer] for b in zaehlt}
 
     print(f"{'':36}{'Belege':>10}{'Stufe 1':>10}{'Stufe 2':>10}{'unklar':>10}{'keine':>10}{'Nulllinie':>11}")
     for name, gruppe in (("Rechnungen und Bescheide", zaehlt), (f"davon {HANDWERK}", [b for b in zaehlt if b.fach == HANDWERK]),
@@ -250,7 +267,7 @@ def zeige(belege, umsaetze):
     sicher = {z.nummer for t in treffer.values() if t.stufe in (1, 2) for z in t.zahlungen}
     wechsel = [z for z in umsaetze if z.buchung.year != z.wert.year]
     zahlen({"Zahlungen über den Jahreswechsel (Buchung und Wertstellung)": len(wechsel), "davon einem Beleg zugeordnet": sum(z.nummer in sicher for z in wechsel),
-            "Zahlungen vom 22.12. bis 10.01.": sum((z.buchung.month, z.buchung.day) >= (12, 22) or (z.buchung.month, z.buchung.day) <= (1, 10) for z in umsaetze),
+            "Umsätze vom 22.12. bis 10.01.": sum((z.buchung.month, z.buchung.day) >= (12, 22) or (z.buchung.month, z.buchung.day) <= (1, 10) for z in umsaetze),
             "Eingänge aus Darlehen, keine Einnahme": sum(z.eingang and bool(DARLEHEN.search(z.zweck)) for z in umsaetze),
             "Empfänger aus Kontoumsätzen, die weiterlaufen": len(weiterlaufende(auszuege, umsaetze))})
 

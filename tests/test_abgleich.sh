@@ -57,6 +57,11 @@ kunde = "Kundennummer 4711 0815"
 erwarte("Kundennummer", [beleg(text=kunde)], [zahlung(zweck="KD 47110815", **fremd)], (1,))
 erwarte("Kundennummer, jeden Monat derselbe Betrag", [beleg(text=kunde)],
         [zahlung(n, tage=5 + 30 * n, zweck="KD 47110815", **fremd) for n in range(3)], (3,))
+for tage, stufe in ((-32, 0), (-31, 1), (400, 1), (401, 0)):
+    erwarte(f"Rechnungsnummer, Zahlung nach {tage} Tagen", [beleg()], [zahlung(tage=tage, zweck="RE-2031-0815", **fremd)], (stufe,))
+erwarte("Nummer mit angehängter Stelle", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck="123456-2", **fremd)], (3,))
+erwarte("Nummer aus lauter Bruchstücken", [beleg(text="Rechnungsnummer: 20310399")], [zahlung(zweck="20 31 03 99", **fremd)], (3,))
+erwarte("Postleitzahl nach leerem Feld", [beleg(text="Kundennummer:\n12345 Musterstadt")], [zahlung(zweck="12345 Musterstadt", **fremd)], (3,))
 gut("Stufe 1 braucht gleichen Betrag und eine ganze Rechnungs- oder Kundennummer")
 
 # --- Stufe 2: Betrag, Name, Zeitraum, beides einmalig ---
@@ -67,6 +72,13 @@ erwarte("Name nur im Verwendungszweck", [beleg(**ohne)], [zahlung(name="Zahldien
 erwarte("nur die Rechtsform ist gleich", [beleg(absender="Blau GmbH", **ohne)], [zahlung(name="Rot GmbH")], (3,))
 erwarte("ein Wort von zweien reicht nicht", [beleg(absender="Stadtwerke Musterstadt", **ohne)], [zahlung(name="Zahnarzt Musterstadt")], (3,))
 erwarte("ein Wort im anderen", [beleg(absender="Rose", **ohne)], [zahlung(name="Roseneck")], (3,))
+for absender, name in (("Sparkasse Bad Musterstadt", "Stadtkasse Bad Musterstadt"), ("Dr. Müller", "Klaus Müller"), ("Bauer", "Baur"), ("Erika Bauer", "Bauer")):
+    erwarte(f"{absender} ist nicht {name}", [beleg(absender=absender, **ohne)], [zahlung(name=name)], (3, (1,), "ohne Name"))
+erwarte("Titel und Beruf nur auf dem Beleg", [beleg(absender="Dr. med. Erika Muster, Zahnärztin", **ohne)], [zahlung(name="Erika Muster")], (2,))
+erwarte("nur Allerweltswörter mehr", [beleg(absender="Deutsche Blau GmbH", **ohne)], [zahlung(name="Blau")], (2,))
+erwarte("zusammengeschrieben", [beleg(absender="Grün Garten", **ohne)], [zahlung(name="GRUENGARTEN")], (2,))
+erwarte("Rechnungsnummer einer anderen Rechnung", [beleg()], [zahlung(zweck="RE-2031-0999")], (3, (1,), "andere Nummer"))
+erwarte("Kundennummer eines anderen Vertrags", [beleg(text="Kundennummer 111111")], [zahlung(zweck="KD 222222")], (3, (1,), "andere Nummer"))
 erwarte("am 60. Tag", [beleg(**ohne)], [zahlung(tage=60)], (2,))
 erwarte("am 61. Tag", [beleg(**ohne)], [zahlung(tage=61)], (0,))
 erwarte("vor dem Beleg", [beleg(**ohne)], [zahlung(tage=-1)], (0,))
@@ -78,7 +90,9 @@ erwarte("monatlich gleicher Betrag", [beleg(**ohne)], [zahlung(1, tage=-1), zahl
 erwarte("Foto derselben Rechnung", [beleg(1), beleg(2, **ohne)], [zahlung(1, zweck="RE-2031-0815"), zahlung(2, tage=35)], (1, (1,)), (3,))
 erwarte("dieselbe Rechnung zweimal", [beleg(1), beleg(2)], [zahlung(zweck="RE-2031-0815")], (3,), (3,))
 erwarte("ohne Absender", [beleg(absender=None, **ohne)], [zahlung()], (3, (1,), "ohne Name"))
-erwarte("ohne Datum", [beleg(tag=None, **ohne)], [zahlung()], (0,))
+erwarte("Zahlung schon über die Nummer vergeben", [beleg(1), beleg(2, **ohne)], [zahlung(zweck="RE-2031-0815")], (1, (1,)), (3, (1,), "zwei Belege für eine Zahlung"))
+erwarte("ohne Datum", [beleg(tag=None, **ohne)], [zahlung()], (3, (1,), "ohne Belegdatum"))
+erwarte("ein Beleg ohne Datum will dieselbe Zahlung", [beleg(1, **ohne), beleg(2, tag=None, **ohne)], [zahlung()], (3, (1,)), (3, (1,)))
 erwarte("ohne Datum, mit Rechnungsnummer", [beleg(tag=None)], [zahlung(zweck="RE-2031-0815")], (1,))
 erwarte("ohne Betrag", [beleg(betrag=None)], [zahlung(zweck="RE-2031-0815")], (0,))
 gut("Stufe 2 braucht Betrag, Name und Zeitraum, und beides nur einmal")
@@ -89,6 +103,8 @@ erwarte("Erstattung", [beleg(text="Ihre Erstattung")], [zahlung(eingang=True)], 
 erwarte("Gutschrift auf Englisch", [beleg(text="Credit note")], [zahlung(eingang=True)], (3, (1,), "Eingang ohne Nummer"))
 erwarte("Erstattung mit Nummer", [beleg(text="Erstattung zu Kassenzeichen 99887766")], [zahlung(eingang=True, zweck="99887766")], (1,))
 erwarte("Rückzahlung eines Darlehens", [beleg(text="Erstattung")], [zahlung(eingang=True, zweck="Rückzahlung Darlehen Rate 3")], (0,))
+erwarte("Gutschrift auf dem Konto des Absenders", [beleg(text="Zahlbar bis zur Gutschrift auf unserem Konto. Rechnungsnummer: RE-2031-0815")],
+        [zahlung(eingang=True, zweck="RE-2031-0815")], (0,))
 gut("Eingänge sind nie ohne Nummer sicher, die Rückzahlung eines Darlehens ist keine Einnahme")
 
 # --- Stufe 3: Skonto, Abschläge, Sammelzahlung ---
@@ -112,13 +128,15 @@ gut("Skonto, Abschläge und Sammelzahlungen bleiben Vorschläge, und die Summe m
 null = abgleich.nulllinie([beleg(**ohne)], [zahlung(**fremd)])
 pruefe({n: z.nummer for n, z in null.items()} == {1: 1}, "die Nulllinie nimmt Betrag und Zeitraum")
 pruefe(not abgleich.nulllinie([beleg(**ohne)], [zahlung(1), zahlung(2, **fremd)]), "die Nulllinie ist nur mit einer Zahlung entschieden")
-gut("die Nulllinie kennt nur Betrag und Zeitraum")
+pruefe(not abgleich.nulllinie([beleg(**ohne)], [zahlung(eingang=True)]), "ein Eingang bezahlt auch in der Nulllinie keine Rechnung")
+gut("die Nulllinie kennt nur Betrag, Richtung und Zeitraum")
 
 # --- Abgelegte Kontoumsätze ---
 auszug = "Beispielbank, Umsätze\n01.03.2031 Kiosk -3,00 €\n" + "\n".join(f"0{m}.03.2031 Gärtnerei Grün -{m}0,00 €" for m in range(1, 8))
-pruefe(abgleich.ist_auszug(auszug) and not abgleich.ist_auszug("Rechnung\n100,00 €\n-5,00 €\n95,00 €"), "Kontoumsätze sind erkennbar")
-gutschrift = "Gutschrift vom 10.03.2031\n" + "\n".join(f"Posten {n} -{n}0,00" for n in range(1, 8))
-pruefe(not abgleich.ist_auszug(gutschrift), "eine Gutschrift mit Abzügen ist kein Kontoumsatz, dort fehlt der Tag je Zeile")
+pruefe(abgleich.ist_auszug(beleg(text=auszug, art="Sonstiges")) and abgleich.ist_auszug(beleg(text=auszug, art=None)), "Kontoumsätze sind erkennbar")
+pruefe(not abgleich.ist_auszug(beleg(text="Nachweis\n100,00 €\n-5,00 €\n95,00 €", art="Sonstiges")), "einzelne Abzüge machen keinen Kontoumsatz")
+for art in ("Rechnung", "Bescheid"):
+    pruefe(not abgleich.ist_auszug(beleg(text=auszug, art=art)), f"{art} mit vielen Abschlägen ist kein Kontoumsatz")
 gut("früher abgelegte Kontoumsätze zählen nicht als Rechnung")
 
 # --- Der ganze Lauf über die Ablage der Bankverbindung ---
@@ -126,9 +144,9 @@ ablage.ORDNER = arbeit
 ablage.richte_ein()
 
 
-def roh(nummer, tag, wert, betrag, name, zweck, richtung="DBIT"):
+def roh(nummer, tag, wert, betrag, name, zweck, richtung="DBIT", waehrung="EUR"):
     ich, andere = ("debtor", "creditor") if richtung == "DBIT" else ("creditor", "debtor")
-    return {"booking_date": tag, "value_date": wert, "transaction_amount": {"amount": betrag, "currency": "EUR"}, "credit_debit_indicator": richtung,
+    return {"booking_date": tag, "value_date": wert, "transaction_amount": {"amount": betrag, "currency": waehrung}, "credit_debit_indicator": richtung,
             "entry_reference": f"R{nummer}", "remittance_information": [zweck], ich: {"name": "Erika Beispiel"}, andere: {"name": name}}
 
 
@@ -138,6 +156,8 @@ lieferung = [
     roh(3, "2032-01-02", "2031-12-31", "45.5", "Töpferei Lehm", ""),
     roh(4, "2031-06-01", "2031-06-01", "70.00", "Gärtnerei Grün", ""),
     roh(5, "2031-07-01", "2031-07-01", "1000.00", "Beispiel Firma", "Tilgung Darlehen", "CRDT"),
+    roh(6, "2030-02-10", "2030-02-10", "12.00", "Töpferei Lehm", ""),
+    roh(7, "2031-05-10", "2031-05-10", "33.00", "Töpferei Lehm", "", waehrung="USD"),
 ]
 with ablage.ablage() as db:
     db.execute("INSERT INTO konten VALUES ('k', 'u', 0, NULL, '{}')")
@@ -158,18 +178,21 @@ belege = [
     eintrag(906, "2031-12-01", None, "Beispielbank", "Sonstiges", text=auszug),
     eintrag(907, "2031-05-01", "USD45.50", "Töpferei Lehm"),
     eintrag(908, "2031-05-01", "EUR33.00", "Kita", "Bescheinigung"),
+    # Der erste liegt vor dem ältesten Umsatz und zählt nicht, macht dem zweiten aber die Zahlung streitig.
+    eintrag(909, "2030-01-20", "EUR12.00", "Töpferei Lehm"),
+    eintrag(910, "2030-02-05", "EUR12.00", "Töpferei Lehm"),
 ]
 vorher = (arbeit / "umsaetze.sqlite").read_bytes()
 lauf = subprocess.run([sys.executable, "scripts/abgleich.py", str(arbeit / "umsaetze.sqlite")], input=json.dumps(belege), capture_output=True, text=True)
 pruefe(lauf.returncode == 0, f"der Befehl läuft ({lauf.stderr})")
 ausgabe = {z.rsplit(None, 1)[0].strip(): z.split()[-1] for z in lauf.stdout.splitlines() if z.strip() and z.split()[-1].isdigit()}
-soll = {"abgelegte Kontoumsätze": 1, "vor dem ältesten Umsatz": 1, "ohne Betrag in Euro": 2, "andere Unterlagen mit Betrag": 1,
+soll = {"abgelegte Kontoumsätze": 1, "vor dem ältesten Umsatz": 2, "ohne Betrag in Euro": 2, "andere Unterlagen mit Betrag": 1,
         "Zahlungen über den Jahreswechsel (Buchung und Wertstellung)": 1, "davon einem Beleg zugeordnet": 1,
-        "Zahlungen vom 22.12. bis 10.01.": 1, "Eingänge aus Darlehen, keine Einnahme": 1, "Empfänger aus Kontoumsätzen, die weiterlaufen": 1}
+        "Umsätze vom 22.12. bis 10.01.": 1, "Eingänge aus Darlehen, keine Einnahme": 1, "Empfänger aus Kontoumsätzen, die weiterlaufen": 1}
 for name, zahl in soll.items():
     pruefe(ausgabe.get(name) == str(zahl), f"{name}: {zahl} ({lauf.stdout})")
 zeile = {z.split("  ")[0].strip(): z.split()[-6:] for z in lauf.stdout.splitlines()}
-pruefe(zeile["Rechnungen und Bescheide"] == ["3", "1", "1", "0", "1", "2"], f"Stufen ({lauf.stdout})")
+pruefe(zeile["Rechnungen und Bescheide"] == ["4", "1", "1", "1", "1", "3"], f"Stufen ({lauf.stdout})")
 pruefe(zeile["davon Handwerker und Haushaltshilfe"] == ["1", "1", "0", "0", "0", "1"], f"Handwerker getrennt ({lauf.stdout})")
 for wort in ("Maler", "Lehm", "Grün", "Erika", "119", "45", "0815", "901", "2031"):
     pruefe(wort not in lauf.stdout + lauf.stderr, f"die Ausgabe nennt nur Zahlen, nicht {wort}")
