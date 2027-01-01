@@ -437,14 +437,15 @@ ablage.richte_ein()
 pruefe(len(bestand()) == 250, "auch wenn das Wiederherstellen beim ersten Mal abbricht")
 
 
-def befehl():
+def befehl(name="abrufen"):
     ausgabe = io.StringIO()
-    sys.argv = ["bank.py", "abrufen"]
+    sys.argv = ["bank.py", name]
     try:
         with contextlib.redirect_stdout(ausgabe), contextlib.redirect_stderr(ausgabe):
             runpy.run_path("bank/bank.py", run_name="__main__")
     except SystemExit as ende:
         return ausgabe.getvalue(), int(ende.code)
+    return ausgabe.getvalue(), 0
 
 
 def merke(**werte):
@@ -463,4 +464,21 @@ ersatz.stoerungen = {1: (400, {"error": "Konto DE00 gesperrt", "message": "DE00 
 pruefe(befehl() == (f"HTTP_400 {ende} -\n", 1), "Texte des Anbieters bleiben draußen, der Befehl endet mit Fehler")
 merke(sitzung=None)
 pruefe(befehl() == ("NICHT_VERBUNDEN 0 -\n", 1), "ohne Verbindung sagt er das")
+
+# --- Stand für eine Überwachung ---
+ersatz.leere()
+merke(stoerung="EXPIRED_SESSION")
+pruefe(befehl("stand") == ("GETRENNT 0\n", 0), "der Stand ohne Verbindung")
+merke(sitzung={"id": "sitzung-1", "bis": ende}, stoerung="ASPSP_ERROR")
+with ablage.allein():
+    pruefe(befehl("stand") == (f"VERBUNDEN {ende}\n", 0), "der Stand mit Verbindung, auch gestört und während eines Abrufs")
+for kennung in sorted(anbieter.BEENDET):
+    merke(stoerung=kennung)
+    pruefe(befehl("stand") == (f"BEENDET {ende}\n", 0), f"der Stand nach dem Ende der Zustimmung ({kennung})")
+merke(sitzung={"id": "sitzung-1", "bis": time.time() - 60}, stoerung=None)
+pruefe(befehl("stand")[0].startswith("BEENDET "), "abgelaufen gilt sofort als beendet, nicht erst nach dem nächsten Abruf")
+pruefe(not ersatz.aufrufe, "der Stand kostet keinen Aufruf beim Anbieter")
+(ablage.ORDNER / "umsaetze.sqlite").unlink()
+pruefe(befehl("stand") == ("", 1) and not (ablage.ORDNER / "umsaetze.sqlite").exists(),
+       "ohne Ablage endet er mit Fehler und legt keine leere an, die das Wiederherstellen aus der Kopie verhindern würde")
 PY
