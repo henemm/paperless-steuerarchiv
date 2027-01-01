@@ -216,7 +216,8 @@ einrichten() {
             bank="Die Bankverbindung lässt sich nicht bauen, Grund siehe oben. Danach noch einmal einrichten"
     fi
     install -D -m 755 scripts/dienst.sh "$ZIEL/dienst.sh"
-    install -m 755 scripts/sicherung.sh scripts/bank.sh "$ZIEL/"
+    install -m 755 scripts/sicherung.sh scripts/bank.sh scripts/abgleich.sh "$ZIEL/"
+    install -m 644 scripts/abgleich.py scripts/abgleich_belege.py scripts/zahlungen.py "$ZIEL/"
     install -m 644 compose.yaml compose.claude.yaml compose.vermittler.yaml compose.bank.yaml "$ZIEL/"
     install -d -m 755 "$ZIEL/sperre" "$ZIEL/einordnen" "$ZIEL/steuerfelder" "$ZIEL/hinweis"
     install -m 644 sperre/*.py "$ZIEL/sperre/"

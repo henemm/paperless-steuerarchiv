@@ -160,6 +160,71 @@ ruft_ab gestoert ''
 [ ! -e "$STAND/bank-stoerung.gemeldet" ] || schlecht "ohne Programm des Betreibers gilt nichts als gemeldet"
 gut "ohne Programm des Betreibers läuft der Abruf trotzdem durch"
 
+# --- Zahlungen eintragen, nach jedem gelungenen Abruf ---
+# bank.sh ruft das Eintragen neben sich auf, hier stellt es ein kleines Programm nach.
+cat > "$ARCHIV_MELDEN" <<'SH'
+#!/bin/sh
+echo "$1" >> "$ARBEIT/meldungen"
+SH
+mkdir "$ARBEIT/installiert"
+cp scripts/bank.sh "$ARBEIT/installiert/"
+cat > "$ARBEIT/installiert/abgleich.sh" <<'SH'
+#!/bin/sh
+echo "$*" >> "$ARBEIT/aufrufe"
+cat "$ARBEIT/eintraege"
+[ ! -e "$ARBEIT/kaputt" ] || { echo "ABGLEICH: erfundener Grund" >&2; exit 1; }
+SH
+chmod +x "$ARCHIV_MELDEN" "$ARBEIT/installiert/abgleich.sh"
+traegt_ein() {
+    local ende=gut
+    "$ARBEIT/installiert/bank.sh" eintragen > "$ARBEIT/ausgabe" 2>&1 || ende=gestoert
+    [ "$ende" = "$1" ] || schlecht "das Eintragen endet $1, war $ende: $(cat "$ARBEIT/ausgabe")"
+}
+protokoll() { [ "$(cat "$ARBEIT/ausgabe")" = "$1" ] || schlecht "im Protokoll steht „$1“: $(cat "$ARBEIT/ausgabe")"; }
+: > "$MELDUNGEN"
+: > "$ARBEIT/eintraege"
+rm -f "$STAND"/bank-*
+echo probe > "$ARBEIT/container"
+traegt_ein gut
+[ ! -e "$ARBEIT/aufrufe" ] || schlecht "ohne verbundene Bank wird nichts eingetragen"
+ruft_ab gut "OK $SPAETER -"
+printf '%s\n' "Beleg 7: eingetragen: Zahlungsdatum" "Zahlungsdatum eingetragen: 1 (Beleg 7)" "Zahlungsart steht schon da: 2 (Beleg 4, 7)" > "$ARBEIT/eintraege"
+traegt_ein gut
+[ "$(cat "$ARBEIT/aufrufe")" = eintragen ] || schlecht "eingetragen wird ohne Belegnummern, sonst käme Zurückgenommenes wieder: $(cat "$ARBEIT/aufrufe")"
+protokoll "Beleg 7: eingetragen: Zahlungsdatum"
+echo "Zahlungsart steht schon da: 2 (Beleg 4, 7)" > "$ARBEIT/eintraege"
+traegt_ein gut
+protokoll "Keine neue Zahlung."
+printf '%s\n' "eingetragen, aber nicht mehr sicher, bitte prüfen: 1 (Beleg 7)" "Zahlungsdatum steht schon da, aber anders, bitte prüfen: 1 (Beleg 9)" > "$ARBEIT/eintraege"
+traegt_ein gut
+protokoll "$(cat "$ARBEIT/eintraege")"
+gemeldet 0 "gelungenes Eintragen meldet nichts"
+gut "nach dem Abruf wird eingetragen, das Protokoll nennt nur Neues und Unsicheres"
+
+touch "$ARBEIT/kaputt"
+echo "Beleg 8: eingetragen: Zahlungsdatum" > "$ARBEIT/eintraege"
+traegt_ein gestoert
+grep -q "erfundener Grund" "$ARBEIT/ausgabe" || schlecht "das Protokoll nennt den Grund: $(cat "$ARBEIT/ausgabe")"
+grep -q "^Beleg 8" "$ARBEIT/ausgabe" || schlecht "auch was vor dem Fehler eingetragen wurde, steht im Protokoll: $(cat "$ARBEIT/ausgabe")"
+gemeldet 0 "am ersten Tag gibt es noch keine Meldung"
+echo $((EPOCHSECONDS - 47 * 3600)) > "$STAND/bank-zahlungen"
+ruft_ab gut "OK $SPAETER -"
+traegt_ein gestoert
+traegt_ein gestoert
+gemeldet 1 "am dritten Tag genau eine Meldung, der gelungene Abruf setzt die Frist nicht zurück"
+nennt "Zahlungen"
+rm "$ARBEIT/kaputt"
+traegt_ein gut
+[ -z "$(find "$STAND" -name 'bank-zahlungen*')" ] || schlecht "nach gelungenem Eintragen ist die Störung vorbei"
+touch "$ARBEIT/kaputt"
+traegt_ein gestoert
+gemeldet 1 "eine neue Störung zählt von vorn"
+ruft_ab gut "NICHT_VERBUNDEN 0 -"
+traegt_ein gut
+[ -z "$(find "$STAND" -type f)" ] || schlecht "ohne Verbindung bleibt nichts zu überwachen: $(find "$STAND" -type f)"
+rm "$ARCHIV_MELDEN"
+gut "scheitert das Eintragen, kommt am dritten Tag eine Meldung, und der Abruf bleibt davon unberührt"
+
 # --- Schlüssel für den Anbieter ---
 DATEN=$ARBEIT/daten
 GEHEIM=$DATEN/geheimnisse/bank
