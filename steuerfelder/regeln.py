@@ -19,7 +19,16 @@ KEINE_SUMME = re.compile(r"netto|skonto|enthalten|zwischensumme|restbetrag|absch
 LOHN = re.compile(r"lohnanteil|lohnkosten|arbeitskosten|lohn- (?:und|,)|arbeits- (?:und|,)|§\s?35a", re.I)
 GEZAHLT = re.compile(r"abgebucht|abbuchung|eingezogen|einzug|bezahlt|gezahlt|zahlung (?:vom|am|erhalten|erfolgt)|(?:geldspende|zuwendung) vom|tag der zuwendung|belastet|dankend erhalten|(?:buchen|ziehen) wir|\bpaid\b", re.I)
 ZEITRAUM = re.compile(r"zeitraum|\d\s*(?:-|–|bis)\s*\d{1,2}\.\s?\d{1,2}\.", re.I)
-FRIST = re.compile(r"\bbis\b|spätestens|fällig|kündbar|kündigung|einspruch|zahlungsziel", re.I)
+KEINE_ZAHLUNG = re.compile(r"\bbis\b|spätestens|fällig|kündbar|kündigung|einspruch|zahlungsziel", re.I)
+# Eine Frist ist nur, was ohne Handeln verfällt. Ein Zahlungsziel ist keine.
+TERMIN = re.compile(r"kündbar|kündigung|kündigen|gekündigt werden|einspr[uü]ch|widerspr[uü]ch|einzureichen|einreich|abgabefrist|abgabe bis|abzugeben|vorzulegen"
+                    r"|widerrufen|widerrufsfrist|stornier|rücktritt|zurücktreten|anmeldung|\bantrag\b|\bklage\b|\breichen sie\b|\bgeben sie\b.*\bab\b", re.I)
+SPAETESTENS = re.compile(r"\bbis\b|spätestens|frist|kündbar|kündigungstermin", re.I)
+ZAHLEN = re.compile(r"zahl(?:bar|en|ung)|begleich|überweis|fällig|skonto|\babzug\b|\bpayment\b|\bdue\b", re.I)
+# Breiter als TERMIN: Was davon in der Nähe steht, schützt einen Tag davor, als Zahlungsziel aus dem Archiv zu gehen.
+SCHUTZ = re.compile(
+    r"k(?:ü|ue?)nd(?:ig|bar)|einspr[uü]ch|widerspr|widerruf|klage\b|antrag|beantrag|erklärung|einreich|einzureich|\breichen sie|abgabe|abzugeben|vorzulegen"
+    r"|verlänger|rücktritt|zurück(?:zu)?tret|storn|beende|anmeldung|wahlrecht|\bformular|\bcancel|\bobject|\bappeal|tax return|\bsubmit", re.I)
 ARTEN = [(name, re.compile(muster, re.I)) for name, muster in (
     ("Lastschrift", r"lastschrift|abgebucht|abbuch|eingezogen|sepa-mandat|bankeinzug"),
     ("Onlinedienst", r"paypal|klarna|amazon pay|apple pay|google pay|giropay"),
@@ -97,15 +106,34 @@ def gezahlt_am(zeilen):
     if hier:
         return einziger(hier)
     nachbarn = {n + d for n, z in enumerate(zeilen) if GEZAHLT.search(z) for d in (-1, 1) if 0 <= n + d < len(zeilen)}
-    return einziger(t for n in nachbarn if not FRIST.search(zeilen[n]) and not ZEITRAUM.search(zeilen[n]) for t in tage(zeilen[n]))
+    return einziger(t for n in nachbarn if not KEINE_ZAHLUNG.search(zeilen[n]) and not ZEITRAUM.search(zeilen[n]) for t in tage(zeilen[n]))
+
+
+def tage_im_satz(zeilen):
+    """Je Tag die Zeile, in der er steht, und die Zeilen daneben. Läuft der Satz aus der Zeile davor weiter, gehört sie dazu."""
+    for n, zeile in enumerate(zeilen):
+        for stelle, tag in enumerate(tage(zeile)):
+            weiter = n and not stelle and (re.search(r"\b(?:am|zum|bis)$", zeilen[n - 1])
+                                           or re.match(r"(?:spätestens|bis)\b", zeile, re.I) and not re.search(r"[.!?]$", zeilen[n - 1]))
+            ab = n - 1 if weiter else n
+            yield tag, " ".join(zeilen[ab:n + 1]), " ".join(zeilen[max(ab - 1, 0):ab] + zeilen[n + 1:n + 2])
 
 
 def frist(zeilen):
-    """Der späteste genannte Tag. Endet die Zeile vor dem Tag („spätestens am“), zählt der Anfang der nächsten."""
-    passend = [n for n, z in enumerate(zeilen) if FRIST.search(z) and not GEZAHLT.search(z) and not ZEITRAUM.search(z)]
-    gefunden = [t for n in passend for t in tage(zeilen[n])]
-    gefunden += [t for n in passend if re.search(r"\b(?:am|zum|bis|bis zum)$", zeilen[n]) for z in zeilen[n + 1:n + 2] for t in list(tage(z))[:1]]
-    return max(gefunden, default=None)
+    """Der späteste Tag, bis zu dem zu kündigen, zu widersprechen oder etwas einzureichen ist."""
+    return max((tag for tag, satz, daneben in tage_im_satz(zeilen)
+                if SPAETESTENS.search(satz) and not ZAHLEN.search(satz) and not GEZAHLT.search(satz) and not ZEITRAUM.search(satz)
+                and (TERMIN.search(satz) or TERMIN.search(daneben) and not ZAHLEN.search(daneben))), default=None)
+
+
+def ist_zahlungsziel(text, gesucht):
+    """Steht der Tag im selben Satzteil wie ein Wort zur Zahlung und nirgends in der Nähe einer Kündigung, eines Einspruchs oder einer Abgabe?"""
+    zeilen = [z.strip() for z in text.splitlines() if z.strip()]
+    umgebung = [" ".join(zeilen[max(n - 3, 0):n + 4]).replace("- ", "") for n, zeile in enumerate(zeilen) if gesucht in tage(zeile)]
+    # „Sagen Sie bis … ab, sonst wird der Beitrag fällig“: Was hinter dem Komma fällig wird, macht den Tag davor nicht zum Zahlungsziel.
+    satzteile = [re.split(r"[.,;!?](?:\s|$)", satz[:t.start()])[-1] + " " + re.split(r"[.,;!?](?:\s|$)", satz[t.end():])[0]
+                 for tag, satz, _ in tage_im_satz(zeilen) if tag == gesucht for t in TAG.finditer(satz) if gesucht in tage(t[0])]
+    return any(map(ZAHLEN.search, satzteile)) and not any(map(SCHUTZ.search, umgebung))
 
 
 def kategorie(text):

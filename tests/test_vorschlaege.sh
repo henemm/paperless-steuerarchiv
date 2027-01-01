@@ -236,4 +236,54 @@ nachher=$(stand)
 if nachtrag eintragen | grep '^Beleg'; then schlecht "ein zweiter Lauf ändert nichts mehr"; fi
 [ "$(stand)" = "$nachher" ] || schlecht "nach einem zweiten Lauf ist alles gleich"
 gut "ein zweiter Lauf ändert nichts mehr"
+
+# --- Zahlungsziele aus dem Feld „Frist“ vorhandener Belege nehmen, ohne Claude ---
+fristen() { ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/fristen.sh "$@" 2>"$ARBEIT/fristen"; }
+frist() { beleg "$1" | jq -r --argjson f "$(kennung Frist)" '.custom_fields[] | select(.field == $f) | .value // "-"'; }
+entfernt() { beleg "$1" | jq -r '[.notes[].note | select(startswith("Frist entfernt: "))] | join(" / ")'; }
+lege_ab ziel <<< $'KENNWORTZIEL Dachrinne\nZahlbar bis 15.09.2025 ohne Abzug'
+lege_ab zielgeprueft <<< $'KENNWORTBEZAHLT Dachrinne\nZahlbar bis 15.09.2025 ohne Abzug'
+lege_ab zielhand <<< $'KENNWORTSELBST Dachrinne\nZahlbar bis 15.09.2025 ohne Abzug'
+lege_ab einspruch <<< $'KENNWORTEINSPRUCH Bescheid\nEinspruch möglich bis 15.09.2025'
+lege_ab garantie <<< $'KENNWORTGARANTIE Vertrag\nPreisgarantie bis 15.09.2025'
+lege_ab beides <<< $'KENNWORTBEIDES Bescheid\nEinspruch möglich bis 01.09.2025\nVielen Dank\nIhr Team\nRechnung\nDachrinne\nZahlbar bis 15.09.2025 ohne Abzug'
+FRISTBELEGE="KENNWORTZIEL KENNWORTBEZAHLT KENNWORTSELBST KENNWORTEINSPRUCH KENNWORTGARANTIE KENNWORTBEIDES"
+for wort in $FRISTBELEGE; do finde "$wort" || schlecht "ohne Vermittler kommen Belege ins Archiv"; done
+# So trägt das Archiv selbst einen Wert ein: ohne Benutzer im Verlauf.
+archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py shell --no-imports' >/dev/null <<'PY' || schlecht "Fristen eintragen"
+from datetime import date
+from documents.models import CustomField, CustomFieldInstance, Document
+feld = CustomField.objects.get(name="Frist")
+for beleg in Document.objects.filter(content__regex="KENNWORT(ZIEL|BEZAHLT|EINSPRUCH|GARANTIE|BEIDES)"): CustomFieldInstance.objects.update_or_create(document=beleg, field=feld, defaults={"value_date": date(2025, 9, 15)})
+PY
+von_hand KENNWORTSELBST Frist '"2025-09-15"'
+von_hand KENNWORTBEZAHLT geprüft true
+for wort in $FRISTBELEGE; do [ "$(frist "$wort")" = 2025-09-15 ] || schlecht "$wort hat vorher eine Frist"; done
+vorher=$(stand)
+liste=$(fristen zeigen) || { tail -n 5 "$ARBEIT/fristen" >&2; schlecht "Fristen zeigen"; }
+[ "$(stand)" = "$vorher" ] || schlecht "zeigen ändert nichts"
+[ "$(grep '^Beleg' <<< "$liste" | sort)" = "$(sort <<< "Beleg $(nr KENNWORTZIEL): Frist entfernt: 15.09.2025 ist ein Zahlungsziel
+Beleg $(nr KENNWORTBEIDES): Frist entfernt: 15.09.2025 ist ein Zahlungsziel; im Text steht die Frist 01.09.2025, bitte prüfen")" ] || schlecht "zeigen nennt genau die Zahlungsziele ($liste)"
+grep -q "^kein eindeutiges Zahlungsziel, bleibt: 2 (Beleg .*\b$(nr KENNWORTEINSPRUCH)\b" <<< "$liste" || schlecht "zeigen nennt, was unklar bleibt ($liste)"
+getan=$(fristen entfernen) || { tail -n 5 "$ARBEIT/fristen" >&2; schlecht "Fristen entfernen"; }
+[ "$(grep '^Beleg' <<< "$getan")" = "$(grep '^Beleg' <<< "$liste")" ] || schlecht "entfernt wird genau das Gezeigte"
+[ "$(frist KENNWORTZIEL)|$(frist KENNWORTBEIDES)" = "-|-" ] || schlecht "das Feld ist danach leer"
+[ "$(entfernt KENNWORTZIEL)" = "Frist entfernt: 15.09.2025 ist ein Zahlungsziel." ] || schlecht "der Tag steht als Notiz am Beleg ($(entfernt KENNWORTZIEL))"
+for wort in KENNWORTBEZAHLT KENNWORTSELBST KENNWORTEINSPRUCH KENNWORTGARANTIE; do
+    [ "$(frist "$wort")|$(entfernt "$wort")" = "2025-09-15|" ] || schlecht "$wort bleibt, wie es war"
+done
+nachher=$(stand)
+getan=$(fristen entfernen) || schlecht "zweiter Lauf"
+! grep -q '^Beleg' <<< "$getan" || schlecht "ein zweiter Lauf entfernt nichts mehr"
+[ "$(stand)" = "$nachher" ] || schlecht "nach einem zweiten Lauf ist alles gleich"
+if fristen entfernen "$(nr KENNWORTGARANTIE)x" >/dev/null; then schlecht "nur Belegnummern sind erlaubt"; fi
+genannt=$(fristen zeigen "$(nr KENNWORTGARANTIE)" "$(nr KENNWORTSELBST)" "$(nr KENNWORTBEZAHLT)") || schlecht "zeigen mit Nummern"
+[ "$(grep '^Beleg' <<< "$genannt")" = "Beleg $(nr KENNWORTGARANTIE): Frist entfernt: 15.09.2025 ist ein Zahlungsziel" ] || schlecht "zeigen nennt den genannten Beleg ($genannt)"
+[ "$(stand)" = "$nachher" ] || schlecht "zeigen mit Nummern ändert nichts"
+fristen entfernen "$(nr KENNWORTGARANTIE)" "$(nr KENNWORTSELBST)" "$(nr KENNWORTBEZAHLT)" >/dev/null || schlecht "entfernen mit Nummern"
+[ "$(frist KENNWORTGARANTIE)|$(entfernt KENNWORTGARANTIE)" = "-|Frist entfernt: 15.09.2025 ist ein Zahlungsziel." ] || schlecht "ein genannter Beleg verliert das Zahlungsziel"
+for wort in KENNWORTBEZAHLT KENNWORTSELBST KENNWORTEINSPRUCH; do
+    [ "$(frist "$wort")|$(entfernt "$wort")" = "2025-09-15|" ] || schlecht "$wort bleibt, auch wenn andere genannt sind"
+done
+gut "Zahlungsziele gehen aus „Frist“, der Tag bleibt als Notiz; Geprüftes, von Hand Eingetragenes und andere Fristen bleiben"
 echo "Alle Prüfungen bestanden."

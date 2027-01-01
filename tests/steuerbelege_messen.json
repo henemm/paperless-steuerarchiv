@@ -9,7 +9,7 @@
    "Lohnanteil": "1386.35",
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": "2024-03-17"
+   "Frist": null
   },
   "zeilen": [
    "Mosaik & Fuge Fliesenlegermeisterei",
@@ -87,7 +87,7 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": "2022-06-05"
+   "Frist": null
   },
   "zeilen": [
    "Holzwurm Tischlerei KG                        Spanweg 19",
@@ -128,7 +128,7 @@
    "Lohnanteil": "3927.00",
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": "2023-07-14"
+   "Frist": null
   },
   "zeilen": [
    "Klarsicht Fensterbau GmbH & Co. KG - Glasweg 11 - 00000 Musterstadt",
@@ -639,7 +639,7 @@
    "Lohnanteil": "490.28",
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": "2022-02-28"
+   "Frist": null
   },
   "zeilen": [
    "|nstallateur  Pro be   &  Sohn",
@@ -675,7 +675,7 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": "2024-04-08"
+   "Frist": null
   },
   "zeilen": [
    "Schneefrei Winterdienst Probe GbR",
@@ -711,7 +711,7 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": "2024-11-15"
+   "Frist": null
   },
   "zeilen": [
    "Stadt Musterstadt - Stadtkämmerei, Abteilung Abgaben",
@@ -784,7 +784,7 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": "2025-09-22"
+   "Frist": null
   },
   "zeilen": [
    "Steuerkanzlei Dipl.-Kffr. Lena Probe",

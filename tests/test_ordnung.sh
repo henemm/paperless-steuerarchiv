@@ -119,21 +119,41 @@ nr() { api "$1/?page_size=100" | jq --arg n "$2" '.results[] | select(.name == $
 # shellcheck disable=SC2016
 am() { archiv exec -T webserver bash -c 'TZ=$PAPERLESS_TIME_ZONE date -d "$1" +%F' - "$1"; }
 belegt() { api "documents/?query=$1" | jq '.results[0].id'; }
-for wort in Gestern Sechzig Einundsechzig Abgehakt; do
+for wort in Gestern Dreissig Einunddreissig Sechzig Einundsechzig Abgehakt; do
     lege_ab "$wort" <<< "Schreiben Kennwort$wort"
     finde "Kennwort$wort" || schlecht "Beleg $wort wird eingelesen"
 done
 frist=$(nr custom_fields Frist)
 fristen() { sende PATCH "documents/$(belegt "Kennwort$1")/" "{\"custom_fields\":[{\"field\":$frist,\"value\":\"$(am "$2")\"}]}"; }
 fristen Gestern yesterday
+fristen Dreissig "-30 days"
+fristen Einunddreissig "-31 days"
 fristen Sechzig "+60 days"
 fristen Einundsechzig "+61 days"
 fristen Abgehakt "+10 days"
-[ "$(zeigt "Fristen – nächste 60 Tage")" = "Abgehakt,Gestern,Sechzig" ] || schlecht "Fristen ($(zeigt "Fristen – nächste 60 Tage"))"
+[ "$(zeigt "Fristen – nächste 60 Tage")" = "Abgehakt,Dreissig,Gestern,Sechzig" ] || schlecht "Fristen ($(zeigt "Fristen – nächste 60 Tage"))"
 erledigt=$(nr tags erledigt)
 sende PATCH "documents/$(belegt KennwortAbgehakt)/" "{\"tags\":[$erledigt]}"
-[ "$(zeigt "Fristen – nächste 60 Tage")" = "Gestern,Sechzig" ] || schlecht "Erledigtes verschwindet ($(zeigt "Fristen – nächste 60 Tage"))"
-gut "Fristen zeigen Überfälliges und die nächsten 60 Tage, Erledigtes verschwindet"
+[ "$(zeigt "Fristen – nächste 60 Tage")" = "Dreissig,Gestern,Sechzig" ] || schlecht "Erledigtes verschwindet ($(zeigt "Fristen – nächste 60 Tage"))"
+gut "Fristen zeigen die nächsten 60 Tage und höchstens 30 Tage Überschrittenes, Erledigtes verschwindet"
+# Eine Ansicht von früher hatte nur die Grenze nach vorn.
+ansicht=$(nr saved_views "Fristen – nächste 60 Tage")
+neu=$(api "saved_views/$ansicht/" | jq -c .filter_rules)
+mit_filter() {  # mit_filter <Bedingungen>: setzt nur die Feldabfrage der Ansicht
+    sende PATCH "saved_views/$ansicht/" "$(jq -c --arg w "[\"AND\",$1]" '{filter_rules: map(if .rule_type == 42 then .value = $w else . end)}' <<< "$neu")"
+}
+mit_filter "[[$frist,\"lte\",\"in 60 days\"]]"
+[ "$(zeigt "Fristen – nächste 60 Tage")" = "Dreissig,Einunddreissig,Gestern,Sechzig" ] || schlecht "frühere Ansicht nachgestellt ($(zeigt "Fristen – nächste 60 Tage"))"
+[[ "$(einrichten)" == *"umgestellt: Fristen"* ]] || schlecht "die frühere Ansicht wird umgestellt"
+[ "$(zeigt "Fristen – nächste 60 Tage")" = "Dreissig,Gestern,Sechzig" ] || schlecht "umgestellte Ansicht ($(zeigt "Fristen – nächste 60 Tage"))"
+ausgabe=$(einrichten) || schlecht "erneut einrichten"
+[[ "$ausgabe" != *umgestellt* ]] || schlecht "ein zweiter Lauf stellt nichts mehr um ($ausgabe)"
+mit_filter "[[$frist,\"lte\",\"in 90 days\"]]"
+ausgabe=$(einrichten) || schlecht "erneut einrichten"
+[[ "$ausgabe" != *umgestellt* ]] || schlecht "ein selbst geänderter Filter bleibt ($ausgabe)"
+[ "$(zeigt "Fristen – nächste 60 Tage")" = "Dreissig,Einunddreissig,Einundsechzig,Gestern,Sechzig" ] || schlecht "ein selbst geänderter Filter bleibt ($(zeigt "Fristen – nächste 60 Tage"))"
+mit_filter "[[$frist,\"lte\",\"in 60 days\"],[$frist,\"gte\",\"30 days ago\"]]"
+gut "die frühere Ansicht wird einmal umgestellt, selbst Geändertes bleibt"
 jahr=$(nr custom_fields Steuerjahr)
 sende PATCH "documents/$(belegt KennwortGestern)/" "{\"custom_fields\":[{\"field\":$jahr,\"value\":2026}]}"
 sende PATCH "documents/$(belegt KennwortSechzig)/" "{\"custom_fields\":[{\"field\":$jahr,\"value\":2025}]}"

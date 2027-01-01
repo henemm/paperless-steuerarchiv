@@ -105,7 +105,7 @@ Suchen, Ansehen und Hochladen am iPhone, ohne eigene App: [Anleitung](ANLEITUNG-
 - **Tags:** „Haus“ und „Steuer“ für den Bereich, beide zugleich sind möglich, etwa bei einer Handwerkerrechnung. „für Steuerberater“ und „erledigt“ vergibst du nur von Hand.
 - **Dokumenttypen:** Rechnung, Vertrag, Bescheid, Bescheinigung, Steuererklärung, Wartungsprotokoll, Sonstiges.
 - **Felder:** Steuerjahr, Steuerkategorie, Betrag, Lohnanteil, Zahlungsdatum, Zahlungsart, Frist, geprüft. Jeder neue Beleg bekommt sie leer und mit „geprüft: nein“. Auf Wunsch schlägt [Claude](#steuerfelder-neuer-belege) die Werte vor.
-- **Ansichten:** fertige Suchen. „Fristen – nächste 60 Tage“ zeigt Belege mit einer Frist bis in 60 Tagen, auch Überfälliges, bis sie das Tag „erledigt“ tragen. „Eingang – bitte prüfen“ zeigt Neues. Dazu „Steuer 2026“, „Für den Steuerberater“ und „Ohne Absender oder Art“. Jedes [Alltagskonto](#alltagskonto-und-zweiter-faktor) sieht die ersten beiden auf der Startseite und alle fünf in der Seitenleiste. Was du dort ausblendest, bleibt ausgeblendet.
+- **Ansichten:** fertige Suchen. „Fristen – nächste 60 Tage“ zeigt Belege mit einer Frist bis in 60 Tagen, Überschrittenes noch 30 Tage lang, bis sie das Tag „erledigt“ tragen. „Eingang – bitte prüfen“ zeigt Neues. Dazu „Steuer 2026“, „Für den Steuerberater“ und „Ohne Absender oder Art“. Jedes [Alltagskonto](#alltagskonto-und-zweiter-faktor) sieht die ersten beiden auf der Startseite und alle fünf in der Seitenleiste. Was du dort ausblendest, bleibt ausgeblendet.
 
 Das Steuerjahr in der Ansicht ist fest: Umgestellt wird es, wenn die Erklärung abgegeben ist, in der Oberfläche über den Filter der Ansicht.
 
@@ -263,7 +263,7 @@ Nach dem Einordnen liest Claude den Beleg ein zweites Mal und füllt die Felder 
 - **Betrag:** Gesamtbetrag brutto, ohne Skonto.
 - **Lohnanteil:** nur, wenn der Beleg ihn brutto nennt. Gerechnet wird nichts.
 - **Zahlungsdatum:** nur ein Tag, den der Beleg als Zahlung oder Abbuchung nennt, nie das Rechnungsdatum.
-- **Frist:** der späteste als Datum genannte Tag, zum Beispiel zum Zahlen, für einen Einspruch oder eine Kündigung.
+- **Frist:** der späteste als Datum genannte Tag für eine Kündigung, einen Einspruch oder eine Abgabe. Ein Zahlungsziel ist keine Frist, es steht weiter im Text des Belegs.
 - **Steuerjahr:** Jahr der Zahlung, sonst das Jahr, um das es im Beleg geht, sonst das der Ausstellung.
 - **Steuerkategorie:** Findet eine eindeutige Regel oder die Liste eine, bekommt der Beleg auch das Schlagwort „Steuer“, falls es fehlt. Das gilt nicht, wenn du seine Schlagwörter selbst geändert hast. Ohne „Steuer“ bleiben Steuerjahr und Steuerkategorie leer. „Sonstiges oder unklar“ trägt Claude nicht ein, das steht nur in der Notiz.
 
@@ -286,6 +286,15 @@ sudo scripts/steuerfach.sh eintragen
 ```
 
 Sichere vorher, rückgängig geht es nur von Hand oder aus der Sicherung. Eingetragen werden die Steuerkategorie, auch anstelle einer von Claude, das Schlagwort „Steuer“ und ein leeres Steuerjahr. Das Steuerjahr bleibt leer, wenn Claude es offen gelassen hat oder der Beleg kein eigenes Datum trägt. Der alte Wert steht danach als Notiz am Beleg: „Steuerfach nachgetragen: …“. Geprüfte Belege, von dir geänderte oder geleerte Felder und selbst gewählte Schlagwörter bleiben. Ein allgemeines Wort füllt nur ein leeres oder unklares Fach an Belegen mit „Steuer“. Passt nichts, bleibt der Beleg, wie er ist. Ist die Liste fehlerhaft, ändert der Lauf nichts.
+
+**Zahlungsziele aus „Frist“ nehmen:** Frühere Fassungen trugen dort auch Zahlungsziele ein. Dieser Lauf nimmt sie ohne Claude heraus, `zeigen` nennt vorher nur die Belegnummern und Tage:
+
+```bash
+sudo scripts/fristen.sh zeigen
+sudo scripts/fristen.sh entfernen
+```
+
+Sichere auch hier vorher. Der Tag steht danach als Notiz am Beleg: „Frist entfernt: 15.09.2025 ist ein Zahlungsziel.“ Geprüfte Belege, von dir eingetragene Fristen und alles, was nicht eindeutig ein Zahlungsziel ist, bleiben. Hast du einen übrigen Beleg angesehen und es ist doch eines, nenne seine Nummer: `sudo scripts/fristen.sh entfernen 12 34`. Die Ansicht „Fristen – nächste 60 Tage“ stellt `sudo scripts/ordnung.sh einrichten` um, wenn du ihre Bedingung für „Frist“ nicht selbst geändert hast.
 
 Alles sind Vorschläge, bis du „geprüft“ setzt. Was Claude nicht sicher liest, bleibt leer. Das und jede Abweichung von den Regeln steht als Notiz am Beleg, zum Beispiel „Claude, Steuerfelder: Betrag 1.143,00 €, die Regeln lesen 1.000,00 €; Frist offen, unsicher gelesen: 28.03.2025.“ Was du selbst eingetragen hast, bleibt; liest Claude dort etwas anderes, nennt es die Notiz. An einem Beleg, den du schon auf „geprüft“ gesetzt hast, ändert Claude nichts mehr und schreibt nur die Notiz. Ist Claude nicht erreichbar, wartet zuerst das Einordnen, bis es wieder geht. Fällt Claude erst danach aus, holt das Archiv die Felder nach, auch nach einem Neustart. Nimmst du einen Beleg während eines Ausfalls selbst aus dem Eingang, bevor Claude ihn eingeordnet hat, bleiben seine Steuerfelder leer. Meldet Claude sieben Tage nach dem Einordnen immer noch Fehler, steht am Beleg, dass die Felder nicht gelesen wurden. Jeder gelesene Beleg trägt eine Notiz „Claude, Steuerfelder: …“, notfalls „gelesen, nichts Auffälliges“. Löschst du sie, liest Claude die Felder noch einmal.
 

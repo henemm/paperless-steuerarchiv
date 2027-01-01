@@ -19,7 +19,7 @@ def pruefe(gut, was):
     print(f"ok   {was}")
 
 
-for teil, mindestens, hoechstens in (("ueben", 121, 0), ("messen", 131, 6)):
+for teil, mindestens, hoechstens in (("ueben", 122, 0), ("messen", 134, 5)):
     belege = json.load(open(f"tests/steuerbelege_{teil}.json"))
     werte = {n: regeln.lies("\n".join(b["zeilen"]), date.fromisoformat(b["tag"]), b["steuer"]) for n, b in belege.items()}
     zahlen = vergleiche(belege, werte).values()
@@ -68,10 +68,76 @@ for was, text, soll in (
     ("der Stempel einer Praxis allein sagt nichts", "Dr. med. Erika Muster, Ärztin\nReinigung, Krankenkasse", fach(None)),
     ("Praxis und Behandlung sind Gesundheit", "Dr. med. Erika Muster, Ärztin\nBehandlung vom 03.02.2023", fach("Gesundheit")),
     ("ein Autor mit Doktortitel macht aus einem Fachbuch keine Arztrechnung", "Fachbuch von Dr. med. Erika Muster", fach("Arbeit")),
+    ("ein Zahlungsziel ist keine Frist", "Bitte überweisen Sie den Betrag bis zum 15.09.2025 ohne Abzug.", {"Frist": None}),
+    ("auch nicht, wenn der Tag erst in der nächsten Zeile steht", "Zahlbar bis spätestens zum\n15.09.2025 auf unser Konto", {"Frist": None}),
+    ("auch nicht „fällig am“ und nicht auf Englisch", "Der Betrag ist fällig am 15.09.2025.\nPayment due by 2025-09-15", {"Frist": None}),
+    ("der Einspruch zählt, das Zahlungsziel daneben nicht", "Zahlbar bis 20.10.2025.\nVielen Dank.\nEinspruch möglich bis 15.09.2025", {"Frist": "2025-09-15"}),
+    ("die Kündigung zählt, auch mit dem Tag in der nächsten Zeile", "Die Kündigung muss uns spätestens am\n30.11.2025 in Textform erreichen", {"Frist": "2025-11-30"}),
+    ("das Wort „Kündigung“ darf in der Zeile davor stehen", "Wir benötigen Ihre Kündigung\nbis zum 31.08.2025 schriftlich.", {"Frist": "2025-08-31"}),
+    ("Unterlagen einreichen ist eine Frist", "Die Unterlagen sind bis 31.07.2025 einzureichen", {"Frist": "2025-07-31"}),
+    ("auch „abzugeben“, obwohl „Abzug“ darin steckt", "Die Erklärung ist bis zum 31.07.2025 abzugeben", {"Frist": "2025-07-31"}),
+    ("ein Ende ohne Handlung ist keine Frist", "Preisgarantie bis 31.10.2025", {"Frist": None}),
+    ("ein gekündigter Vertrag hat keine Frist mehr", "Ihr Vertrag ist gekündigt und läuft bis 31.12.2025", {"Frist": None}),
+    ("„gekündigt werden“ zählt wie „kündigen“", "Der Vertrag kann bis 30.11.2025 gekündigt werden.", {"Frist": "2025-11-30"}),
+    *((f"auch das ist eine Frist: {text}", text, {"Frist": "2025-09-15"}) for text in (
+        "Sie können den Vertrag bis 15.09.2025 widerrufen.", "Kostenlose Stornierung bis 15.09.2025.", "Anmeldung bis 15.09.2025",
+        "Der Rücktritt vom Reisevertrag ist bis 15.09.2025 kostenfrei möglich.", "Der Antrag ist bis spätestens 15.09.2025 zu stellen.",
+        "Klage kann bis 15.09.2025 erhoben werden.", "Bitte reichen Sie die Unterlagen bis 15.09.2025 bei uns ein.",
+        "Bitte geben Sie die Erklärung bis zum 15.09.2025 ab.")),
+    ("„Bitte zahlen Sie“ in der Zeile davor macht daraus ein Zahlungsziel", "Bitte zahlen Sie\nspätestens bis zum 15.09.2025 20,00\nlaut eingereichter Erklärung", {"Frist": None}),
+    ("Zahlung und Kündigung direkt um den Tag herum: offen lassen", "Bitte begleichen Sie den Beitrag\nbis zum 31.08.2025.\nKündigung siehe Rückseite", {"Frist": None}),
 ):
     ist = regeln.lies(text)
     falsch = {feld: ist.get(feld) for feld, wert in soll.items() if ist.get(feld) != wert}
     pruefe(not falsch, f"{was}: {falsch}" if falsch else was)
+
+# Aus dem Feld „Frist“ vorhandener Belege darf nur heraus, was eindeutig ein Zahlungsziel ist.
+for was, text, soll in (
+    ("„zahlbar bis“ ist ein Zahlungsziel", "Zahlbar bis 15.09.2025 ohne Abzug", True),
+    ("auch mit dem Tag in der nächsten Zeile", "Bitte überweisen Sie bis zum\n15.09.2025 den Betrag", True),
+    ("auch mit dem Wort zur Zahlung hinter dem Tag", "Der Betrag von 20,00 EUR ist bis 15.09.2025 zu zahlen.", True),
+    ("auch mit „Bitte zahlen Sie“ in der Zeile davor", "Bitte zahlen Sie\nspätestens bis zum 15.09.2025 20,00", True),
+    ("ein abgeschlossener Satz davor zählt nicht", "Danke für Ihre Zahlung.\nBis 15.09.2025 gilt der alte Preis", False),
+    ("ein Einspruch ist keines", "Einspruch möglich bis 15.09.2025", False),
+    ("derselbe Tag für Zahlung und Kündigung ist keines", "Zahlbar bis 15.09.2025\nIhr Kundendienst\nSonstiges\nKündigung bis 15.09.2025", False),
+    ("ein Tag ohne Wort zur Zahlung ist keines", "Preisgarantie bis 15.09.2025\nZahlung per Lastschrift", False),
+    ("ein Tag, der nicht im Text steht, ist keines", "Zahlbar bis 16.09.2025", False),
+):
+    pruefe(regeln.ist_zahlungsziel(text, date(2025, 9, 15)) is soll, was)
+
+# Neben einer echten Frist steht oft auch ein Wort zur Zahlung. Im Zweifel bleibt der Tag.
+for text in (
+    "Wird der Vertrag nicht bis 15.09.2025 gekündigt, wird der Jahresbeitrag fällig.",
+    "Ihre Steuererklärung ist bis zum 15.09.2025 fällig.",
+    "Bitte geben Sie die Erklärung bis 15.09.2025 ab, sonst wird ein Zuschlag fällig.",
+    "Reichen Sie die Belege bis 15.09.2025 ein, damit die Auszahlung erfolgen kann.",
+    "Der Antrag auf Auszahlung der Förderung muss bis 15.09.2025 gestellt werden.",
+    "Einsprüche sind bis 15.09.2025 möglich; die Nachzahlung ist davon unberührt.",
+    "Sie können bis 15.09.2025 widerrufen und erhalten die Zahlung zurück.",
+    "Klage ist bis 15.09.2025 zu erheben, die Zahlungspflicht bleibt bestehen.",
+    "Your tax return is due by 15.09.2025.",
+    "Wenn Sie die Mitgliedschaft nicht bis 15.09.2025 beenden, wird der Beitrag fällig.",
+    "Sie können bis 15.09.2025 vom Vertrag zurücktreten, die Anzahlung wird erstattet.",
+    "Ihr Rücktritt ist bis 15.09.2025 möglich, danach ist der Restbetrag fällig.",
+    "Kostenlose Stornierung bis 15.09.2025, danach ist der volle Preis fällig.",
+    "Die Umsatzsteuer-Voranmeldung ist am 15.09.2025 fällig.",
+    "Bitte senden Sie das Formular bis 15.09.2025 zurück, damit die Auszahlung erfolgt.",
+    "Ihr Wahlrecht zur Kapitalzahlung üben Sie bis 15.09.2025 aus.",
+    "Die Kuendigung muss bis 15.09.2025 eingehen, sonst wird der Beitrag fällig.",
+    "Bitte beachten Sie die Kündi-\ngungsfrist: bis 15.09.2025, sonst Zahlung für ein Jahr.",
+    "Cancel by 15.09.2025 to avoid the next payment.",
+    "Gegen die Festsetzung ist der Einspruch\nmöglich. Die Frist endet für Sie\nmit Ablauf des\n15.09.2025. Eine Zahlung ist nicht erforderlich.",
+    "Kündigungsfrist\nMindestlaufzeit 12 Monate\nBis 15.09.2025, danach Zahlung monatlich",
+    "Wenn Sie der Beitragserhöhung nicht bis 15.09.2025 ablehnen, zahlen Sie ab Oktober mehr.",
+    "Einwendungen gegen die Abrechnung sind bis 15.09.2025 möglich. Die Nachzahlung ist sofort fällig.",
+    "Sie können sich bis 15.09.2025 kostenfrei abmelden, danach ist der Vereinsbeitrag fällig.",
+    "Melden Sie sich bis 15.09.2025 ab, sonst wird der Jahresbeitrag fällig.",
+    "Wenn Sie nicht bis 15.09.2025 absagen, wird die Reisezahlung fällig.",
+    "Bitte melden Sie Ihr Kind bis 15.09.2025 an. Der Beitrag ist bei Kursbeginn fällig.",
+    "Bitte legen Sie die Nachweise bis 15.09.2025 vor, sonst stellen wir die Zahlung ein.",
+    "Melden Sie den Schaden bis 15.09.2025, sonst entfällt die Zahlung.",
+):
+    pruefe(not regeln.ist_zahlungsziel(text, date(2025, 9, 15)), f"bleibt: {text!r}")
 
 # Allgemeine Wörter stehen auch in Adressen und Anleitungen. Ob ein Fach ohne weiteres Zeichen feststeht, sagt die zweite Angabe.
 for was, text, soll in (

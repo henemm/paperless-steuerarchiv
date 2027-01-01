@@ -107,7 +107,7 @@ Search, view and upload documents on an iPhone with the free, open-source app [S
 - **Tags:** "Haus" (house) and "Steuer" (tax) for the area; a document can have both, such as a tradesman's invoice. "für Steuerberater" (for the tax adviser) and "erledigt" (done) are only ever assigned by hand.
 - **Document types:** Rechnung (invoice), Vertrag (contract), Bescheid (official notice), Bescheinigung (certificate), Steuererklärung (tax return), Wartungsprotokoll (maintenance report), Sonstiges (other).
 - **Fields:** Steuerjahr (tax year), Steuerkategorie (tax category), Betrag (amount), Lohnanteil (labour share), Zahlungsdatum (payment date), Zahlungsart (payment method), Frist (deadline), geprüft (checked). Every new document gets them empty and with "geprüft: no". If you like, [Claude](#tax-fields-of-new-documents) suggests the values.
-- **Views:** ready-made searches. "Fristen – nächste 60 Tage" (deadlines, next 60 days) shows documents with a deadline within 60 days, overdue ones included, until they carry the tag "erledigt". "Eingang – bitte prüfen" (inbox, please check) shows what is new. Also "Steuer 2026" (tax 2026), "Für den Steuerberater" (for the tax adviser) and "Ohne Absender oder Art" (no correspondent or type). Every [everyday account](#everyday-account-and-second-factor) sees the first two on the start page and all five in the sidebar. What you hide there stays hidden.
+- **Views:** ready-made searches. "Fristen – nächste 60 Tage" (deadlines, next 60 days) shows documents with a deadline within 60 days, and missed ones for another 30 days, until they carry the tag "erledigt". "Eingang – bitte prüfen" (inbox, please check) shows what is new. Also "Steuer 2026" (tax 2026), "Für den Steuerberater" (for the tax adviser) and "Ohne Absender oder Art" (no correspondent or type). Every [everyday account](#everyday-account-and-second-factor) sees the first two on the start page and all five in the sidebar. What you hide there stays hidden.
 
 The tax year in the view is fixed: change it once the return has been filed, in the web interface through the view's filter.
 
@@ -265,7 +265,7 @@ After filing, Claude reads the document a second time and fills in the tax field
 - **Betrag** (amount): gross total, without early-payment discount.
 - **Lohnanteil** (labour share): only if the document states it gross. Nothing is calculated.
 - **Zahlungsdatum** (payment date): only a day the document names as payment or debit, never the invoice date.
-- **Frist** (deadline): the latest day given as a date, for example for paying, objecting or cancelling.
+- **Frist** (deadline): the latest day given as a date for cancelling, objecting or handing something in. A payment due date is not a deadline; it remains in the text of the document.
 - **Steuerjahr** (tax year): year of payment, otherwise the year the document is about, otherwise the year of issue.
 - **Steuerkategorie** (tax category): if a clear-cut rule or the list finds one, the document also gets the tag "Steuer" if it is missing. This does not apply if you changed its tags yourself. Without "Steuer", tax year and tax category stay empty. Claude does not fill in "Sonstiges oder unklar" (other or unclear), that only appears in the note.
 
@@ -288,6 +288,15 @@ sudo scripts/steuerfach.sh eintragen
 ```
 
 Make a backup first; undoing it is only possible by hand or from the backup. The run writes the tax category, even in place of one from Claude, the tag "Steuer" and an empty tax year. The tax year stays empty if Claude left it open or the document has no date of its own. The old value is then noted on the document: „Steuerfach nachgetragen: …“. Checked documents, fields you changed or emptied and tags you chose yourself stay. A general word only fills an empty or unclear category on documents tagged "Steuer". If nothing fits, the document stays as it is. If the list is faulty, the run changes nothing.
+
+**Removing payment due dates from "Frist":** Earlier versions also entered payment due dates there. This run takes them out without Claude; `zeigen` (show) first lists only document numbers and days:
+
+```bash
+sudo scripts/fristen.sh zeigen
+sudo scripts/fristen.sh entfernen
+```
+
+Make a backup first here too. The day is then noted on the document: „Frist entfernt: 15.09.2025 ist ein Zahlungsziel.“ Checked documents, deadlines you entered yourself and everything that is not clearly a payment due date stay. If you have looked at a remaining document and it is one after all, give its number: `sudo scripts/fristen.sh entfernen 12 34`. The view "Fristen – nächste 60 Tage" is updated by `sudo scripts/ordnung.sh einrichten`, unless you changed its condition for "Frist" yourself.
 
 All of these are suggestions until you set "geprüft" (checked). Whatever Claude cannot read with certainty stays empty. This and every difference from the rules is noted on the document, in German, for example „Claude, Steuerfelder: Betrag 1.143,00 €, die Regeln lesen 1.000,00 €; Frist offen, unsicher gelesen: 28.03.2025.“ Whatever you entered yourself stays; if Claude reads something else there, the note says so. Claude no longer changes a document you have already set to "geprüft" and only writes the note. If Claude cannot be reached, filing waits first until it can. If Claude only fails after that, the archive catches up on the fields later, even after a restart. If you take a document out of the inbox yourself during an outage, before Claude has filed it, its tax fields stay empty. If Claude still reports errors seven days after filing, the document says that the fields were not read. Every document that has been read carries a note „Claude, Steuerfelder: …“, if nothing else „gelesen, nichts Auffälliges“ (read, nothing unusual). Delete it and Claude reads the fields again.
 
