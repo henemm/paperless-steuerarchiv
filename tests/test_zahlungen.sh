@@ -263,6 +263,37 @@ lauf zuruecknehmen "$(nr PAPIERKORB)"
 ist PAPIERKORB "-|-|" "danach lässt es sich zurücknehmen"
 gut "der Papierkorb bringt Belege unverändert zurück"
 
+# --- Nichts wird angestoßen: kein Ablauf, kein Einordnen, kein Hinweis an Claude ---
+MARKE="angestoßen"
+# aufgaben <Muster>: So oft hat das Archiv eine solche Aufgabe angenommen.
+aufgaben() { archiv exec -T webserver cat /usr/src/paperless/data/log/celery.log | grep -cE "Task [A-Za-z_.]*($1)\\[[^]]*\\] received" || true; }
+warte_auf() { for _ in {1..60}; do [ "$(aufgaben "$1")" -ge "$2" ] && return; sleep 1; done; schlecht "$3"; }
+markiert() { api "documents/$(nr NUMMER)/" | jq --argjson marke "$(api 'tags/?page_size=100' | jq --arg m "$MARKE" '.results[] | select(.name == $m) | .id')" '.tags | index($marke) != null'; }
+im_archiv <<PY >/dev/null || schlecht "Ablauf anlegen"
+from documents.models import Tag, Workflow, WorkflowAction, WorkflowTrigger
+ablauf = Workflow.objects.create(name="Bei jeder Änderung", order=9, enabled=True)
+ablauf.triggers.add(WorkflowTrigger.objects.create(type=WorkflowTrigger.WorkflowTriggerType.DOCUMENT_UPDATED))
+aktion = WorkflowAction.objects.create(type=WorkflowAction.WorkflowActionType.ASSIGNMENT)
+aktion.assign_tags.add(Tag.objects.create(name="$MARKE"))
+ablauf.actions.add(aktion)
+PY
+# Die Gegenprobe: Speichert ein Mensch, läuft beides an. Ohne Claude bleibt der Hinweis offen.
+sende PATCH "documents/$(nr NUMMER)/" "$(api "documents/$(nr NUMMER)/" | jq --argjson feld "$(kennung "Hinweis an Claude")" \
+    '{custom_fields: ([.custom_fields[] | select(.field != $feld)] + [{field: $feld, value: "Bitte ansehen"}])}')" >/dev/null || schlecht "Hinweis von Hand"
+warte_auf lies_hinweis 1 "ein Hinweis von Hand stößt Claude an"
+[ "$(markiert)" = true ] || schlecht "eine Änderung von Hand löst den Ablauf aus"
+im_archiv <<PY >/dev/null || schlecht "Marke entfernen"
+from documents.models import Document, Tag
+Document.objects.get(pk=$(nr NUMMER)).tags.remove(Tag.objects.get(name="$MARKE"))
+PY
+gelesen=$(aufgaben 'lies_hinweis|lies_steuerfelder') gesucht=$(aufgaben index_document)
+lauf eintragen "$(nr NUMMER)"
+ist NUMMER "$VOLL" "mit offenem Hinweis wird ebenso eingetragen"
+lauf zuruecknehmen "$(nr NUMMER)"
+warte_auf index_document $((gesucht + 2)) "die Suche kennt den neuen Stand"
+[ "$(markiert)|$(aufgaben 'lies_hinweis|lies_steuerfelder')" = "false|$gelesen" ] || schlecht "Eintragen und Zurücknehmen stoßen nichts an"
+gut "Eintragen und Zurücknehmen lösen keinen Ablauf, kein Einordnen und keinen Hinweis an Claude aus"
+
 for wort in Werkstatt WECHSEL 7100 101 114,00 EUR Danke Kiosk PayPal; do
     ! grep -qF "$wort" "$ARBEIT/ausgabe" || schlecht "die Ausgabe nennt keine Namen, Beträge und Nummern der Zahlungen, nicht $wort"
 done
