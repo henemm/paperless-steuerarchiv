@@ -86,12 +86,13 @@ for zweck in ("123456 Teil 2", "123456, Teilzahlung", "2. Rate zu 123456", "RE 1
               "123456 Teil - 2", "123456 Teil - Zahlung", "TZ2 - 123456", "TZ-123456", "RE TZ-123456", "123456 TZ-500 EUR", "123456 TZ-100", "123456 TZ2-150,00", "123456 TZ1/2031", "123456 TZ.2031", "123456 TZ1-001",
               *(f"123456 Teil{strich}2" for strich in " – | — |\u2010|\u2011|\u2212|_|.|: | + | #|  -  |\n|\t|\u00a0| Nr. | (|\u00ad ".split("|")), "123456_Teil 2", "123456_TZ", "123456 Rate_2",
               "123456 Teil\nZahlung", "123456 Teil\tZahlung", "123456 Teil\u00a0Zahlung", "123456 Teil – Zahlung", "123456 2.-Teil", "2ter Teil 123456", "zweiter Teil 123456", "123456 Teil-B", "123456 Teil - B",
+              "Teilbeitrag 123456", "Teilausgleich 123456", "Teilüberweisung 123456", "Teilueberweisung 123456", "Zwischenzahlung 123456", "Zwischenrechnung 123456", "123456 Tlg. 2", "123456 Teil,2", "123456 Teil;2", "123456 Teil=2", "123456 Teil, Zahlung",
               "123456 Ha\u0308lfte", "123456–AB"):
     erwarte(f"{zweck} ist nur ein Teil", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck=zweck, **fremd)], (3, (1,), "andere Nummer"))
     erwarte(f"{zweck} macht auch den Namen unsicher", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck=zweck)], (3, (1,), "andere Nummer"))
 for zweck in ("123456 Malerarbeiten", "RE 123456 v. 10.03.", "123456 Ersatzteil 12", "123456 Urteil", "123456-Bau GmbH", "123456 (Malerarbeiten)", "123456 Karate 2", "123456 Restaurant", "123456 Beratung", "123456 Teil der Fassade", "123456 Konto 7", "123456 Teilerneuerung", "123456 Restaurierung", "123456 Küche", "123456-Küche",
               "123456 Teile", "123456 KFZ Teile", "123456 TEILE", "123456 Teile und Montage", "123456 Teilekatalog", "AZ 123456", "123456 Restposten", "123456 Bauteil-2", "123456 – Malerarbeiten",
-              "123456\nMalerarbeiten", "123456 Teil – der Fassade", "123456 Teil-Nr. 4711", "123456 Ersatzteil – 12", "123456 Ku\u0308che", "Rechnung\u00a0123456"):
+              "123456\nMalerarbeiten", "123456 Teil – der Fassade", "123456 Teil-Nr. 4711", "123456 Zwischendecke", "123456 Zwischenraum 2", "123456 Teil, Montage", "123456 Ersatzteil – 12", "123456 Ku\u0308che", "Rechnung\u00a0123456"):
     erwarte(f"{zweck} meint die ganze Rechnung", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck=zweck, **fremd)], (1, (1,), "Rechnungsnummer"))
 for zweck in ("TZ24-00815", "TZ24 00815", "TZ24–00815", "TZ 24-00815", "TZ2400815"):
     erwarte(f"„TZ“ gehört zur eigenen Nummer ({zweck})", [beleg(text="Rechnungsnummer: TZ24-00815")], [zahlung(zweck=f"Rechnung {zweck}", **fremd)], (1, (1,), "Rechnungsnummer"))
@@ -100,6 +101,14 @@ erwarte("eine Teilzahlung mit Kürzel", [beleg(text="Rechnungsnummer: RE-2031-08
 erwarte("Herkunft Kundennummer", [beleg(text=kunde)], [zahlung(zweck="KD 47110815", **fremd)], (1, (1,), "Kundennummer"))
 erwarte("Postleitzahl mit abgekürztem Ort", [beleg(text="Kundennummer: 12345 St. Muster")], [zahlung(zweck="12345 St. Muster", **fremd)], (3,))
 gut("ein Zusatz wie „Teil 2“ macht die richtige Nummer unklar")
+# Wer die Nummer nennt, geht vor: Der Name allein macht daneben nichts sicher, weder beim selben Beleg noch bei einem anderen.
+mit_nummer, ohne_nummer = beleg(text="Rechnungsnummer: 123456"), beleg(2, text="")
+for zweck in ("123456 Teilzahlung", "123456 Zwischenzahlung"):
+    erwarte(f"{zweck}, daneben eine Zahlung nur mit Namen", [mit_nummer], [zahlung(zweck=zweck, **fremd), zahlung(2, tage=9, zweck="Danke")], (3, (1,), "andere Nummer"))
+for zweck in ("123456Teilzahlung", "123456Zwischenzahlung", "123456tlg"):
+    erwarte(f"{zweck} gehört keinem anderen Beleg", [mit_nummer._replace(absender="Jemand Anderes"), ohne_nummer], [zahlung(zweck=zweck)], (3, (1,), "andere Nummer"), (3, (1,)))
+erwarte("zwei Zahlungen mit der Nummer, eine nur mit Namen", [mit_nummer], [zahlung(zweck="123456", **fremd), zahlung(2, tage=30, zweck="123456", **fremd), zahlung(3, tage=9, zweck="Danke")], (3, (1, 2)))
+gut("neben einer Zahlung mit der Nummer macht der Name allein nichts sicher")
 
 # --- Stufe 2: Betrag, Name, Zeitraum, beides einmalig ---
 ohne = dict(text="Vielen Dank")
