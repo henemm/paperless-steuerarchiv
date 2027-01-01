@@ -129,6 +129,8 @@ def zweck(text, werkzeug):
     name = werkzeug and werkzeug["name"]
     if name == "steuerfelder":
         return "Steuerfelder"
+    if name == "hinweis":
+        return "Hinweis"
     if name != "DocumentClassifierSchema":
         return "sonstiges"
     # Die Vorgaben hängt das Archiv hinter den Beleg, deshalb zählt nur, was nach ihrem letzten Vorkommen steht.
