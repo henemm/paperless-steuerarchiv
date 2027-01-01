@@ -34,8 +34,10 @@ SKONTO = re.compile(r"(\d(?:[.,]\d{1,2})?)\s*%\s*skonto|skonto\D{0,20}(\d(?:[.,]
 ERSTATTUNG = re.compile(r"erstatt|gutschrift(?!\s+auf)|credit note|guthaben|r[üu]ckzahlung|auszahlung", re.I)
 # Mit so einem Zusatz ist die Zahlung nur ein Teil des Ganzen, auch wenn Nummer und Betrag stimmen.
 ROEMISCH = r"(?:I{1,3}|IV|VI{0,3}|IX|X)"
-TEIL = re.compile(rf"\bteil[\s/-]{{0,3}}(?:\d{{1,2}}(?:v\d{{1,2}})?|{ROEMISCH}|eins|zwei|drei|vier)\b|\bteil\s[A-H]\b|\(teil\)|\b(?:\d{{1,2}}|{ROEMISCH})\.\s?teil\b|\b\d{{1,2}} von \d{{1,2}}\b"
-                  r"|\b(?:teil(?:[ -]{0,3}(?:zahl\w*|rechnung|rg|betr\w*|summe|zlg|leistung)|z|weise)|tz\d{0,2}(?![-/.]?\d{3})|h(?:ä|ae?)lfte|anz(?:ahlung|ahlg|lg)?|abschl(?:ag\w*)?|a[ ./-]?[ck]onto|storn\w*|restl(?:ich\w*)?|rest(?:[ -]{0,3}(?:zahl\w*|rechnung|rg|betr\w*|summe|zlg|forderung))?)\b"
+LUECKE = r"(?:[\s.:+#/(-]|\bn(?:umme)?r\b|\bno\b)"
+TEIL = re.compile(rf"\bteil{LUECKE}*(?:\d{{1,2}}(?:v\d{{1,2}})?|{ROEMISCH}|eins|zwei|drei|vier)\b|\bteil{LUECKE}+[A-H]\b|\(teil\)|\b\d{{1,2}} von \d{{1,2}}\b"
+                  rf"|\b(?:(?:\d{{1,2}}|{ROEMISCH})\.|\d{{1,2}}te[rn]?|(?:erst|zweit|dritt|viert|letzt)e[rn]?)[\s-]*teil\b"
+                  rf"|\b(?:teil(?:{LUECKE}*(?:zahl\w*|rechnung|rg|betr\w*|summe|zlg|leistung)|z|weise)|tz\d*|h(?:ä|ae?)lfte|anz(?:ahlung|ahlg|lg)?|abschl(?:ag\w*)?|a[ ./-]?[ck]onto|storn\w*|restl(?:ich\w*)?|rest(?:zahl\w*|rechnung|rg|betr\w*|summe|zlg|forderung)?)\b"
                   r"|\b(?:monats|jahres|quartals|teil|erst|schluss|rest)?rate(?:n(?:z\w*)?)?\s?\d{0,2}\b", re.I)
 ANHANG = rf"(?:\s?\((?:\d{{1,2}}(?:/\d{{1,2}})?|[A-Z]{{1,3}})\)|-(?:[A-Z]{{2}}|(?-i:[A-Z]{{1,3}}))(?![A-ZÄÖÜß0-9.])|\s(?-i:{ROEMISCH})(?![A-Z0-9.]))"
 # Die Zahlungsart, wie der Umsatz sie nennt, in dieser Reihenfolge. Nur Onlinedienste stehen auch als Name da, „Maestro“ kann ein Lokal sein.
@@ -84,6 +86,13 @@ def woerter(text):
 
 
 @lru_cache(maxsize=None)
+def einheitlich(zweck):
+    """Banken schreiben denselben Zweck verschieden: Jeder Strich wird „-“, jeder Leerraum ein Leerzeichen, Unsichtbares entfällt."""
+    zweck = re.sub(r"[\u00ad\u200b-\u200f\u2060\ufeff]", "", unicodedata.normalize("NFKC", zweck))
+    return " ".join(re.sub(r"[\u2010-\u2015\u2043\u2212]", "-", zweck).split())
+
+
+@lru_cache(maxsize=None)
 def rufname(absender):
     return tuple(dict.fromkeys(w for w in re.sub(r"\be v\b", "", " ".join(woerter(absender or ""))).split() if w not in ALLERWELT))
 
@@ -124,18 +133,21 @@ def aehnlich(nummer):
 
 
 def traegt(zahlung, gesucht):
-    zweck = DATUM.sub(" | ", zahlung.zweck)
+    zweck = DATUM.sub(" | ", einheitlich(zahlung.zweck))
     return any(genau(n).search(zweck) for n in gesucht)
 
 
 def widerspricht(beleg, zahlung):
     """Die Zahlung nennt eine andere Rechnungs- oder Kundennummer derselben Form oder zur richtigen einen Zusatz wie „Teil 2“.
     Die eigene Kundennummer entkräftet keine fremde Rechnungsnummer."""
-    rechnung, kunde, rest = nummern(beleg.text, RECHNUNG), nummern(beleg.text, KUNDE), DATUM.sub(" | ", zahlung.zweck)
-    if TEIL.search(rest) or any(re.search(genau(n).pattern + ANHANG, rest, re.I) for n in rechnung + kunde):
+    rechnung, kunde, rest = nummern(beleg.text, RECHNUNG), nummern(beleg.text, KUNDE), DATUM.sub(" | ", einheitlich(zahlung.zweck))
+    if any(re.search(genau(n).pattern + ANHANG, rest, re.I) for n in rechnung + kunde):
         return True
+    # Erst die eigenen Nummern heraus, denn „TZ“ kann auch zu ihnen gehören.
     for n in rechnung + kunde:
         rest = genau(n).sub(" | ", rest)
+    if TEIL.search(rest.replace("_", " ")):
+        return True
     fremd = () if traegt(zahlung, rechnung) else rechnung if traegt(zahlung, kunde) else rechnung + kunde
     return any(aehnlich(n).search(rest) for n in fremd)
 
@@ -146,14 +158,14 @@ def zwischen(beleg, zahlung, von, bis):
 
 def erlaubt(beleg, zahlung):
     """Ein Eingang passt nur zu einer Erstattung. Die Rückzahlung eines Darlehens ist keine."""
-    return not zahlung.eingang or bool(ERSTATTUNG.search(beleg.text)) and not DARLEHEN.search(zahlung.zweck)
+    return not zahlung.eingang or bool(ERSTATTUNG.search(beleg.text)) and not DARLEHEN.search(einheitlich(zahlung.zweck))
 
 
 def kam_zurueck(beleg, zahlung, gleich_hohe):
     """Danach kam derselbe Betrag wieder herein, mit der Nummer, vom selben Gegenüber oder als Rückgabe der Bank."""
     return any(
         z.eingang and 0 <= (z.buchung - zahlung.buchung).days <= 400
-        and (traegt(z, nummern(beleg.text, RECHNUNG) + nummern(beleg.text, KUNDE)) or nennt(beleg.absender, z) or rufname(z.name) == rufname(zahlung.name) != () or RUECKGABE.search(z.zweck))
+        and (traegt(z, nummern(beleg.text, RECHNUNG) + nummern(beleg.text, KUNDE)) or nennt(beleg.absender, z) or rufname(z.name) == rufname(zahlung.name) != () or RUECKGABE.search(einheitlich(z.zweck)))
         for z in gleich_hohe)
 
 
@@ -304,8 +316,9 @@ def gezaehlte(belege, umsaetze):
 def zahlungsart(zahlung):
     """Nur was der Umsatz selbst nennt. Überweisung und Lastschrift sehen dort sonst gleich aus, und ob ein Beleg um Überweisung bittet
     oder den Betrag abbucht, lässt sich aus seinem Text nicht sicher lesen. Dann bleibt die Zahlungsart leer."""
-    art = next((art for art, muster in ARTEN if muster.search(f"{zahlung.name} {zahlung.zweck}" if art == "Onlinedienst" else zahlung.zweck)), None)
-    return None if art == "Lastschrift" and KEINE_LASTSCHRIFT.search(zahlung.zweck) else art
+    zweck = einheitlich(zahlung.zweck)
+    art = next((art for art, muster in ARTEN if muster.search(f"{zahlung.name} {zweck}" if art == "Onlinedienst" else zweck)), None)
+    return None if art == "Lastschrift" and KEINE_LASTSCHRIFT.search(zweck) else art
 
 
 def plan(belege, umsaetze):
