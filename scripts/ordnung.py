@@ -149,5 +149,6 @@ with transaction.atomic():
 
     lege_ansichten_an(felder, tags)
     zeige_ansichten(User.objects.filter(groups__name="alltag"))
+    zeige_vorschlaege(User.objects.filter(groups__name="alltag"))
 
 print("Die Ordnung ist eingerichtet.")

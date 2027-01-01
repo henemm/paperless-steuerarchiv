@@ -109,7 +109,11 @@ Suchen, Ansehen und Hochladen am iPhone, ohne eigene App: [Anleitung](ANLEITUNG-
 
 Das Steuerjahr in der Ansicht ist fest: Umgestellt wird es, wenn die Erklärung abgegeben ist, in der Oberfläche über den Filter der Ansicht.
 
-Bereich und Dokumenttyp schlägt Paperless mit der Zeit selbst vor. Es lernt dabei nur aus deinen eingeordneten Belegen, auf dem Server und ohne KI-Dienst. Bis genug davon da sind, ordnest du von Hand ein oder überlässt es [Claude](#vermittler-zu-claude). Die Steuerkategorien sind Sortierfächer und sagen nichts darüber, wie etwas steuerlich zu behandeln ist.
+Bereich und Dokumenttyp schlägt Paperless mit der Zeit selbst vor. Es lernt dabei nur aus deinen eingeordneten Belegen, auf dem Server und ohne KI-Dienst. Bis genug davon da sind, ordnest du von Hand ein oder überlässt es [Claude](#vermittler-zu-claude).
+
+Ist es sich beim Absender nicht sicher genug, bleibt das Feld leer statt falsch. Öffnest du einen solchen Beleg im Eingang, steht der vermutete Absender als Vorschlag unter dem Feld, ein Klick übernimmt ihn. Liegt der Beleg nicht mehr im Eingang, holt der Knopf „Vorschlagen“ die Vorschläge. Was das Lernen vorschlägt, zeigt die Oberfläche auch, wenn Claude eingeschaltet oder gerade nicht erreichbar ist: Jedes Alltagskonto wird dafür einmal auf beide Quellen gestellt, ändern kannst du das in deinen Einstellungen.
+
+Die Steuerkategorien sind Sortierfächer und sagen nichts darüber, wie etwas steuerlich zu behandeln ist.
 
 Alles lässt sich in der Oberfläche anpassen. Ein erneuter Aufruf ändert nichts Vorhandenes, auch keine Auswahllisten. Er ergänzt aber, was dem Namen nach fehlt: Gelöschtes und Umbenanntes legt er wieder an.
 
@@ -226,7 +230,7 @@ Claude kann das Archiv durchsuchen, Belege lesen und auf Wunsch Tags und Felder 
 
 Ein kleiner Zusatz neben dem Archiv nimmt Fragen von Paperless entgegen und lässt sie das Programm Claude Code beantworten, über dein Claude-Abo statt über einen Schlüssel mit Abrechnung je Anfrage. Claude bekommt dabei nur den Text der Frage, keine Werkzeuge und keinen Zugriff auf das Archiv. Paperless selbst bleibt ohne Internet. Damit ordnet Claude neue Belege ein:
 
-- **Zuerst die Regeln:** Paperless trägt ein, was seine Zuordnungsregeln und das eingebaute Lernen wissen.
+- **Zuerst die Regeln:** Paperless trägt ein, was seine Zuordnungsregeln und das eingebaute Lernen wissen. Einen unsicheren Absender lässt es leer.
 - **Dann Claude:** Es liest den Beleg, ohne diese Werte zu kennen, und ergänzt Titel und Datum. Weicht seine Lesart ab, prüft ein zweiter Durchgang beides am Beleg, und dessen Ergebnis gilt. Ändern sich dabei Absender, Art oder Schlagwörter, steht das als Notiz am Beleg, zum Beispiel „Claude: Geändert: Art „Bescheid“ statt „Rechnung“.“ Titel und Datum setzt Claude ohne Notiz, die alten Werte stehen im Verlauf des Belegs.
 - **Eingang:** Jeder neue Beleg trägt das Schlagwort „Eingang“. Es fällt weg, wenn der erste Durchgang das Ergebnis bestätigt; erst dann lernt Paperless aus dem Beleg. Was im Eingang bleibt, ist unsicher, der Grund steht in der Notiz. Ordne es selbst ein und nimm das Schlagwort weg.
 - **Grenzen:** Neu anlegen kann Claude nur Absender. „geprüft“ und „für Steuerberater“ setzt es beim Einordnen nie; das Konto „pflegen“ aus „Zugang für Claude“ kann beides nach wie vor. Was du beim Hochladen gewählt oder inzwischen selbst geändert oder geleert hast, bleibt.
