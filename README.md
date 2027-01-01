@@ -111,7 +111,7 @@ Das Steuerjahr in der Ansicht ist fest: Umgestellt wird es, wenn die Erklärung 
 
 Bereich und Dokumenttyp schlägt Paperless mit der Zeit selbst vor. Es lernt dabei nur aus deinen eingeordneten Belegen, auf dem Server und ohne KI-Dienst. Bis genug davon da sind, ordnest du von Hand ein oder überlässt es [Claude](#vermittler-zu-claude).
 
-Ist es sich beim Absender nicht sicher genug, bleibt das Feld leer statt falsch. Öffnest du einen solchen Beleg im Eingang, steht der vermutete Absender als Vorschlag unter dem Feld, ein Klick übernimmt ihn. Liegt der Beleg nicht mehr im Eingang, holt der Knopf „Vorschlagen“ die Vorschläge. Was das Lernen vorschlägt, zeigt die Oberfläche auch, wenn Claude eingeschaltet oder gerade nicht erreichbar ist: Jedes Alltagskonto wird dafür einmal auf beide Quellen gestellt, ändern kannst du das in deinen Einstellungen.
+Ist es sich beim Absender nicht sicher genug, bleibt das Feld leer statt falsch. Öffnest du einen solchen Beleg im Eingang, steht der vermutete Absender als Vorschlag unter dem Feld, ein Klick übernimmt ihn. Liegt der Beleg nicht mehr im Eingang, holt der Knopf „Vorschlagen“ die Vorschläge. Was das Lernen vorschlägt, zeigt die Oberfläche auch, wenn Claude eingeschaltet oder gerade nicht erreichbar ist: Der Befehl oben stellt dafür jedes Alltags- und Verwalterkonto einmal auf beide Quellen, ändern kannst du das in deinen Einstellungen. In einem Archiv, das schon länger läuft, und nach jedem neuen Verwalterkonto ruf ihn dafür noch einmal auf.
 
 Die Steuerkategorien sind Sortierfächer und sagen nichts darüber, wie etwas steuerlich zu behandeln ist.
 

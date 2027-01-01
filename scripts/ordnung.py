@@ -10,6 +10,7 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.management.base import CommandError
 from django.db import transaction
+from django.db.models import Q
 from django.utils.crypto import get_random_string
 
 from documents.models import CustomField, DocumentType, SavedView, SavedViewFilterRule, Tag, Workflow, WorkflowAction, WorkflowTrigger
@@ -149,6 +150,7 @@ with transaction.atomic():
 
     lege_ansichten_an(felder, tags)
     zeige_ansichten(User.objects.filter(groups__name="alltag"))
-    zeige_vorschlaege(User.objects.filter(groups__name="alltag"))
+    # Auch Verwalter: Wer allein mit dem Archiv arbeitet, hat oft nur dieses Konto.
+    zeige_vorschlaege(User.objects.filter(Q(is_superuser=True) | Q(groups__name="alltag")).distinct())
 
 print("Die Ordnung ist eingerichtet.")

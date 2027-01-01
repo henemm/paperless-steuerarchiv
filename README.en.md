@@ -113,7 +113,7 @@ The tax year in the view is fixed: change it once the return has been filed, in 
 
 Over time Paperless suggests area and document type by itself. It learns only from the documents you have filed, on the server and without any AI service. Until there are enough of them, you file by hand or leave it to [Claude](#relay-to-claude).
 
-If it is not sure enough about the correspondent, the field stays empty instead of wrong. When you open such a document in the inbox, the assumed correspondent is shown as a suggestion below the field, and one click accepts it. Once the document has left the inbox, the "Suggest" button fetches the suggestions. The interface shows what the learning suggests even when Claude is switched on or currently unreachable: every everyday account is set to both sources once for this, and you can change that in your settings.
+If it is not sure enough about the correspondent, the field stays empty instead of wrong. When you open such a document in the inbox, the assumed correspondent is shown as a suggestion below the field, and one click accepts it. Once the document has left the inbox, the "Suggest" button fetches the suggestions. The interface shows what the learning suggests even when Claude is switched on or currently unreachable: for this, the command above sets every everyday and administrator account to both sources once, and you can change that in your settings. In an archive that has been running for a while, and after adding an administrator account, run it once more.
 
 The tax categories are pigeonholes and say nothing about how something is treated for tax.
 

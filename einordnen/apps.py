@@ -360,7 +360,8 @@ class Einordnen(AppConfig):
         from documents.workflows import ai
         from paperless_ai import ai_classifier
 
-        # Nur das Eintragen fragt über handlers.matching. Die Vorschläge haben ihren eigenen Zugang und bleiben, wie sie sind.
+        # Nur das Eintragen fragt über handlers.matching, beim Einlesen und bei document_retagger. Die Vorschläge haben ihren
+        # eigenen Zugang und bleiben, wie sie sind.
         handlers.matching = SimpleNamespace(**vars(matching) | {"match_correspondents": absender_zum_eintragen})
 
         global EINGEBAUT
