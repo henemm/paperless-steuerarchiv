@@ -99,7 +99,7 @@ def nummern(text, muster):
 def genau(nummer):
     """Trennzeichen dürfen nur an den Nahtstellen abweichen, und danach darf nichts mehr zur Nummer gehören."""
     return re.compile(r"(?<![A-Z0-9])(?<!\d[-/.])(?<!\b\d )" + r"[\s./-]*".join(nummer)
-                      + r"(?![-/.]?\d| \d{1,2}(?![\d.])|\s?[-/._+]\s?\d|\s?[-/._+]?\s?[A-Z]\d*(?![A-Z0-9]))", re.I)
+                      + r"(?![-/.]?\d| \d{1,2}(?![\d.])|\s?[-/._+]\s?\d|\s?[-/._+]?\s?[A-Z]\d*(?![A-Z0-9.]))", re.I)
 
 
 @lru_cache(maxsize=None)
@@ -111,7 +111,8 @@ def aehnlich(nummer):
 
 
 def traegt(zahlung, gesucht):
-    return any(genau(n).search(zahlung.zweck) for n in gesucht)
+    zweck = DATUM.sub(" | ", zahlung.zweck)
+    return any(genau(n).search(zweck) for n in gesucht)
 
 
 def widerspricht(beleg, zahlung):

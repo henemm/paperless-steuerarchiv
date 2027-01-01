@@ -68,7 +68,8 @@ erwarte("eigene Kundennummer und Rechnung", [beleg(text=beide)], [zahlung(zweck=
 erwarte("beide Nummern gleich lang, nur der Kunde genannt", [beleg(text="Rechnungsnummer: 222222\nKundennummer: 111111")], [zahlung(zweck="Kd 111111", **fremd)], (1,))
 for zusatz in ("123456 2", "123456A", "123456 02", "123456 - 2", "123456_2", "123456+2", "123456-A", "123456 A", "123456/A1", "1 123456"):
     erwarte(f"{zusatz} ist eine andere Nummer", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck=zusatz, **fremd)], (3,))
-erwarte("Text direkt hinter der Nummer", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck="123456DATUM 10.03.2031", **fremd)], (1,))
+for zweck in ("123456DATUM 10.03.2031", "RE 123456 v. 10.03.2031", "123456 - 10.03.2031", "123456 f. Malerarbeiten"):
+    erwarte(f"{zweck} nennt die ganze Nummer", [beleg(text="Rechnungsnummer: 123456")], [zahlung(zweck=zweck, **fremd)], (1,))
 for ort in ("12345 MUSTERSTADT", "12345\nMusterstadt"):
     erwarte("Postleitzahl, anders geschrieben", [beleg(text=f"Kundennummer: {ort}")], [zahlung(zweck="12345 Musterstadt", **fremd)], (3,))
 for danach in ("\nDatum: 10.03.2031", "\n\nGuten Tag Frau Beispiel,"):
