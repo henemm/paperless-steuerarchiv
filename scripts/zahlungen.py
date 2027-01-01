@@ -83,8 +83,12 @@ def trage_ein(nummer, e):
         if zeile is None:
             gruppen.append(f"{name} fehlt am Beleg, bleibt so")
         elif zeile.value not in (None, ""):
-            stimmt = wert is None or zeile.value == (apps.auswahl(FELDER[ART]).get(wert) if name == ART else wert)
-            gruppen.append(f"{name} steht schon da" if stimmt else f"{name} steht schon da, aber anders, bitte prüfen")
+            arten = apps.auswahl(FELDER[ART])
+            stimmt = zeile.value == (arten.get(wert) if name == ART else wert) or wert is None and zeile.value != arten.get("Bar")
+            # Dann ist es womöglich nicht diese Zahlung, und auch das andere Feld bleibt leer.
+            if not stimmt:
+                return [f"{name} steht schon da, aber anders, bitte prüfen"], None
+            gruppen.append(f"{name} steht schon da")
         elif von_hand(zeile):
             gruppen.append(f"{name} von Hand geleert, bleibt")
         elif name == DATUM and e["wertstellung"]:

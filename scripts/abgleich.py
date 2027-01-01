@@ -34,13 +34,14 @@ SKONTO = re.compile(r"(\d(?:[.,]\d{1,2})?)\s*%\s*skonto|skonto\D{0,20}(\d(?:[.,]
 ERSTATTUNG = re.compile(r"erstatt|gutschrift(?!\s+auf)|credit note|guthaben|r[üu]ckzahlung|auszahlung", re.I)
 # Mit so einem Zusatz ist die Zahlung nur ein Teil des Ganzen, auch wenn Nummer und Betrag stimmen.
 ROEMISCH = r"(?:I{1,3}|IV|VI{0,3}|IX|X)"
-TEIL = re.compile(rf"\bteil\s?(?:\d{{1,2}}(?:v\d{{1,2}})?|{ROEMISCH}|eins|zwei|drei|vier)\b|\bteil\s[A-H]\b|\(teil\)|\b(?:\d{{1,2}}|{ROEMISCH})\.\s?teil\b|\b\d{{1,2}} von \d{{1,2}}\b"
-                  r"|\b(?:teil(?:[ -]?(?:zahl\w*|rechnung|betr\w*|summe|zlg|leistung)|z|weise)|tz|h(?:ä|ae?)lfte|anz(?:ahlung|ahlg|lg)?|abschl(?:ag\w*)?|a[ ./-]?[ck]onto|storn\w*|restl(?:ich\w*)?|rest(?:[ -]?(?:zahl\w*|betr\w*|summe|zlg|forderung))?)\b"
+TEIL = re.compile(rf"\bteil[\s/-]?(?:\d{{1,2}}(?:v\d{{1,2}})?|{ROEMISCH}|eins|zwei|drei|vier)\b|\bteil\s[A-H]\b|\(teil\)|\b(?:\d{{1,2}}|{ROEMISCH})\.\s?teil\b|\b\d{{1,2}} von \d{{1,2}}\b"
+                  r"|\b(?:teil(?:[ -]{0,2}(?:zahl\w*|rechnung|rg|betr\w*|summe|zlg|leistung)|z|weise)|tz\d{0,2}|h(?:ä|ae?)lfte|anz(?:ahlung|ahlg|lg)?|abschl(?:ag\w*)?|a[ ./-]?[ck]onto|storn\w*|restl(?:ich\w*)?|rest(?:[ -]{0,2}(?:zahl\w*|rechnung|rg|betr\w*|summe|zlg|forderung))?)\b"
                   r"|\b(?:monats|jahres|quartals|teil|erst|schluss|rest)?rate(?:n(?:z\w*)?)?\s?\d{0,2}\b", re.I)
 ANHANG = rf"(?:\s?\((?:\d{{1,2}}(?:/\d{{1,2}})?|[A-Z]{{1,3}})\)|-(?:[A-Z]{{2}}|(?-i:[A-Z]{{1,3}}))(?![A-ZÄÖÜß0-9.])|\s(?-i:{ROEMISCH})(?![A-Z0-9.]))"
-# Die Zahlungsart, wie der Umsatz sie nennt, in dieser Reihenfolge.
+# Die Zahlungsart, wie der Umsatz sie nennt, in dieser Reihenfolge. Nur Onlinedienste stehen auch als Name da, „Maestro“ kann ein Lokal sein.
 ARTEN = (("Onlinedienst", re.compile(r"paypal|klarna", re.I)), ("Karte", re.compile(r"\b(?:visa|mastercard|girocard|maestro|debitkarte|kreditkarte|kartenzahlung)\b", re.I)),
          ("Lastschrift", re.compile(r"(?<!ck)(?<!ck[ -])lastschrift", re.I)))
+KEINE_LASTSCHRIFT = re.compile(r"(?:ü|ue)berweis|\bnicht\b|\bstatt\b", re.I)
 RUECKGABE = re.compile(r"r(?:ü|ue?)ck(?:lastschrift|gabe|überweisung|ueberweisung|buchung|belastung|zahlung)|retour|\breject|\breturn|zur(?:ü|ue?)ck|konto erloschen", re.I)
 DARLEHEN = re.compile(r"darlehe?n|tilgung", re.I)
 # Rechtsformen und Wörter, die in vielen Namen stehen, unterscheiden niemanden.
@@ -303,7 +304,8 @@ def gezaehlte(belege, umsaetze):
 def zahlungsart(zahlung):
     """Nur was der Umsatz selbst nennt. Überweisung und Lastschrift sehen dort sonst gleich aus, und ob ein Beleg um Überweisung bittet
     oder den Betrag abbucht, lässt sich aus seinem Text nicht sicher lesen. Dann bleibt die Zahlungsart leer."""
-    return next((art for art, muster in ARTEN if muster.search(f"{zahlung.name} {zahlung.zweck}")), None)
+    art = next((art for art, muster in ARTEN if muster.search(f"{zahlung.name} {zahlung.zweck}" if art == "Onlinedienst" else zahlung.zweck)), None)
+    return None if art == "Lastschrift" and KEINE_LASTSCHRIFT.search(zahlung.zweck) else art
 
 
 def plan(belege, umsaetze):
