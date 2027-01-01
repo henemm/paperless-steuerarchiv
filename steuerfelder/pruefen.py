@@ -105,7 +105,7 @@ def zeige(feld, wert):
 
 
 def festes_fach(regel, liste, claude, hand, geprueft):
-    """Beim Fach gelten die Regeln und die Liste des Archivs vor Claude: das Fach zum Eintragen oder None, und die Notiz oder None."""
+    """Beim Fach gelten eine eindeutige Regel und die Liste des Archivs vor Claude: das Fach zum Eintragen oder None, und die Notiz oder None."""
     fach, woher = (regel, "die Regeln lesen") if regel else (liste, "die Liste nennt")
     zusatz = f", Claude liest {zeige(FACH, claude)}" if claude and claude not in (fach, UNKLAR) else ""
     if hand or geprueft:
@@ -113,19 +113,23 @@ def festes_fach(regel, liste, claude, hand, geprueft):
     return fach, f"{FACH} {fach}{'' if regel else ' laut Liste'}{zusatz}" if zusatz else None
 
 
-def vergleiche(gelesen, antwort, vorhanden, wahl, geprueft=False, liste=None):
+def vergleiche(gelesen, antwort, vorhanden, wahl, geprueft=False, liste=None, eindeutig=True):
     """Was einzutragen ist und was der Beleg als Notiz bekommt.
 
     wahl: die Felder des Archivs, bei einer Auswahl mit dem, was zur Wahl steht. An einem geprüften Beleg ändert sich nichts.
-    liste: das Fach aus der Zuordnungsliste des Archivs.
+    liste: das Fach aus der Zuordnungsliste des Archivs. eindeutig: ob das Fach der Regeln feststeht. Sonst füllt es nur, was
+    Liste, Claude und Mensch offen lassen.
     """
     neu, notiz = {}, []
     for feld in (f for f in FELDER if f in wahl):
         regel, (wert, sicher), hand = gelesen.get(feld), antwort.get(feld, (None, True)), vorhanden.get(feld)
-        if feld == FACH and (regel or liste):
-            fach, text = festes_fach(regel, liste, wert, hand, geprueft)
+        if feld == FACH and (regel and eindeutig or liste):
+            fach, text = festes_fach(regel if eindeutig else None, liste, wert, hand, geprueft)
             neu |= {FACH: fach} if fach else {}
             notiz += [text] if text else []
+            continue
+        if feld == FACH and regel and wert in (None, UNKLAR) and not hand and not geprueft:
+            neu[FACH] = regel
             continue
         sicher = sicher and (wahl[feld] is None or wert in wahl[feld])
         zusatz = f", die Regeln lesen {zeige(feld, regel)}" if regel and regel != wert else ""

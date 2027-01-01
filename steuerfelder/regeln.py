@@ -27,7 +27,7 @@ ARTEN = [(name, re.compile(muster, re.I)) for name, muster in (
     ("Bar", r"(?<!\d )(?<!\d)\bbar\b|barzahlung"),
     ("Überweisung", r"überweis"),
 )]
-# Passt genau eine der eindeutigen, gilt sie; passt keine, die allgemeinen Wörter der Handwerker. Passen mehrere, bleibt es offen.
+# Passt genau eine, steht das Fach fest; passen mehrere, bleibt es offen. Passt keine, gelten die allgemeinen Wörter weiter unten.
 KATEGORIEN = [(name, re.compile(muster, re.I)) for name, muster in (
     ("Spenden", r"zuwendungsbestätigung|geldzuwendung|des zuwendenden|sachzuwendung|spendenbescheinigung|spendenquittung|geldspende"),
     ("Einkommen und Lohn", r"lohnsteuerbescheinigung|gehaltsabrechnung|entgeltabrechnung|rentenbezug|bruttobetrag der rente|bescheid für 20\d\d über einkommensteuer"),
@@ -49,6 +49,7 @@ ZUWENDUNG = re.compile(r"betrag der zu(?:wendung|-)", re.I)
 VIELLEICHT_ENERGETISCH = re.compile(r"wärmedämm|energetische", re.I)
 VORSORGE = re.compile(r"rentenversicherung|krankenversicherung|krankenkasse|altersvorsorgebeitr", re.I)
 SONSTIGES = re.compile(r"steuerberatung|steuerliche beratung|lohnsteuerhilfe|einkommensteuer[- ]?hilfe|einkommensteuererkl[äa]rung|wallbox|ladestrom", re.I)
+LOHNHINWEIS = re.compile(r"lohnanteil|lohnkosten|arbeitskosten|§\s?35a", re.I)  # enger als LOHN: „Lohn- und Einkommensteuerhilfe“ ist Steuerberatung
 URKUNDE = re.compile(r"urkunde|\bnotar|\bamendment\b", re.I)
 KEIN_HANDWERK = re.compile(r"grundbesitzabgaben|stra(?:ß|ss|B)enreinigung|elektro- und elektronikger", re.I)
 HANDWERK = re.compile(
@@ -105,19 +106,22 @@ def frist(zeilen):
 
 
 def kategorie(text):
+    """Das Fach und ob es feststeht. Allgemeine Wörter legen es nur nahe: „Garten“ steht auch in Adressen."""
     if STEUERBESCHEINIGUNG.search(text) and not re.search("altersvorsorgebeitr", text, re.I):
-        return "Kapitalerträge"
+        return "Kapitalerträge", True
     passend = {name for name, muster in KATEGORIEN if muster.search(text)}
     praxis = PRAXIS.search(text)
     if praxis and BEHANDELT.search(text):
         passend.add("Gesundheit")
     if passend or praxis or VIELLEICHT_ENERGETISCH.search(text):
-        return einziger(passend)
+        fach = einziger(passend)
+        return fach, fach is not None
     if VORSORGE.search(text):
-        return "Versicherung und Vorsorge"
-    if SONSTIGES.search(text) and not URKUNDE.search(text):
-        return "Sonstiges oder unklar"
-    return "Handwerker und Haushaltshilfe" if HANDWERK.search(text) and not KEIN_HANDWERK.search(text) else None
+        return "Versicherung und Vorsorge", False
+    # Auf Handwerkerrechnungen mit Lohnanteil steht oft ein Hinweis auf die Einkommensteuererklärung.
+    if SONSTIGES.search(text) and not URKUNDE.search(text) and not LOHNHINWEIS.search(text):
+        return "Sonstiges oder unklar", False
+    return "Handwerker und Haushaltshilfe" if HANDWERK.search(text) and not KEIN_HANDWERK.search(text) else None, False
 
 
 def art(text):
@@ -168,5 +172,5 @@ def lies(text, ausgestellt=None, steuer=True):
         fuer = re.search(r"(?:kalenderjahr|bescheid für|bescheinigung für|steuerjahr|veranlagungszeitraum|für das jahr)\s+(20\d\d)", text, re.I)
         werte["Steuerjahr"] = (
             werte["Zahlungsdatum"].year if werte["Zahlungsdatum"] else int(fuer[1]) if fuer else ausgestellt.year if ausgestellt else None)
-        werte["Steuerkategorie"] = kategorie(text)
+        werte["Steuerkategorie"] = kategorie(text)[0]
     return {feld: wert.isoformat() if isinstance(wert, date) else wert for feld, wert in werte.items() if wert is not None}

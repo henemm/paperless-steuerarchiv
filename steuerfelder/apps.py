@@ -5,8 +5,8 @@ den Text, Claude prüft ihre Werte und ergänzt. Gefüllt werden nur leere Felde
 Abweichung stehen als Notiz am Beleg. „geprüft“ setzt nur ein Mensch, alle Werte sind bis dahin Vorschläge. An einem
 geprüften Beleg ändert sich nichts mehr, er bekommt nur die Notiz.
 
-Beim Fach gelten die Regeln, dann die Zuordnungsliste des Archivs (zuordnung.py), dann Claude. Finden die ersten beiden
-eines, ist es ein Steuerbeleg und bekommt auch das Schlagwort „Steuer“.
+Beim Fach gelten eindeutige Regeln, dann die Zuordnungsliste des Archivs (zuordnung.py), dann Claude, zuletzt Regeln mit
+allgemeinen Wörtern. Finden die ersten beiden eines, ist es ein Steuerbeleg und bekommt auch das Schlagwort „Steuer“.
 
 Was noch offen ist, steht wie beim Einordnen am Beleg und nicht in der Warteschlange, die ein Absturz leeren kann: Er trägt
 die Notiz vom Einordnen, aber noch keine zu den Steuerfeldern. Solche Belege holt ein regelmäßiger Lauf nach.
@@ -134,7 +134,7 @@ def ist_steuerbeleg(beleg, fach, geprueft):
     return True
 
 
-def trage_ein(nummer, gelesen, antwort):
+def trage_ein(nummer, gelesen, antwort, eindeutig):
     from django.db import transaction
     from documents.models import CustomFieldInstance, Document
 
@@ -151,9 +151,9 @@ def trage_ein(nummer, gelesen, antwort):
         vorhanden = {name: lesbar(gefuellt[f.pk]) for name, f in felder.items() if f.pk in gefuellt}
         geprueft = any(z.value is True and z.field.name.lower() == "geprüft" for z in zeilen)
         fach, hinweise = aus_der_liste(beleg, wahl[pruefen.FACH]) if pruefen.FACH in wahl else (None, [])
-        if not ist_steuerbeleg(beleg, gelesen.get(pruefen.FACH) or fach, geprueft):
+        if not ist_steuerbeleg(beleg, eindeutig and gelesen.get(pruefen.FACH) or fach, geprueft):
             wahl = {name: w for name, w in wahl.items() if name not in pruefen.NUR_STEUER}
-        neu, notiz = pruefen.vergleiche(gelesen, antwort, vorhanden, wahl, geprueft, fach)
+        neu, notiz = pruefen.vergleiche(gelesen, antwort, vorhanden, wahl, geprueft, fach, eindeutig)
         notiz += hinweise
         leer = {z.field_id: z for z in zeilen}
         for name, wert in neu.items():
@@ -207,7 +207,7 @@ def lies_steuerfelder(nummer):
             vermerke(beleg, f"nicht gelesen, Claude meldet seit {TAGE} Tagen Fehler" if spaeter else "nicht gelesen, Claude gab keine brauchbare Antwort")
             mache_sichtbar(nummer)
         raise
-    trage_ein(nummer, gelesen, antwort)
+    trage_ein(nummer, gelesen, antwort, regeln.kategorie(text)[1])
     mache_sichtbar(nummer)
 
 
