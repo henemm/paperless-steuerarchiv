@@ -170,6 +170,28 @@ beleg "$D" > "$ARBEIT/zurueck"
 diff <(sortiert "$ARBEIT/vorher") <(sortiert "$ARBEIT/zurueck") >&2 || schlecht "nach dem Zurücknehmen ist der Beleg wie zuvor"
 gut "pflegen: der Verlauf nennt das Konto bei jeder Änderung, zurückgenommen ist der Beleg wieder genau wie zuvor"
 
+# „geprüft“ setzt und nimmt nur ein Mensch; der MCP-Server sendet die übrigen Felder mit ihrem Stand mit.
+geprueft=$(api 'custom_fields/?page_size=100' | jq '.results[] | select(.name == "geprüft") | .id')
+haken() { beleg "$D" | jq ".custom_fields[] | select(.field == $geprueft) | .value"; }
+aendere() { mcp pflegen <<< "[\"update_document\",{\"document_id\":$D,\"custom_fields\":{$1}}]"; }
+aendere '"geprüft":true'
+geht_nicht 0 "„geprüft“ setzen"
+[ "$(haken)" = false ] || schlecht "der Haken bleibt aus ($(haken))"
+api "documents/$D/" -X PATCH -H 'Content-Type: application/json' \
+    -d "$(api "documents/$D/" | jq -c --argjson f "$geprueft" '{custom_fields: (.custom_fields | map(if .field == $f then .value = true else . end))}')" >/dev/null
+aendere '"Betrag":"EUR1200.00"'
+geht 0 "Betrag an einem geprüften Beleg ändern"
+[[ "$(beleg "$D")" == *"1200.00"* ]] || schlecht "der Betrag ist geändert"
+[ "$(haken)" = true ] || schlecht "der Haken bleibt gesetzt ($(haken))"
+aendere '"geprüft":false'
+geht_nicht 0 "„geprüft“ zurücknehmen"
+[ "$(haken)" = true ] || schlecht "der Haken eines Menschen bleibt ($(haken))"
+aendere '"Betrag":"EUR1190.00"'
+geht 0 "Betrag zurücksetzen"
+api "documents/$D/" -X PATCH -H 'Content-Type: application/json' \
+    -d "$(api "documents/$D/" | jq -c --argjson f "$geprueft" '{custom_fields: (.custom_fields | map(if .field == $f then .value = false else . end))}')" >/dev/null
+beleg "$D" > "$ARBEIT/zurueck"
+
 # --- Zugangsschlüssel ---
 for datei in "$G"/{archiv-lesen,archiv-pflegen,intern-lesen,intern-pflegen,github,anmeldung}; do cat "$datei"; echo; done | grep . > "$ARBEIT/muster"
 [ "$(wc -l < "$ARBEIT/muster")" = 6 ] || schlecht "sechs Geheimnisse"
