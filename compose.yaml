@@ -167,6 +167,12 @@ services:
         target: /usr/src/paperless/src/steuerarchiv_steuerfelder
         read_only: true
         bind: *nie_anlegen
+      # Der Ordner und nicht die Datei: Sonst sähe Paperless eine ersetzte Zuordnungsliste erst nach einem Neustart.
+      - type: bind
+        source: ${ARCHIV_DATEN:?}/konfiguration/steuerfach
+        target: /usr/src/paperless/steuerfach
+        read_only: true
+        bind: *nie_anlegen
 
   # Beide lesen fremde Dateien: ohne Rechte, ohne Internet, ohne Weg zur Datenbank, Zwischendateien nur im
   # Arbeitsspeicher. Fallen sie aus, scheitern nur Tabellen, das Archiv läuft weiter.
