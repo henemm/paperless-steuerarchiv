@@ -34,10 +34,10 @@ SKONTO = re.compile(r"(\d(?:[.,]\d{1,2})?)\s*%\s*skonto|skonto\D{0,20}(\d(?:[.,]
 ERSTATTUNG = re.compile(r"erstatt|gutschrift(?!\s+auf)|credit note|guthaben|r[üu]ckzahlung|auszahlung", re.I)
 # Mit so einem Zusatz ist die Zahlung nur ein Teil des Ganzen, auch wenn Nummer und Betrag stimmen.
 ROEMISCH = r"(?:I{1,3}|IV|VI{0,3}|IX|X)"
-LUECKE = r"(?:[\s.:+#/(-]|\bn(?:umme)?r\b|\bno\b)"
+LUECKE = r"(?:[\s.,;:=+#/(-]|\bn(?:umme)?r\b|\bno\b)"
 TEIL = re.compile(rf"\bteil{LUECKE}*(?:\d{{1,2}}(?:v\d{{1,2}})?|{ROEMISCH}|eins|zwei|drei|vier)\b|\bteil{LUECKE}+[A-H]\b|\(teil\)|\b\d{{1,2}} von \d{{1,2}}\b"
                   rf"|\b(?:(?:\d{{1,2}}|{ROEMISCH})\.|\d{{1,2}}te[rn]?|(?:erst|zweit|dritt|viert|letzt)e[rn]?)[\s-]*teil\b"
-                  rf"|\b(?:teil(?:{LUECKE}*(?:zahl\w*|rechnung|rg|betr\w*|summe|zlg|leistung)|z|weise)|tz\d*|h(?:ä|ae?)lfte|anz(?:ahlung|ahlg|lg)?|abschl(?:ag\w*)?|a[ ./-]?[ck]onto|storn\w*|restl(?:ich\w*)?|rest(?:zahl\w*|rechnung|rg|betr\w*|summe|zlg|forderung)?)\b"
+                  rf"|\b(?:teil(?:{LUECKE}*(?:zahl\w*|rechnung|rg|betr\w*|beitr\w*|summe|zlg|leistung|ausgleich\w*|(?:ü|ue?)berw\w*)|z|weise)|tlg|zwischen[ -]?(?:zahl\w*|rechnung|rg|zlg)|tz\d*|h(?:ä|ae?)lfte|anz(?:ahlung|ahlg|lg)?|abschl(?:ag\w*)?|a[ ./-]?[ck]onto|storn\w*|restl(?:ich\w*)?|rest(?:zahl\w*|rechnung|rg|betr\w*|summe|zlg|forderung)?)\b"
                   r"|\b(?:monats|jahres|quartals|teil|erst|schluss|rest)?rate(?:n(?:z\w*)?)?\s?\d{0,2}\b", re.I)
 ANHANG = rf"(?:\s?\((?:\d{{1,2}}(?:/\d{{1,2}})?|[A-Z]{{1,3}})\)|-(?:[A-Z]{{2}}|(?-i:[A-Z]{{1,3}}))(?![A-ZÄÖÜß0-9.])|\s(?-i:{ROEMISCH})(?![A-Z0-9.]))"
 # Die Zahlungsart, wie der Umsatz sie nennt, in dieser Reihenfolge. Nur Onlinedienste stehen auch als Name da, „Maestro“ kann ein Lokal sein.
@@ -253,11 +253,14 @@ def ordne(belege, umsaetze):
         je_betrag[z.betrag].append(z)
     mit = {b.nummer: b for b in belege if b.betrag}
     gleiche = {n: [z for z in je_betrag[b.betrag] if erlaubt(b, z)] for n, b in mit.items()}
-    sicher = {n: Treffer(1, "Rechnungsnummer" if traegt(z, eigene(mit[n], RECHNUNG)) else "Kundennummer", (z,)) for n, z in eindeutige({n: per_nummer(b, gleiche[n]) for n, b in mit.items()}).items()
+    nach_nummer = {n: per_nummer(b, gleiche[n]) for n, b in mit.items()}
+    sicher = {n: Treffer(1, "Rechnungsnummer" if traegt(z, eigene(mit[n], RECHNUNG)) else "Kundennummer", (z,)) for n, z in eindeutige(nach_nummer).items()
               if not zweifel(mit[n], z, je_betrag[z.betrag])}
     namen = {n: einmalig(b, gleiche[n], lambda z, b=b: nennt(b.absender, z)) for n, b in mit.items() if n not in sicher}
-    vergeben = {t.zahlungen[0].nummer for t in sicher.values()}
-    sicher |= {n: Treffer(2, "Name", (z,)) for n, z in eindeutige(namen).items() if z.nummer not in vergeben and not zweifel(mit[n], z, je_betrag[z.betrag])}
+    # Wer die Nummer nennt, geht vor, auch wenn daran etwas unklar blieb: Seine Zahlung gehört keinem anderen Beleg, und er selbst bekommt keine andere.
+    genannt = {(n, z.nummer) for n, (zahlungen, _) in nach_nummer.items() for z in zahlungen}
+    sicher |= {n: Treffer(2, "Name", (z,)) for n, z in eindeutige(namen).items()
+               if all((m == n) == (nummer == z.nummer) for m, nummer in genannt) and not zweifel(mit[n], z, je_betrag[z.betrag])}
     vergeben = {t.zahlungen[0].nummer for t in sicher.values()}
     frei = {z: None for z in umsaetze if z.nummer not in vergeben}
     offene = [b for n, b in mit.items() if n not in sicher]

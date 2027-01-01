@@ -1,6 +1,6 @@
 # Eingerichtet von scripts/dienst.sh, gestartet jeden Morgen vom gleichnamigen Zeitplan.
 [Unit]
-Description=Dokumentenarchiv: Umsätze von der Bank abrufen
+Description=Dokumentenarchiv: Umsätze von der Bank abrufen und Zahlungen eintragen
 # Nur bei laufendem Archiv, ohne es selbst zu starten. Hält es an, bricht der Abruf vorher ab,
 # sonst bliebe das Laufwerk offen.
 Requisite=steuerarchiv.service
@@ -10,9 +10,13 @@ After=steuerarchiv.service
 Type=oneshot
 Environment=HOME=/root
 StateDirectory=steuerarchiv
+# Nennt den Datenordner (ARCHIV_DATEN).
+EnvironmentFile=/etc/steuerarchiv/laufwerk.conf
 # Meldet Störungen selbst, damit jede nur einmal hinausgeht.
 ExecStart=/usr/local/lib/steuerarchiv/bank.sh abrufen
+# Nur nach gelungenem Abruf.
+ExecStart=/usr/local/lib/steuerarchiv/bank.sh eintragen
 # Geordnetes Anhalten ist kein Fehlschlag.
 SuccessExitStatus=SIGTERM
-# Muss über der Frist in bank.sh liegen (100 Minuten).
+# Muss über den Fristen in bank.sh liegen (100 und 10 Minuten).
 TimeoutStartSec=2h
