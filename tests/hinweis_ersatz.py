@@ -29,6 +29,8 @@ if "rueckfrage" in form:
     ende = time.monotonic() + 90
     while Path("/protokoll", f"halt-{kennwort}").exists() and time.monotonic() < ende:
         time.sleep(0.2)
+    if Path("/protokoll", f"stoerung-{kennwort}").exists():
+        sys.exit(1)
     werte = json.loads(angaben["hint"])
     if "kaputt" not in werte:
         nichts = {name: [] if art.get("type") == "array" else None for name, art in form.items()}

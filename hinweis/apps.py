@@ -11,7 +11,6 @@ ein neuer Beleg noch eingeordnet wird, wartet der Hinweis, sonst überschriebe d
 
 import logging
 import os
-from datetime import timedelta
 
 from celery import shared_task
 from django.apps import AppConfig
@@ -143,7 +142,8 @@ def setze_felder(beleg, antwort):
     neu = dict.fromkeys(antwort["leeren"]) | antwort["felder"]
     geaendert, bleibt = [], []
     steuer_fehlt = not beleg.tags.filter(name__iexact="Steuer").exists()
-    for name in (f for f in form.FELDER if f in neu and f in felder):
+    # Das Fach zuerst: Mit ihm kommt das Schlagwort „Steuer“ dazu, das auch das Steuerjahr braucht.
+    for name in sorted((f for f in form.FELDER if f in neu and f in felder), key=lambda f: f != form.FACH):
         feld, wert, zeile = felder[name], neu[name], nach_feld.get(felder[name].pk)
         alt = steuerfelder.lesbar(zeile) if zeile and zeile.value not in (None, "") else None
         zeige = lambda w, name=name: form.zeige(name, int(w) if form.TYPEN[name] == "integer" else w) if w is not None else "leer"  # noqa: E731
@@ -152,8 +152,8 @@ def setze_felder(beleg, antwort):
         if feld.pk in von_hand:
             bleibt.append(f"{name} {zeige(alt)}, nach dem Hinweis wäre es {zeige(wert)}")
             continue
-        if wert and name in form.NUR_STEUER and not steuerfelder.ist_steuerbeleg(beleg, wert, False):
-            bleibt.append(f"{name} {zeige(alt)}, weil das Schlagwort „Steuer“ fehlt")
+        if wert and name in form.NUR_STEUER and not steuerfelder.ist_steuerbeleg(beleg, name == form.FACH, False):
+            antwort["unlesbar"].append(f"{name} {zeige(wert)}, weil das Schlagwort „Steuer“ fehlt")
             continue
         geaendert.append(f"{name} {zeige(wert)}, vorher {zeige(alt)}")
         if wert is not None:
@@ -211,11 +211,9 @@ def nimm_rueckfrage_zurueck(beleg):
 
 @shared_task
 def lies_hinweis(nummer):
-    from django.utils import timezone
     from documents.models import Document
-    from httpx import HTTPStatusError
     from paperless.config import AIConfig
-    from steuerarchiv_steuerfelder.apps import TAGE, geht_spaeter
+    from steuerarchiv_steuerfelder.apps import geht_spaeter
 
     beleg, (eintrag, hinweis) = Document.objects.filter(pk=nummer).first(), offene(pk=nummer).get(nummer, (None, ""))
     if not beleg or not eintrag or not AIConfig().ai_enabled:
@@ -229,9 +227,8 @@ def lies_hinweis(nummer):
     try:
         antwort = frage(beleg, hinweis)
     except Exception as fehler:
-        # Antwortet Claude tagelang nur mit Fehlern, liegt es vielleicht am Hinweis.
-        vergeblich = isinstance(fehler, HTTPStatusError) and eintrag.timestamp < timezone.now() - timedelta(days=TAGE)
-        if vergeblich or not geht_spaeter(fehler):
+        # Eine Störung verbraucht den Hinweis nie. Liegt es an ihm, meldet der Vermittler das eigens.
+        if not geht_spaeter(fehler):
             schliesse_ab(nummer, eintrag, lambda _: UNLESBAR)
         raise
     schliesse_ab(nummer, eintrag, lambda beleg: setze_um(beleg, antwort))
@@ -254,12 +251,15 @@ def nachholen():
 
 
 def sieh_nach(sender=None, document=None, **_):
-    """Nach jedem Speichern eines Belegs, einzeln oder über die Sammelbearbeitung."""
+    """Nach jedem Speichern eines Belegs, einzeln oder über die Sammelbearbeitung. Scheitert es hier, holt es das Nachholen nach."""
     from django.db import transaction
 
-    nummer = document.root_document_id or document.pk
-    if nummer in offene(pk=nummer):
-        transaction.on_commit(lambda: lies_hinweis.delay(nummer))
+    try:
+        nummer = document.root_document_id or document.pk
+        if nummer in offene(pk=nummer):
+            transaction.on_commit(lambda: lies_hinweis.delay(nummer), robust=True)
+    except Exception:
+        logging.getLogger("paperless.workflows.ai").exception("Hinweis an Beleg %s nicht angestoßen", document.pk)
 
 
 def nach_dem_einordnen(sender=None, **_):

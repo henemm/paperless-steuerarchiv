@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 TEIL=${1:-}
 case "$TEIL" in
-    antworten) ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18781} BELEGE='KENNWORTFACH KENNWORTVIEL KENNWORTUNKLAR KENNWORTGEPRUEFT KENNWORTMITTEN KENNWORTHAND' ;;
+    antworten) ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18781} BELEGE='KENNWORTFACH KENNWORTVIEL KENNWORTUNKLAR KENNWORTGEPRUEFT KENNWORTMITTEN KENNWORTHAND KENNWORTJAHR' ;;
     ausfall) ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18783} BELEGE='KENNWORTDOPPELT KENNWORTNEUER KENNWORTFREMD KENNWORTKAPUTT' ;;
     *) echo "Aufruf: test_hinweis.sh antworten|ausfall" >&2; exit 1 ;;
 esac
@@ -131,6 +131,16 @@ erwarte KENNWORTVIEL "Geändert: Titel „Beitrag“, vorher „Titel KENNWORTVI
 [ "$(beleg KENNWORTVIEL | jq -r '"\(.title) \(.created) \(.tags | length)"') $(wert KENNWORTVIEL Zahlungsart) $(wert KENNWORTVIEL Betrag)" = "Beitrag 2025-02-03 2 - EUR1143.00" ] || schlecht "die Angaben stehen am Beleg"
 gut "auch der Verwalter gibt Hinweise; Titel, Datum, Absender, Art, Schlagwörter und leere Felder folgen ihnen"
 
+# --- Steuerjahr und Fach brauchen das Schlagwort „Steuer“ ---
+innen <<< 'from documents.models import Document, Tag; Document.objects.get(content__contains="KENNWORTJAHR").tags.remove(Tag.objects.get(name="Steuer"))'
+hinweis KENNWORTJAHR '{"Steuerjahr": 2024}'
+erwarte KENNWORTJAHR "Nichts geändert. Passt so nicht ins Archiv: Steuerjahr 2024, weil das Schlagwort „Steuer“ fehlt. Lesung 1." "ein Steuerjahr allein macht keinen Steuerbeleg"
+[ "$(beleg KENNWORTJAHR | jq -c .tags)" = "[]" ] || schlecht "das Schlagwort „Steuer“ kommt nicht durch ein Jahr dazu"
+hinweis KENNWORTJAHR '{"Steuerjahr": 2024, "Steuerkategorie": "Kinder"}'
+erwarte KENNWORTJAHR "Geändert: Steuerkategorie Kinder, vorher $HANDWERK; Steuerjahr 2024, vorher 2025; Schlagwort „Steuer“ ergänzt. Lesung 2." "Fach und Jahr zusammen machen einen Steuerbeleg"
+[ "$(beleg KENNWORTJAHR | jq '.tags | length') $(wert KENNWORTJAHR Steuerjahr)" = "1 2024" ] || schlecht "Schlagwort und Jahr stehen am Beleg"
+gut "ein Steuerjahr allein macht keinen Steuerbeleg, zusammen mit dem Fach schon"
+
 # --- Rückfrage ---
 stand() { beleg "$1" | jq -c --argjson a "$(kennung "$ANTWORT")" --argjson h "$(kennung "$HINWEIS")" '[.title, .created, .correspondent, .document_type, .tags, [.custom_fields[] | select(.field != $a and .field != $h)]]'; }
 vorher=$(stand KENNWORTUNKLAR)
@@ -164,8 +174,9 @@ rm "$P/halt-KENNWORTMITTEN"
 erwarte KENNWORTMITTEN "$GEPRUEFT" "geprüft, während Claude liest"
 [ "$(wert KENNWORTMITTEN Steuerkategorie)" = "$HANDWERK" ] || schlecht "geprüft, während Claude liest: nichts ändert sich"
 setze anna KENNWORTHAND Betrag '"EUR5.00"'
-hinweis KENNWORTHAND '{"Betrag": "7.00", "Steuerkategorie": "Kinder"}'
-erwarte KENNWORTHAND "Geändert: Steuerkategorie Kinder, vorher $HANDWERK. Von Hand festgelegt, bleibt: Betrag 5,00 €, nach dem Hinweis wäre es 7,00 €. Lesung 1." "von Hand Eingetragenes bleibt"
+# Ein Steuerzeichen in der Antwort nähme die Datenbank nicht an.
+hinweis KENNWORTHAND '{"Betrag": "7.00", "Steuerkategorie": "Kinder", "begruendung": "Bitte\u0000 so."}'
+erwarte KENNWORTHAND "Geändert: Steuerkategorie Kinder, vorher $HANDWERK. Von Hand festgelegt, bleibt: Betrag 5,00 €, nach dem Hinweis wäre es 7,00 €. Bitte so." "von Hand Eingetragenes bleibt"
 [ "$(wert KENNWORTHAND Betrag)" = EUR5.00 ] || schlecht "der Betrag von Hand bleibt"
 gut "Geprüftes und von Hand Eingetragenes bleibt, die Antwort sagt es"
 exit
@@ -217,16 +228,54 @@ gut "nur ein Mensch gibt Hinweise, auch über die Sammelbearbeitung; die Konten 
 # --- Störungen ---
 hinweis KENNWORTKAPUTT '{"kaputt": true}'
 erwarte KENNWORTKAPUTT "Nichts geändert, ich konnte den Hinweis nicht auswerten. Formuliere ihn bitte anders, dann versuche ich es noch einmal." "eine unbrauchbare Antwort ist sichtbar"
+touch "$P/stoerung-KENNWORTKAPUTT"
+hinweis KENNWORTKAPUTT '{"Steuerkategorie": "Spenden"}'
+erwarte_frage KENNWORTKAPUTT 2
+innen <<'PY'
+from datetime import timedelta
+from auditlog.models import LogEntry
+from steuerarchiv_hinweis.apps import offene
+(eintrag, _), = offene(content__contains="KENNWORTKAPUTT").values()
+LogEntry.objects.filter(pk=eintrag.pk).update(timestamp=eintrag.timestamp - timedelta(days=8))
+PY
+hole_nach
+[ "$(fragen KENNWORTKAPUTT)" = 3 ] || schlecht "Vorbedingung: Claude meldet noch einmal eine Störung"
+rm "$P/stoerung-KENNWORTKAPUTT"
+hole_nach
+erwarte KENNWORTKAPUTT "Geändert: Steuerkategorie Spenden, vorher $HANDWERK. Lesung 4." "auch ein alter Hinweis übersteht eine Störung"
+gut "eine unbrauchbare Antwort ist sichtbar, eine Störung verbraucht auch einen alten Hinweis nicht"
+
 archiv stop vermittler 2>/dev/null
-lege_ab KENNWORTFRUEH
-finde KENNWORTFRUEH || schlecht "ohne Vermittler kommen Belege ins Archiv"
+lege_ab KENNWORTFRUEH KENNWORTWEG
+finde KENNWORTFRUEH && finde KENNWORTWEG || schlecht "ohne Vermittler kommen Belege ins Archiv"
 hinweis KENNWORTFRUEH "$KINDER"
 hinweis KENNWORTKAPUTT "$KINDER"
+# Wie an der Oberfläche: Hinweis und Schlagwörter in einem Zug gespeichert, „Eingang“ ist danach weg.
+api anna "documents/$(nummer KENNWORTWEG)/" -X PATCH -d "$(beleg KENNWORTWEG | jq --argjson feld "$(kennung "$HINWEIS")" \
+    '{tags: [], custom_fields: [.custom_fields[] | if .field == $feld then .value = "{\"titel\": \"Nach dem Hinweis\", \"Betrag\": \"7.00\"}" else . end]}')" >/dev/null || schlecht "Hinweis und Schlagwörter zusammen"
 sleep 10
-[ "$(fragen KENNWORTKAPUTT)" = 1 ] || schlecht "Vorbedingung: Claude ist nicht erreichbar"
+[ "$(fragen KENNWORTKAPUTT)" = 4 ] || schlecht "Vorbedingung: Claude ist nicht erreichbar"
+innen <<'PY' || schlecht "ein Fehler beim Nachsehen stört das Speichern nicht"
+from unittest import mock
+from documents.models import Document
+from steuerarchiv_hinweis import apps
+beleg = Document.objects.get(content__contains="KENNWORTKAPUTT")
+assert beleg.pk in apps.offene()
+for name in ("offene", "lies_hinweis"):
+    with mock.patch.object(apps, name, mock.Mock(side_effect=OSError, delay=mock.Mock(side_effect=OSError))):
+        apps.sieh_nach(document=beleg)
+PY
 archiv up -d --no-build --no-deps --wait --wait-timeout 60 vermittler 2>/dev/null || schlecht "der Vermittler startet"
 hole_nach
-erwarte KENNWORTKAPUTT "Geändert: Steuerkategorie Kinder, vorher $HANDWERK. Lesung 2." "nach einem Ausfall wird der Hinweis nachgeholt"
+erwarte KENNWORTWEG "Geändert: Titel „Nach dem Hinweis“, vorher „KENNWORTWEG“; Betrag 7,00 €, vorher leer. Lesung 1." "ohne „Eingang“ wartet der Hinweis nicht"
+innen <<'PY'
+from documents.models import Document, WorkflowAction
+from documents.tasks import apply_ai_suggestions
+ki = WorkflowAction.objects.get(type=WorkflowAction.WorkflowActionType.APPLY_AI_SUGGESTIONS, workflows__enabled=True)
+apply_ai_suggestions(ki.pk, Document.objects.get(content__contains="KENNWORTWEG").pk)
+PY
+[ "$(beleg KENNWORTWEG | jq -r .title)" = "Nach dem Hinweis" ] || schlecht "ein spätes Einordnen überschreibt den Hinweis nicht"
+erwarte KENNWORTKAPUTT "Geändert: Steuerkategorie Kinder, vorher Spenden. Lesung 5." "nach einem Ausfall wird der Hinweis nachgeholt"
 # Paperless wiederholt das Einordnen nach einem Ausfall auch selbst, zu einem zufälligen Zeitpunkt.
 hole_nach einordnen
 erwarte KENNWORTFRUEH "Geändert: Steuerkategorie Kinder, vorher $HANDWERK. Lesung 1." "nach dem Einordnen gilt der Hinweis"

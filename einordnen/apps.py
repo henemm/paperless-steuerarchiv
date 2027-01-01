@@ -264,6 +264,13 @@ def ordne_ein(aktion, beleg, logging_group=None):
         raise
 
 
+def beantwortet(beleg):
+    """Ob Claude inzwischen nach einem „Hinweis an Claude“ gehandelt hat. Dann gilt der, nicht das Einordnen."""
+    from documents.models import CustomFieldInstance
+
+    return CustomFieldInstance.objects.filter(document=beleg, field__name__iexact="Antwort von Claude", value_long_text__gt="").exists()
+
+
 def lies_und_trage_ein(aktion, beleg):
     from django.db import transaction
     from documents.models import Document, Note
@@ -278,6 +285,8 @@ def lies_und_trage_ein(aktion, beleg):
         beleg = Document.objects.select_for_update(of=("self",)).filter(pk=beleg.pk).first()
         if not beleg or beleg.notes.filter(note__startswith=NOTIZ).exists():
             # Inzwischen im Papierkorb, oder ein anderer Lauf war schneller.
+            return []
+        if not beleg.tags.filter(is_inbox_tag=True).exists() and beantwortet(beleg):
             return []
         vorher = eingetragen(beleg, listen)
         geaendert, von_menschen_dabei = trage_ein(aktion, beleg, lesung, listen)
