@@ -5,11 +5,12 @@ cd "$(dirname "$0")/.."
 python3 - <<'PY'
 import json
 import sys
+import tempfile
 from datetime import date
 
 sys.path[:0] = [".", "tests"]
 from messen_steuerfelder import vergleiche
-from steuerfelder import pruefen, regeln
+from steuerfelder import pruefen, regeln, zuordnung
 
 
 def pruefe(gut, was):
@@ -111,6 +112,59 @@ for was, gelesen, werte, vorhanden, geprueft, soll in (
     ist = pruefen.vergleiche(gelesen, werte, vorhanden, wahl, geprueft)
     pruefe(ist == soll, was if ist == soll else f"{was}: {ist}")
 pruefe(pruefen.vergleiche({"Frist": "2025-03-28"}, {"Betrag": ("1143.00", True)}, {}, {}) == ({}, []), "was im Archiv kein Feld hat, bleibt weg")
+
+fach_wahl = {"Steuerkategorie": {n: n for n in ("Arbeit", "Spenden", "Sonstiges oder unklar")}}
+for was, regel, claude, liste, hand, geprueft, soll in (
+    ("beim Fach gilt die Regel vor Claude", "Arbeit", fach("Spenden"), None, None, False, (fach("Arbeit"), ["Steuerkategorie Arbeit, Claude liest Spenden"])),
+    ("die Regel gilt vor der Liste", "Arbeit", {}, "Spenden", None, False, (fach("Arbeit"), [])),
+    ("die Liste gilt vor Claude", None, fach("Spenden"), "Arbeit", None, False, (fach("Arbeit"), ["Steuerkategorie Arbeit laut Liste, Claude liest Spenden"])),
+    ("ohne Regel und Liste gilt Claude", None, fach("Spenden"), None, None, False, (fach("Spenden"), [])),
+    ("„Sonstiges oder unklar“ von Claude gilt als leer", None, fach("Sonstiges oder unklar"), None, None, False, ({}, ["Steuerkategorie offen, gelesen: Sonstiges oder unklar"])),
+    ("… auch gegenüber der Liste", None, fach("Sonstiges oder unklar"), "Arbeit", None, False, (fach("Arbeit"), [])),
+    ("… von der Regel nicht", "Sonstiges oder unklar", fach("Arbeit"), None, None, False, (fach("Sonstiges oder unklar"), ["Steuerkategorie Sonstiges oder unklar, Claude liest Arbeit"])),
+    ("ein Fach von Hand bleibt", "Arbeit", {}, None, "Spenden", False, ({}, ["Steuerkategorie bleibt Spenden, die Regeln lesen Arbeit"])),
+    ("ein Fach von Hand bleibt auch gegenüber der Liste", None, {}, "Arbeit", "Spenden", False, ({}, ["Steuerkategorie bleibt Spenden, die Liste nennt Arbeit"])),
+    ("an einem geprüften Beleg bleibt das Fach leer", None, {}, "Arbeit", None, True, ({}, ["Steuerkategorie offen, die Liste nennt Arbeit"])),
+):
+    claude = {f: (w, True) for f, w in claude.items()}
+    ist = pruefen.vergleiche(fach(regel) if regel else {}, claude, fach(hand) if hand else {}, fach_wahl, geprueft, liste)
+    pruefe(ist == soll, was if ist == soll else f"{was}: {ist}")
+
+liste = [
+    {"absender": "Musterverlag", "art": "Rechnung", "fach": "Arbeit"},
+    {"absender": "Beispiel Abo", "art": "Rechnung", "fach": "Arbeit", "produkte": ["Notizblock 2 TB", "Plan+"]},
+    {"absender": "Doppelt", "art": "Rechnung", "fach": "Arbeit"}, {"absender": "Doppelt", "art": "Rechnung", "fach": "Spenden"}]
+for was, absender, art, text, soll in (
+    ("Absender und Art passen", "Musterverlag", "Rechnung", "", "Arbeit"),
+    ("Schreibweise und Umbrüche zählen nicht", "MUSTERVERLAG ", "rechnung", "", "Arbeit"),
+    ("eine andere Art passt nicht", "Musterverlag", "Vertrag", "", None),
+    ("ein längerer Name ist ein anderer Absender", "Musterverlag Nord", "Rechnung", "", None),
+    ("das Produkt steht auf dem Beleg", "Beispiel Abo", "Rechnung", "Ihr Kauf: notizblock\n2 TB (monatlich)", "Arbeit"),
+    ("ein Produkt mit Sonderzeichen", "Beispiel Abo", "Rechnung", "Plan+ 4,99 €", "Arbeit"),
+    ("ein anderer Kauf beim selben Absender bleibt offen", "Beispiel Abo", "Rechnung", "Spiel 2,99 €", None),
+    ("ein Produkt als Wortteil zählt nicht", "Beispiel Abo", "Rechnung", "Ganzplan+ 4,99 €", None),
+    ("das Produkt bei einem anderen Absender zählt nicht", "Musterladen", "Rechnung", "Plan+", None),
+    ("widersprüchliche Einträge: offen", "Doppelt", "Rechnung", "", None),
+    ("ohne Absender und Art: offen", None, None, "Plan+", None),
+):
+    ist = zuordnung.fach(liste, absender, art, text)
+    pruefe(ist == soll, f"Liste, {was}" + ("" if ist == soll else f": {ist}"))
+
+with tempfile.TemporaryDirectory() as ordner:
+    datei = f"{ordner}/zuordnung.json"
+    pruefe(zuordnung.lade(datei) == [], "ohne Datei ist die Liste leer")
+    open(datei, "w").write(json.dumps(liste))
+    pruefe(zuordnung.lade(datei) == liste, "die Liste wird gelesen")
+    for kaputt in ('[{"absender": "A"', '{"absender": "A"}', '["A"]', '[{"absender": "A", "art": "B"}]', '[{"absender": "A", "art": "B", "fach": " "}]',
+                   '[{"absender": "A", "art": "B", "fach": "C", "produkt": ["D"]}]', '[{"absender": "A", "art": "B", "fach": "C", "produkte": []}]',
+                   '[{"absender": "A", "art": "B", "fach": "C", "produkte": "D"}]', '[{"absender": "A", "art": "B", "fach": "C", "produkte": [""]}]'):
+        open(datei, "w").write(kaputt)
+        try:
+            zuordnung.lade(datei)
+        except ValueError:
+            continue
+        sys.exit(f"FEHLT ein Fehler in der Liste fällt auf: {kaputt}")
+    print("ok   ein Fehler in der Liste fällt auf")
 
 lang = pruefen.frage("ANFANG" + "x" * 100_000 + "ENDE", date(2025, 1, 2))
 pruefe(len(lang) < 41_000 and "ANFANG" in lang and lang.endswith("ENDE"), "von sehr langen Belegen gehen Anfang und Ende an Claude")
