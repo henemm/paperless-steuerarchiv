@@ -23,6 +23,7 @@ NOTIZ = "Nachtrag: "
 SCHON_GELESEN = Q(note__startswith=f"{NOTIZ}{PERSON} ") | Q(note__startswith=apps.NOTIZ, note__contains=f"{PERSON} ")
 # So viele Störungen hintereinander liegen nicht mehr am einzelnen Beleg.
 STOERUNGEN = 3
+GESTOERT = "offen, Claude war nicht erreichbar"
 
 
 def sieh_an(nummer, felder, einstellung, sperren=False):
@@ -76,7 +77,22 @@ def trage_ein(nummer, felder, einstellung, antwort):
     return f"eingetragen, {'laut Liste' if liste else 'Regeln und Claude lesen dieselbe Person' if regel else 'nur Claude findet jemanden'}"
 
 
-def bearbeite(nummer, felder, einstellung):
+def lies(beleg, text, felder, einstellung, gestoert):
+    """Claudes Antwort, oder die Gruppe, falls keine kam. Nur wenn Claude antwortet, endet eine Reihe von Störungen."""
+    gelesen, wahl = apps.vorbereitet(text, beleg.created, felder, einstellung)
+    antwort = gruppe = None
+    try:
+        antwort = apps.frage(text, beleg.created, gelesen, *wahl)
+    except Exception as fehler:
+        if apps.geht_spaeter(fehler):
+            gestoert.append(beleg.pk)
+            return None, GESTOERT
+        gruppe = f"offen, keine brauchbare Antwort ({type(fehler).__name__})"
+    gestoert.clear()
+    return antwort, gruppe
+
+
+def bearbeite(nummer, felder, einstellung, gestoert):
     beleg, liste, regel, _, grund = sieh_an(nummer, felder, einstellung)
     text = (beleg.get_effective_content() or "").strip() if beleg else ""
     if grund or not liste and not text:
@@ -85,8 +101,9 @@ def bearbeite(nummer, felder, einstellung):
         return "würde eingetragen, laut Liste" if liste else f"Claude würde gefragt, die Regeln finden {'jemanden' if regel else 'niemanden'}"
     antwort = None
     if not liste:
-        gelesen, wahl = apps.vorbereitet(text, beleg.created, felder, einstellung)
-        antwort = apps.frage(text, beleg.created, gelesen, *wahl)
+        antwort, gruppe = lies(beleg, text, felder, einstellung, gestoert)
+        if gruppe:
+            return gruppe
     return trage_ein(nummer, felder, einstellung, antwort)
 
 
@@ -107,28 +124,31 @@ def lade():
 
 def laufe():
     felder, einstellung = lade()
-    gruppen, stoerungen = defaultdict(list), 0
+    gruppen, gestoert, ende = defaultdict(list), [], None
     alle = Document.objects.filter(root_document__isnull=True).order_by("pk").values_list("pk", flat=True)
     for nummer in sorted(GENANNT) or list(alle):
+        gruppe = "offen, unerwarteter Fehler"
         try:
-            gruppe = bearbeite(nummer, felder, einstellung)
-            stoerungen = 0
+            gruppe = bearbeite(nummer, felder, einstellung, gestoert)
+            if gruppe.startswith(("eingetragen", "bleibt leer")):
+                apps.mache_sichtbar(nummer)
         except Exception as fehler:
-            gestoert = apps.geht_spaeter(fehler)
-            stoerungen = stoerungen + 1 if gestoert else 0
-            gruppe = "offen, Claude war nicht erreichbar" if gestoert else f"offen, keine brauchbare Antwort ({type(fehler).__name__})"
+            # Das liegt an Programm oder Archiv, den anderen Belegen ginge es ebenso. Die Meldung selbst könnte Namen nennen.
+            ende = f"Unerwarteter Fehler bei Beleg {nummer} ({type(fehler).__name__}), angehalten"
         gruppen[gruppe].append(nummer)
         if SCHREIBEN and not gruppe.endswith("bleibt"):
             # Der Lauf dauert, deshalb gleich.
             print(f"Beleg {nummer}: {gruppe}", flush=True)
-        if gruppe.startswith(("eingetragen", "bleibt leer")):
-            apps.mache_sichtbar(nummer)
-        if stoerungen == STOERUNGEN:
+        if len(gestoert) == STOERUNGEN:
+            ende = "Claude ist nicht erreichbar, angehalten. Ein neuer Aufruf macht dort weiter"
+        if ende:
             break
     for gruppe, nummern in sorted(gruppen.items()):
         print(f"{gruppe}: {len(nummern)} (Beleg {', '.join(map(str, nummern))})")
-    if stoerungen == STOERUNGEN:
-        raise CommandError("Claude ist nicht erreichbar, angehalten. Ein neuer Aufruf macht dort weiter")
+    if not ende and GESTOERT in gruppen:
+        ende = "Claude war nicht bei jedem Beleg erreichbar. Ein neuer Aufruf holt die offenen nach"
+    if ende:
+        raise CommandError(ende)
 
 
 laufe()

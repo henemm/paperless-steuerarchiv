@@ -349,13 +349,18 @@ bricht_ab() {
 nachgelesen() { echo "$(wem "$1")|$(beleg "$1" | jq -r '[.notes[].note | select(startswith("Nachtrag: "))] | join(" / ")')"; }
 fragen() { wc -l < "$ARBEIT/protokoll/$1"; }
 alle_fragen() { find "$ARBEIT/protokoll" -name 'KENNWORT*' ! -name KENNWORTKAPUTT ! -name KENNWORTSTUMM -exec cat {} + | wc -l; }
+# Alles an den Belegen außer „Person“ und den Notizen
+uebriges() {
+    api 'documents/?page_size=100' | jq -S --argjson person "$(kennung Person)" '[.results[]
+        | {id, title, content, created, correspondent, document_type, tags, felder: [.custom_fields[] | select(.field != $person)]}] | sort_by(.id)'
+}
 ohne_namen() { ! grep -qiE "Tom|Erika|gemeinsam|Beispiel|Musterfirma|Titel" <<< "$1" || schlecht "die Ausgabe nennt keine Namen ($1)"; }
 # Diese Belege liest Claude noch ohne die Einstellung, also ohne „Person“.
 rm "$PERSONEN"
 lege_ab nachspende <<< $'KENNWORTNACHSPENDE Zuwendungsbestätigung\nTom Beispiel\nRechnungsbetrag 1.143,00 EUR'
-for wort in EINIG STREIT WAHL GELEERT GEPRUEFT; do lege_ab "nach$wort" <<< "KENNWORTNACH$wort"$'\n'"$TEXT"; done
+for wort in EINIG GELEERT STREIT WAHL GEPRUEFT; do lege_ab "nach$wort" <<< "KENNWORTNACH$wort"$'\n'"$TEXT"; done
 erwarte_person KENNWORTNACHSPENDE - "Steuerkategorie Spenden, Claude liest Handwerker und Haushaltshilfe" "ohne die Einstellung bleibt „Person“ leer"
-for wort in EINIG STREIT WAHL GELEERT GEPRUEFT; do erwarte_person "KENNWORTNACH$wort" - "" "ohne die Einstellung bleibt „Person“ leer"; done
+for wort in EINIG GELEERT STREIT WAHL GEPRUEFT; do erwarte_person "KENNWORTNACH$wort" - "" "ohne die Einstellung bleibt „Person“ leer"; done
 von_hand KENNWORTNACHGELEERT Person "$(option Erika)"
 von_hand KENNWORTNACHGELEERT Person null
 von_hand KENNWORTNACHGEPRUEFT geprüft true
@@ -386,25 +391,50 @@ ohne_namen "$liste"
 gut "zeigen zählt, was die Liste entscheidet und was Claude lesen müsste, ändert nichts und nennt keine Namen"
 
 archiv stop vermittler 2>/dev/null
+# Zwischen den Störungen liegt ein Beleg, für den Claude nicht gebraucht wird.
 nummern=()
-for wort in SPENDE EINIG STREIT WAHL GELEERT; do nummern+=("$(nr "KENNWORTNACH$wort")"); done
+for wort in SPENDE EINIG GELEERT STREIT WAHL GEPRUEFT; do nummern+=("$(nr "KENNWORTNACH$wort")"); done
+printf '%s\n' "${nummern[@]}" | sort -nc || schlecht "Vorbedingung: Die Belege liegen in dieser Reihenfolge im Archiv"
 if getan=$(personen eintragen "${nummern[@]}"); then schlecht "ohne Claude endet der Lauf mit einem Fehler"; fi
-grep -q "Claude ist nicht erreichbar, angehalten" "$ARBEIT/personenlauf" || schlecht "der Lauf sagt, warum er anhält"
-! grep -qw "${nummern[4]}" <<< "$getan" || schlecht "nach drei Störungen hintereinander geht es nicht weiter ($getan)"
+grep -q "Claude ist nicht erreichbar, angehalten" "$ARBEIT/personenlauf" || schlecht "der Lauf sagt, warum er anhält ($getan)"
+! grep -qw "${nummern[5]}" <<< "$getan" || schlecht "nach drei Störungen ohne Antwort dazwischen geht es nicht weiter ($getan)"
 [ "$(nachgelesen KENNWORTNACHSPENDE)" = "gemeinsam|Nachtrag: Person gemeinsam laut Liste." ] || schlecht "die Liste braucht Claude nicht ($(nachgelesen KENNWORTNACHSPENDE))"
+if personen eintragen "$(nr KENNWORTNACHEINIG)" >/dev/null; then schlecht "auch eine einzelne Störung endet mit einem Fehler"; fi
+grep -q "Ein neuer Aufruf holt die offenen nach" "$ARBEIT/personenlauf" || schlecht "der Lauf sagt, dass noch etwas offen ist"
 for wort in EINIG STREIT WAHL; do [ "$(nachgelesen "KENNWORTNACH$wort")" = "-|" ] || schlecht "was Claude nicht gelesen hat, bleibt offen ($wort)"; done
 gut "ist Claude nicht erreichbar, hält der Lauf an, und was offen ist, bleibt ohne Notiz"
 
 archiv up -d --no-build --no-deps --wait --wait-timeout 60 vermittler 2>/dev/null || schlecht "der Vermittler startet"
+# warte_auf_frage <Zahl>: so oft wurde Claude nach KENNWORTNACHWAHL gefragt
+warte_auf_frage() {
+    for _ in $(seq 120); do [ "$(fragen KENNWORTNACHWAHL)" = "$1" ] && return; sleep 1; done
+    schlecht "Claude wird beim Nachtragen gefragt"
+}
+ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/personen.sh eintragen "$(nr KENNWORTNACHWAHL)" >/dev/null 2>"$ARBEIT/abgebrochen" &
+lauf=$!
+warte_auf_frage 2
+if personen zeigen >/dev/null; then schlecht "zwei Läufe zugleich gibt es nicht"; fi
+grep -q "Es läuft schon ein Aufruf" "$ARBEIT/personenlauf" || schlecht "der zweite Lauf sagt, warum er nicht beginnt"
+kill "$lauf"
+if wait "$lauf"; then schlecht "ein Abbruch endet mit einem Fehler"; fi
+grep -q "Abgebrochen" "$ARBEIT/abgebrochen" || schlecht "der Abbruch wird gemeldet ($(cat "$ARBEIT/abgebrochen"))"
+touch "$ARBEIT/protokoll/nachwahl"
+sleep 5
+rm "$ARBEIT/protokoll/nachwahl"
+personen zeigen >/dev/null || schlecht "nach einem Abbruch läuft im Container nichts weiter ($(tail -n 1 "$ARBEIT/personenlauf"))"
+[ "$(nachgelesen KENNWORTNACHWAHL)" = "-|" ] || schlecht "nach einem Abbruch wird nichts mehr eingetragen ($(nachgelesen KENNWORTNACHWAHL))"
+gut "ein Abbruch hält auch das Programm im Container an, und zwei Läufe zugleich gibt es nicht"
+
+uebrig=$(uebriges)
 personen eintragen > "$ARBEIT/getan" &
 lauf=$!
 # Während Claude diesen Beleg liest, wählt ein Mensch selbst.
-for _ in $(seq 120); do [ "$(fragen KENNWORTNACHWAHL)" = 2 ] && break; sleep 1; done
-[ "$(fragen KENNWORTNACHWAHL)" = 2 ] || schlecht "Claude wird beim Nachtragen gefragt"
+warte_auf_frage 3
 von_hand KENNWORTNACHWAHL Person "$(option Erika)"
 touch "$ARBEIT/protokoll/nachwahl"
 wait "$lauf" || { tail -n 5 "$ARBEIT/personenlauf" >&2; schlecht "Personen eintragen"; }
 getan=$(cat "$ARBEIT/getan")
+[ "$(uebriges)" = "$uebrig" ] || schlecht "außer „Person“ und der Notiz ändert sich an keinem Beleg etwas"
 # nachtrag_ist <Kennwort> <Person>|<Notiz> <Prüfung>
 nachtrag_ist() { [ "$(nachgelesen "$1")" = "$2" ] || schlecht "$3 ($1: $(nachgelesen "$1"))"; }
 nachtrag_ist KENNWORTNACHEINIG "Tom|Nachtrag: Person Tom." "lesen Regeln und Claude dieselbe Person, wird sie nachgetragen"
