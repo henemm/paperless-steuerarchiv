@@ -1,11 +1,12 @@
 """Trägt die Steuerkategorie an vorhandenen Belegen nach. Läuft in Paperless selbst, aufgerufen von steuerfach.sh.
 
 Es gilt dieselbe Reihenfolge wie bei neuen Belegen: eindeutige Regeln, Zuordnungsliste, was Claude schon eingetragen hat,
-zuletzt Regeln mit allgemeinen Wörtern an Belegen mit dem Schlagwort „Steuer“. Passt nichts davon, bleibt der Beleg.
+zuletzt Regeln mit allgemeinen Wörtern an Belegen mit dem Schlagwort „Steuer“, die Claude gelesen und offen gelassen hat. Passt nichts davon, bleibt der Beleg.
 Jede Änderung steht mit dem alten Wert als Notiz am Beleg. Ein zweiter Lauf ändert nichts mehr.
 """
 
 import os
+import re
 from collections import Counter
 
 from django.core.management.base import CommandError
@@ -18,6 +19,13 @@ from steuerarchiv_steuerfelder import apps, pruefen, regeln, zuordnung
 
 SCHREIBEN = os.environ["STEUERFACH"] == "eintragen"
 FACH, JAHR = pruefen.FACH, "Steuerjahr"
+ANDERES_FACH = re.compile(f"{FACH} offen, unsicher gelesen: (?!{pruefen.UNKLAR})")
+
+
+def laesst_offen(beleg):
+    """Claude war schon an dem Beleg und hat auch unsicher kein anderes Fach gelesen."""
+    notizen = list(beleg.notes.filter(note__startswith=apps.NOTIZ).values_list("note", flat=True))
+    return bool(notizen) and not any(ANDERES_FACH.search(n) for n in notizen)
 
 
 def felder_von_hand(beleg, zeilen):
@@ -44,7 +52,8 @@ def trage_nach(nummer, felder, liste):
     (regel, eindeutig), alt = regeln.kategorie(text), werte.get(felder[FACH].pk)
     gelistet = None if eindeutig else zuordnung.fach(liste, wer, art, text)
     # Ein allgemeines Wort füllt nur, was offen ist, oder bestätigt, was schon dasteht.
-    fach = gelistet or (regel if eindeutig or hat_steuer and alt in (None, pruefen.UNKLAR, regel) else None)
+    passt = eindeutig or hat_steuer and (alt == regel or alt in (None, pruefen.UNKLAR) and laesst_offen(beleg))
+    fach = gelistet or (regel if passt else None)
     if not fach:
         bleibt = alt if alt == pruefen.UNKLAR else "das bisherige Fach" if alt else "leer"
         return f"keine Regel und kein Eintrag passt, es bleibt {bleibt}", None

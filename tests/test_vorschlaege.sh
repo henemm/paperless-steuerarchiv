@@ -168,6 +168,16 @@ von_hand KENNWORTSPAET Steuerjahr null
 # Bei diesem Beleg hat ein Mensch das Feld ganz entfernt.
 api "documents/$(beleg KENNWORTHAND | jq .id)/" -X PATCH -H 'Content-Type: application/json' \
     -d "$(beleg KENNWORTHAND | jq --argjson feld "$(kennung Steuerkategorie)" '{custom_fields: [.custom_fields[] | select(.field != $feld)]}')" >/dev/null || schlecht "Feld entfernen"
+# Zwei Steuerbelege mit einem allgemeinen Wort: Einen hat Claude nie gelesen, beim anderen las es unsicher ein anderes Fach.
+lege_ab ungelesen <<< $'KENNWORTUNGELESEN Wartung der Heizung\nRechnungsbetrag 1.143,00 EUR'
+lege_ab unsicher <<< $'KENNWORTUNSICHER Wartung der Heizung\nRechnungsbetrag 1.143,00 EUR'
+for wort in KENNWORTUNGELESEN KENNWORTUNSICHER; do
+    finde "$wort" || schlecht "ohne Vermittler kommen Belege ins Archiv"
+    api "documents/$(beleg "$wort" | jq .id)/" -X PATCH -H 'Content-Type: application/json' \
+        -d "$(beleg "$wort" | jq --argjson tag "$(schlagwort Steuer)" '{tags: (.tags + [$tag] | unique)}')" >/dev/null || schlecht "„Steuer“ von Hand"
+done
+api "documents/$(beleg KENNWORTUNSICHER | jq .id)/notes/" -H 'Content-Type: application/json' \
+    -d '{"note": "Claude, Steuerfelder: Steuerkategorie offen, unsicher gelesen: Spenden, die Regeln lesen Handwerker und Haushaltshilfe."}' >/dev/null || schlecht "Notiz anlegen"
 vorher=$(stand)
 
 echo '[{"absender": "Musterfirma Dachbau"' > "$LISTE"
@@ -187,6 +197,9 @@ grep -qxF "Beleg $(nr KENNWORTOHNEPRODUKT): Steuerkategorie Arbeit laut Liste, v
 grep -qxF "Beleg $(nr KENNWORTALLES): Steuerkategorie Arbeit laut Liste, vorher Handwerker und Haushaltshilfe" <<< "$liste" || schlecht "zeigen nennt das bisherige Fach ($liste)"
 grep -qxF "Beleg $(nr KENNWORTSTUMM): Steuerkategorie Handwerker und Haushaltshilfe, vorher leer; Steuerjahr 2025" <<< "$liste" || schlecht "ein allgemeines Wort füllt das leere Fach eines Steuerbelegs ($liste)"
 ! grep -q "^Beleg $(nr KENNWORTOHNESTRASSE):" <<< "$liste" || schlecht "ein allgemeines Wort macht auch beim Nachtragen keinen Steuerbeleg"
+for wort in KENNWORTUNGELESEN KENNWORTUNSICHER; do
+    ! grep -q "^Beleg $(nr "$wort"):" <<< "$liste" || schlecht "$wort: Ein allgemeines Wort kommt Claude nicht zuvor und widerspricht ihm nicht"
+done
 ! grep -qi "musterfirma\|titel" <<< "$liste" || schlecht "die Ausgabe nennt keine Namen"
 gut "zeigen nennt jede Änderung und ändert nichts"
 
