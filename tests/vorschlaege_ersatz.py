@@ -16,9 +16,10 @@ VOLL = {
     "Steuerjahr": 2025, "Steuerkategorie": "Handwerker und Haushaltshilfe"}
 UNSICHER = {"Frist": "2025-03-28"}
 # Wen Claude auf diesen Belegen liest, auf allen anderen niemanden.
-PERSON = {"KENNWORTSTREIT": "Erika", "KENNWORTNACHSTREIT": "Erika"} | dict.fromkeys((f"KENNWORT{wort}" for wort in (
+PERSON = dict.fromkeys((f"KENNWORT{wort}" for wort in ("STREIT", "NACHSTREIT", "VIELESTREIT", "VIELECLAUDE")), "Erika") | dict.fromkeys((f"KENNWORT{wort}" for wort in (
     "EINIG", "SPENDE", "OHNEWEN", "GEWAEHLT", "GELEERT", "BRUCH", "NEULING",
-    "NACHEINIG", "NACHSPENDE", "NACHWAHL", "NACHGELEERT", "NACHGEPRUEFT")), "Tom")
+    "NACHEINIG", "NACHSPENDE", "NACHWAHL", "NACHGELEERT", "NACHGEPRUEFT",
+    "VIELEEINIG", "VIELELISTE", "VIELEGEPRUEFT", "VIELEGELEERT")), "Tom")
 
 text = sys.stdin.read()
 kennwort = re.search("KENNWORT[A-Z]+", text)[0]

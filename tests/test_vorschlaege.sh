@@ -58,7 +58,7 @@ von_hand() {
             '{custom_fields: [.custom_fields[] | if .field == $feld then .value = $wert else . end]}')" >/dev/null || schlecht "„$2“ von Hand"
 }
 # Felder, Schlagwörter und Notizen aller Belege, ohne den Zeitpunkt der letzten Änderung.
-stand() { api 'documents/?page_size=100' | jq -S '[.results[] | {id, tags, custom_fields, notes: [.notes[].note]}] | sort_by(.id)'; }
+stand() { api 'documents/?page_size=1000' | jq -S '[.results[] | {id, tags, custom_fields, notes: [.notes[].note]}] | sort_by(.id)'; }
 
 mkdir "$ARBEIT/protokoll"
 (umask 077; echo schluessel-der-probe > "$DATEN/geheimnisse/ki")
@@ -156,7 +156,7 @@ fragen() { wc -l < "$ARBEIT/protokoll/$1"; }
 alle_fragen() { find "$ARBEIT/protokoll" -name 'KENNWORT*' ! -name KENNWORTSTUMM -exec cat {} + | wc -l; }
 # Alles an den Belegen außer „Person“ und den Notizen
 uebriges() {
-    api 'documents/?page_size=100' | jq -S --argjson person "$(kennung Person)" '[.results[]
+    api 'documents/?page_size=1000' | jq -S --argjson person "$(kennung Person)" '[.results[]
         | {id, title, content, created, correspondent, document_type, tags, felder: [.custom_fields[] | select(.field != $person)]}] | sort_by(.id)'
 }
 ohne_namen() { ! grep -qiE "Tom|Erika|gemeinsam|Beispiel|Musterfirma|Titel" <<< "$1" || schlecht "die Ausgabe nennt keine Namen ($1)"; }
@@ -273,6 +273,48 @@ personen eintragen >/dev/null || schlecht "zweiter Lauf"
 personen eintragen "$(nr KENNWORTNACHSTREIT)" >/dev/null || schlecht "eintragen mit Nummer"
 [ "$(fragen KENNWORTNACHSTREIT)|$(alle_fragen)" = "3|$((gefragt + 1))" ] || schlecht "mit Nummer liest Claude genau diesen Beleg noch einmal"
 gut "ein zweiter Lauf ändert nichts mehr, mit Nummer liest Claude einen Beleg noch einmal"
+
+# --- Nachtrag an einem gefüllten Archiv ---
+# shellcheck disable=SC2016
+angelegt=$(archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && programm=$(cat) &&
+    exec s6-setuidgid paperless python3 manage.py shell --no-imports -c "$programm"' < tests/personen_viele.py) || schlecht "viele Belege anlegen"
+[ "$angelegt" = 400 ] || schlecht "Vorbedingung: 400 weitere Belege liegen im Archiv ($angelegt)"
+# Je Zeile: Anzahl, Kennwort, Person und Notiz des Nachtrags
+lage() {
+    api 'documents/?page_size=1000' | jq -r --argjson f "$(api 'custom_fields/?page_size=100' | jq '.results[] | select(.name == "Person")')" '
+        ($f.extra_data.select_options | map({(.id): .label}) | add) as $namen | .results[] | select(.content | startswith("KENNWORTVIELE"))
+        | [(.content | split("\n")[0] | ltrimstr("KENNWORTVIELE")), ([.custom_fields[] | select(.field == $f.id) | .value | values | $namen[.]] | first // "-"),
+           ([.notes[].note | select(startswith("Nachtrag: "))] | join(" / "))] | join("|")' | LC_ALL=C sort | uniq -c | sed 's/^ *//'
+}
+vorher=$(stand)
+uebrig=$(uebriges)
+gefragt=$(alle_fragen)
+SECONDS=0
+liste=$(personen zeigen) || { tail -n 5 "$ARBEIT/personenlauf" >&2; schlecht "Personen in einem gefüllten Archiv zeigen"; }
+echo "     Zeigen: $SECONDS Sekunden"
+[ "$(stand)|$(alle_fragen)" = "$vorher|$gefragt" ] || schlecht "zeigen ändert auch in einem gefüllten Archiv nichts"
+# KENNWORTSTUMM ist noch offen und zählt mit.
+for zeile in "würde eingetragen, laut Liste: 160" "Claude würde gefragt, die Regeln finden jemanden: 130" "Claude würde gefragt, die Regeln finden niemanden: 91"; do
+    grep -q "^$zeile (" <<< "$liste" || schlecht "zeigen zählt richtig: $zeile ($liste)"
+done
+SECONDS=0
+getan=$(personen eintragen) || { tail -n 5 "$ARBEIT/personenlauf" >&2; schlecht "Personen in einem gefüllten Archiv eintragen"; }
+echo "     Eintragen: $SECONDS Sekunden"
+erwartet='160 LISTE|gemeinsam|Nachtrag: Person gemeinsam laut Liste.
+110 EINIG|Tom|Nachtrag: Person Tom.
+60 CLAUDE|Erika|Nachtrag: Person Erika.
+30 NIEMAND|-|Nachtrag: Person unklar.
+20 STREIT|-|Nachtrag: Person offen, gelesen: Erika, die Regeln lesen Tom.
+10 GEPRUEFT|-|
+10 GELEERT|-|'
+diff <(sort <<< "$erwartet") <(lage | sort) >&2 || schlecht "jeder der vielen Belege bekommt genau das Richtige"
+[ "$(uebriges)" = "$uebrig" ] || schlecht "außer „Person“ und der Notiz ändert sich auch an vielen Belegen nichts"
+[ "$(alle_fragen)" = "$((gefragt + 220))" ] || schlecht "Claude liest jeden Beleg genau einmal ($gefragt, $(alle_fragen))"
+ohne_namen "$getan"
+nachher=$(stand)
+personen eintragen >/dev/null || schlecht "zweiter Lauf in einem gefüllten Archiv"
+[ "$(stand)|$(alle_fragen)" = "$nachher|$((gefragt + 220))" ] || schlecht "ein zweiter Lauf ändert auch in einem gefüllten Archiv nichts"
+gut "auch an 400 weiteren Belegen stimmt jede „Person“, und sonst ändert sich nichts"
 echo "Alle Prüfungen bestanden."
 exit
 fi
