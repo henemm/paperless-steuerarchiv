@@ -223,10 +223,10 @@ api "documents/$D/" -X PATCH --json "{\"correspondent\":$absender}" >/dev/null |
 V=$(api 'documents/?title__icontains=Stromvertrag' | jq '.results[0].id')
 api "documents/$V/" -X PATCH --json "$(api "documents/$V/" | jq '{created: .added[:10]}')" >/dev/null || schlecht "Tag des Einlesens eintragen"
 fuer_abgleich > "$ARBEIT/abgleich" || schlecht "das Archiv gibt die Belege für den Abgleich heraus"
-jq -e --argjson d "$D" --argjson v "$V" 'length == 10
-    and (.[] | select(.nummer == $d) | del(.text) == {nummer: $d, tag: "2025-09-18", betrag: "EUR1190.00", fach: "Handwerker und Haushaltshilfe", absender: "Dachdeckerei Probe", art: "Rechnung"}
-        and (.text | contains("Arbeitskosten 714,00 EUR")))
+jq -e --argjson d "$D" --argjson v "$V" --arg heute "$(api "documents/$D/" | jq -r '.added[:10]')" 'length == 10
+    and (.[] | select(.nummer == $d) | del(.text, .gelesen) == {nummer: $d, tag: "2025-09-18", betrag: "EUR1190.00", fach: "Handwerker und Haushaltshilfe", absender: "Dachdeckerei Probe", art: "Rechnung"}
+        and (.text | contains("Arbeitskosten 714,00 EUR")) and .gelesen == $heute)
     and (.[] | select(.nummer == $v) | .tag == null and .betrag == null and .fach == null and .absender == null and .art == "Vertrag")' "$ARBEIT/abgleich" >/dev/null ||
     schlecht "Datum, Betrag, Fach, Absender, Art und Text stimmen ($(jq -c 'map(del(.text))' "$ARBEIT/abgleich"))"
-gut "für den Abgleich nennt das Archiv Datum, Betrag, Fach, Absender, Art und Text, und ein Tag des Einlesens gilt nicht als Datum"
+gut "für den Abgleich nennt das Archiv Datum, Tag des Einlesens, Betrag, Fach, Absender, Art und Text, und ein Tag des Einlesens gilt nicht als Datum"
 echo "Alle Prüfungen bestanden."
