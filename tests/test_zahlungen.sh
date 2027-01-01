@@ -156,8 +156,9 @@ mkdir "$ARBEIT/kaputt"
 cp scripts/abgleich.sh scripts/abgleich_belege.py scripts/zahlungen.py "$ARBEIT/kaputt/"
 gueltig="{'beleg': $(nr OFFEN), 'tag': '2031-03-20', 'wertstellung': None, 'art': None, 'stufe': 1, 'grund': 'Name', 'warten': False}"
 for plan in "[$gueltig, {'beleg': 1}]" "[$gueltig, 5]" "{}"; do
-    echo "import json; print(json.dumps($plan))" > "$ARBEIT/kaputt/abgleich.py"
-    if [ "$plan" = "{}" ]; then echo 'print("kein Plan")' > "$ARBEIT/kaputt/abgleich.py"; fi
+    # Erst alles lesen, sonst bricht schon das Lesen der Belege ab und nicht der Plan.
+    echo "import json, sys; sys.stdin.read(); print(json.dumps($plan))" > "$ARBEIT/kaputt/abgleich.py"
+    if [ "$plan" = "{}" ]; then echo 'import sys; sys.stdin.read(); print("kein Plan")' > "$ARBEIT/kaputt/abgleich.py"; fi
     if PROGRAMM=$ARBEIT/kaputt/abgleich.sh zahlungen eintragen >/dev/null; then schlecht "ein unbrauchbarer Plan bricht ab"; fi
     grep -q "Der Plan ist nicht lesbar" "$ARBEIT/fehler" || schlecht "der Lauf nennt den Grund ($(tail -n 3 "$ARBEIT/fehler"))"
 done
