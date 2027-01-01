@@ -106,8 +106,22 @@ for text, soll in (
 for text in ("Kundenkto 99887766", "Kunden-Kto 99887766", "Depotauszug 2031", "Depot 03/2031", "Depotgebühr 1234567890", "Kontenblatt 1234567890", "AC 2031 Wartung", "Rechnung 777666", "Rechnung 2031877766",
              "Konto 01.01.2031, 20310815 Rechnung", "Rechnung 99999999 1234567", "RE 1+2+3; 4*5"):
     pruefe(lesekopie.bereinige(text, weit) == text, f"{text} bleibt stehen ({lesekopie.bereinige(text, weit)})")
+# Nennt ein Text mehrere Konten, verschwinden alle, auch wenn eines davon bekannt ist. Jahr, Datum, Betrag und Rechnungsnummer daneben bleiben.
+B, M, M2 = "5550001112", "4440005556", "3330007778"
+for text, soll in (
+        *((f"Konten {B}{z}{M} neu", f"Konten {K} neu") for z in (" und ", ", ", " / ", " ", " & ", "; ", " + ", " sowie ", " u. ", " oder ", " bzw. ")),
+        *((f"Konten {a} und {b}", f"Konten {K}") for a, b in ((M, B), (gruppen(LADEN), M), (M, gruppen(LADEN)), (B, "444 000 556"), (M, "444.000.556"))),
+        (f"Konten {B}, {M} und {M2}", f"Konten {K}"), (f"Kontonummern {M}; {M2}", f"Kontonummern {K}"), (f"Konto {B} und {M}", f"Konto {K}"), (f"Konto {M} sowie {M2}", f"Konto {K}"),
+        (f"Depots {M}", f"Depots {K}"), (f"Depots {B} / {M}", f"Depots {K}"), (f"Depot {B} und {M}", f"Depot {K}"), (f"AC No {M}", f"AC No {K}"), (f"ac number: {M}", f"ac number: {K}"),
+        ("Valuta 15.03.2031, 12345678", f"Valuta 15.03.2031, {K}"), ("01.02.2031 5550001112", f"01.02.2031 {K}"), ("2031-02-01 5550001112", f"2031-02-01 {K}"), ("Zeitraum 01.01.2031-31.01.2031 5550001112", f"Zeitraum 01.01.2031-31.01.2031 {K}"),
+        (f"Konto {M}, 2031000815 Rechnung", f"Konto {K}, 2031000815 Rechnung"), (f"IBAN: {LADEN}, 2031000815", f"IBAN: {K}, 2031000815"), (f"Konto {LADEN} 2031000815", f"Konto {K} 2031000815"),
+        ("BLZ 99999999, 2031000815", f"BLZ {K}, 2031000815"), (f"Konto {M} und 250000 EUR", f"Konto {K} und 250000 EUR"), (f"Konten {M}, 250000,00 EUR", f"Konten {K}, 250000,00 EUR"), (f"Konten {M} und 01.02.2031", f"Konten {K} und 01.02.2031")):
+    ist = lesekopie.bereinige(text, bekannt)
+    pruefe(ist == soll, f"{text}: mehrere Konten und Zahlen daneben: {ist} statt {soll}")
+for text in ("Konto 2031, 123456", "Konto 03/2031 und 123456", "Depot 2031 und 123456 Anteile", "Steuerkonten 1234567", "Kunden-Konten 1234567", "DPD Depot 0163 Sendung 12345", "Paketdepot 0150"):
+    pruefe(lesekopie.bereinige(text, bekannt) == text, f"{text} bleibt stehen ({lesekopie.bereinige(text, bekannt)})")
 beginn = time.monotonic()
-for text in ("4111 " * 2000, "CH93" + " 1234" * 2000, "1 " * 2000, "DE12" + " - 1" * 2000, "konto" * 1000, "9" * 4000, "Konto " + "12 / " * 1000, "Konten " + "123456 und " * 1000, "1;" * 2000, "a" * 4000 + "konto"):
+for text in ("4111 " * 2000, "CH93" + " 1234" * 2000, "1 " * 2000, "DE12" + " - 1" * 2000, "konto" * 1000, "9" * 4000, "Konto " + "12 / " * 1000, "Konten " + "123456 und " * 1000, "Konten " + "123 456 " * 500, "Konto 1234567 und " * 200, "1;" * 2000, "a" * 4000 + "konto"):
     lesekopie.bereinige(text, bekannt)
 pruefe(time.monotonic() - beginn < 5, "auch ein sehr langer Zweck ist schnell bereinigt")
 gut("Kontonummern und Kartennummern verschwinden, Rechnungs- und Kundennummern bleiben")

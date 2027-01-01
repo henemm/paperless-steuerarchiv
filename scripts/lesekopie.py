@@ -31,11 +31,15 @@ ANFANG = re.compile(r"(?:(?<![A-Z0-9])|(?<=IBAN))(?:%s|(?:%s)\d\d[ .-]?[A-Z]{4}(
 # Kunden-, Steuer- und ähnliche Konten sind keine Bankkonten, ihre Nummern bleiben lesbar.
 KEINE = ("kunden", "beitrags", "steuer", "vertrags", "personen", "mandanten", "mitglieds", "abgaben", "kassen", "buchungs", "verbrauchs")
 GENANNT = re.compile(
-    rf"((?<![^\W_])(?:(?!(?:{'|'.join(KEINE)}|s|dis)k(?:on)?to){''.join(f'(?<!{wort}[ -])' for wort in KEINE)}[^\W\d_]{{0,30}}(?:konto|konten|kto|depot)|ktn|kt(?=[ .-]{{0,2}}n)|karten|blz|bankleitzahl|iban|a/c|acct|bank account"
-    r"|acc(?:ount)?(?=[ .]{1,2}(?:number|no)(?![^\W\d_]))|ac(?=[ .:]{1,2}\d{8}))"
+    rf"((?<![^\W_])(?:(?!(?:{'|'.join(KEINE)}|s|dis)k(?:on)?t(?:o|en)){''.join(f'(?<!{wort}[ -])' for wort in KEINE)}[^\W\d_]{{0,30}}(?:konto|konten|kto|depots?)|ktn|kt(?=[ .-]{{0,2}}n)|karten|blz|bankleitzahl|iban|a/c|acct|bank account"
+    r"|(?:account|acc?)(?=[ .]{1,2}(?:number|no)(?![^\W\d_]))|ac(?=[ .:]{1,2}\d{8}))"
     r"(?:verbindung|[ ._-]{0,2}(?:nummern?|number|nr|no))?(?: ?/ ?(?:blz|bankleitzahl))?(?![^\W\d_])(?: lautet)?[\s.:#*(_-]{0,5})(?:(?:DE|AT) ?)?"
     # Die weiteren Zahlen dürfen weder der Anfang eines Datums noch eines Betrags sein.
-    r"(?!(?:19|20)\d\d-\d\d-\d\d(?!\d))(\d{1,3}(?:\.\d{3}){2,}(?![.,]?\d)|\d{2,}(?:(?:(?: ?/ ?|[ -])\d{2,}|(?: ?, ?| und | & )\d{6,})(?![.,]?\d))*)", re.I)
+    r"(?!(?:19|20)\d\d-\d\d-\d\d(?!\d))(\[Konto\]|\d{1,3}(?:\.\d{3}){2,}(?![.,]?\d)|\d{2,}(?:(?: ?/ ?|[ -])\d{2,}(?![.,]?\d))*)", re.I)
+# Weitere Konten dahinter. Nach der Einzahl zählt nur „und“, denn nach Komma oder Leerzeichen folgt oft eine Rechnungsnummer.
+UND, NUMMER = r" (?:und|sowie|oder|bzw\.|u\.|&) ", r"(\[Konto\]|(?:\d{6,}|\d{1,3}(?:([. ])\d{3})(?:\2\d{3})+)(?![.,]?\d))"
+WEITERE = {False: re.compile(UND + NUMMER, re.I), True: re.compile(rf"(?:{UND}| ?[,;/+&] ?| ){NUMMER}", re.I)}
+MEHRZAHL = re.compile(r"konten|nummern|depots", re.I)
 # Ein Jahr, ein Zeitraum oder der Tag eines Datums hinter „Konto“ ist keine Kontonummer, ein kleiner Betrag auch nicht.
 ZEIT = re.compile(r"\d{1,3}|(?:(?:0[1-9]|1[0-2]) ?[/-] ?)?(?:19|20)\d\d|(?:19|20)\d\d ?[/-] ?(?:19|20)?\d\d")
 BETRAG = re.compile(r",\d\d(?!\d)| ?(?:EUR(?![^\W\d_])|€)(?! ?\d)", re.I)
@@ -45,7 +49,7 @@ ZIFFERN = re.compile(rf"(?<!\d)\d+(?:{ZWISCHEN}\d+)*")
 GRUPPEN = 24
 KARTE = re.compile(r"[456]\d{15,18}|(?:2[2-7]|35)\d{14}|3[47]\d{13}|3[0689]\d{12}")
 # „24.01.2031-23.02.2031“ oder eine Rechnungsnummer mit Datum hat oft so viele Ziffern wie eine Karte.
-DATUM = re.compile(r"(?<!\d)\d\d([./-])\d\d\1(?:\d\d)?\d\d(?!\d)")
+DATUM = re.compile(r"(?<!\d)\d\d([./-])\d\d\1(?:\d\d)?\d\d(?!\d)|(?<!\d)(?:19|20)\d\d-\d\d-\d\d(?!\d)")
 
 
 def nackt(text):
@@ -64,8 +68,13 @@ def ist_karte(text):
     return (sum(ziffern[::2]) + sum(sum(divmod(2 * z, 10)) for z in ziffern[1::2])) % 10 == 0
 
 
+def ist_betrag(fund, nummer, stellen):
+    return len(nummer) < stellen and BETRAG.match(fund.string, fund.end()) is not None
+
+
 def ist_anderes(fund):
-    return ZEIT.fullmatch(fund[2]) is not None or len(fund[2]) < 6 and BETRAG.match(fund.string, fund.end()) is not None
+    # Ein „Depot“ mit kurzer Nummer ist meist das eines Paketdienstes.
+    return fund[2] != ERSATZ and (ZEIT.fullmatch(fund[2]) is not None or ist_betrag(fund, fund[2], 6) or "depot" in fund[1].lower() and len(fund[2]) < 6)
 
 
 def kontonummern(kennungen):
@@ -101,8 +110,8 @@ def ohne_nummern(text, konten):
         while i < len(teile):
             for j in range(min(len(teile), i + 2 * GRUPPEN - 1), i, -2):
                 zahl = "".join(teile[i:j:2])
-                if zahl.lstrip("0") in konten or 14 <= len(zahl) <= 18 and zahl[8:].lstrip("0") in konten or (
-                        KARTE.fullmatch(zahl) and ist_karte(zahl) and not DATUM.search("".join(teile[i:j]))):
+                if zahl.lstrip("0") in konten or (14 <= len(zahl) <= 18 and zahl[8:].lstrip("0") in konten or KARTE.fullmatch(zahl) and ist_karte(zahl)) and (
+                        not DATUM.search("".join(teile[i:j]))):
                     aus += ERSATZ
                     break
             else:
@@ -113,10 +122,25 @@ def ohne_nummern(text, konten):
     return ZIFFERN.sub(ersetze, text)
 
 
+def ohne_genannte(text):
+    """Was hinter „Konto“, „Depot“ oder „BLZ“ steht, auch mehrere Nummern hintereinander."""
+    aus, stelle = "", 0
+    while fund := GENANNT.search(text, stelle):
+        ende = fund.end()
+        if ist_anderes(fund):
+            aus += text[stelle:ende]
+        else:
+            weitere = WEITERE[MEHRZAHL.search(fund[1]) is not None]
+            while (naechste := weitere.match(text, ende)) and not ist_betrag(naechste, naechste[1], 9):
+                ende = naechste.end()
+            aus += text[stelle:fund.start()] + fund[1] + ERSATZ
+        stelle = ende
+    return aus + text[stelle:]
+
+
 def bereinige(text, konten):
     text = "".join("-" if unicodedata.category(z) == "Pd" or z == "\u2212" else z for z in unicodedata.normalize("NFKC", text) if unicodedata.category(z) != "Cf")
-    text = ohne_nummern(ohne_iban(" ".join(text.split())), konten)
-    return GENANNT.sub(lambda fund: fund[0] if ist_anderes(fund) else fund[1] + ERSATZ, text)
+    return ohne_genannte(ohne_nummern(ohne_iban(" ".join(text.split())), konten))
 
 
 def kennungen(konto):
