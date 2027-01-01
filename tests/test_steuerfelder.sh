@@ -82,6 +82,14 @@ for was, text, soll in (
     ("eine Montageanleitung steht nicht fest", "Regal, Montageanleitung liegt bei", ("Handwerker und Haushaltshilfe", False)),
     ("die Krankenkasse steht nicht fest", "Ihre Krankenkasse", ("Versicherung und Vorsorge", False)),
     ("Steuerberatung steht nicht fest", "Steuerberatung Muster", ("Sonstiges oder unklar", False)),
+    ("eine Adresse in der Seminarstraße steht nicht fest", "Fahrradladen Muster, Seminarstraße 4", ("Arbeit", False)),
+    ("eine Adresse in der Krankenhausstraße steht nicht fest", "Fahrradladen Muster, Krankenhausstraße 12", ("Gesundheit", False)),
+    ("eine Adresse an der Kita steht nicht fest", "Fahrradladen Muster, An der Kita 3", ("Kinder", False)),
+    ("die Haftpflicht im Fußtext eines Betriebs steht nicht fest", "Fahrradladen Muster\nBetriebshaftpflicht: Probe AG", ("Versicherung und Vorsorge", False)),
+    ("das Feld für eine Bewirtung auf jedem Kassenzettel steht nicht fest", "Gasthaus Muster\nAngaben zur Bewirtung", ("Arbeit", False)),
+    ("ein Handyvertrag ohne Zuzahlung steht nicht fest", "Telefon ohne Zuzahlung", ("Gesundheit", False)),
+    ("ein eindeutiges Wort neben einem alltäglichen steht fest", "Krankenhaus Muster, Patienten-Nr. 7", ("Gesundheit", True)),
+    ("ein Laptop steht fest", "Laptop 14 Zoll", ("Arbeit", True)),
     ("zwei Fächer: keines", "Spendenbescheinigung der Kita", (None, False)),
     ("nichts gefunden", "Guten Tag", (None, False)),
 ):
@@ -89,6 +97,15 @@ for was, text, soll in (
     pruefe(ist == soll, was if ist == soll else f"{was}: {ist}")
 pruefe(regeln.lies("Malerbetrieb Muster\nLohnanteil 200,00 EUR\nFür Ihre Einkommensteuererklärung aufbewahren").get("Steuerkategorie") == "Handwerker und Haushaltshilfe",
        "der Steuerhinweis auf einer Handwerkerrechnung ändert ihr Fach nicht")
+for was, text, soll in (
+    ("„für Ihre Einkommensteuererklärung“ ohne Lohnanteil", "Malerarbeiten Flur 300,00 EUR\nBitte heben Sie die Rechnung für Ihre\nEinkommensteuererklärung auf", "Handwerker und Haushaltshilfe"),
+    ("„in der Einkommensteuererklärung“", "Wartung Heizung\nHaushaltsnahe Handwerkerleistungen können Sie in der Einkommensteuererklärung geltend machen", "Handwerker und Haushaltshilfe"),
+    ("die Steuererklärung selbst ist kein Handwerk", "Büro Muster, Gartenstraße 1\nErstellung der Einkommensteuererklärung", "Sonstiges oder unklar"),
+    ("auch nicht bei der Lohnsteuerhilfe", "Lohnsteuerhilfe Muster, Gartenstraße 1\nUnterlagen für Ihre Einkommensteuererklärung", "Sonstiges oder unklar"),
+    ("ohne Handwerk bleibt der Hinweis ohne eigenes Fach", "Unterlagen für Ihre Einkommensteuererklärung", "Sonstiges oder unklar"),
+):
+    ist = regeln.lies(text).get("Steuerkategorie")
+    pruefe(ist == soll, f"Steuerhinweis, {was}" + ("" if ist == soll else f": {ist}"))
 
 ja = lambda wert, sicher=True: {"wert": wert, "sicher": sicher}  # noqa: E731
 leer = dict.fromkeys(pruefen.FELDER, ja(None))
