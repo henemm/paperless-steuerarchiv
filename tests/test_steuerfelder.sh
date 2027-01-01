@@ -5,11 +5,12 @@ cd "$(dirname "$0")/.."
 python3 - <<'PY'
 import json
 import sys
+import tempfile
 from datetime import date
 
 sys.path[:0] = [".", "tests"]
 from messen_steuerfelder import vergleiche
-from steuerfelder import pruefen, regeln
+from steuerfelder import pruefen, regeln, zuordnung
 
 
 def pruefe(gut, was):
@@ -42,7 +43,7 @@ for was, text, soll in (
      "*96,00* € *sechsundneunzig* 01.01.-31.12.\nMonatsbeitrag: Gesamtbetrag 8,00 EUR", {"Betrag": "96.00"}),
     ("drei Zuwendungen in einem Scan: kein Betrag", "Gesamtbetrag der Zuwendung\n20,00 EUR\nBetrag der Zuwendung\n30,00 EUR\nSumme 20,00 EUR", {"Betrag": None}),
     ("Steuerbescheinigung: der erste Betrag ab „Höhe der Kapitalerträge“", "Höhe der Kapitalerträge\nZeile 7 Anlage KAP\nEUR 21,40\nGesamtbetrag 3,00 EUR", {"Betrag": "21.40"}),
-    ("Kapitalerträge von null sind kein Betrag, ein anderer gilt nicht dafür", "Höhe der Kapitalerträge EUR 0,00\\nGesamtbetrag 3,00 EUR", {"Betrag": None}),
+    ("Kapitalerträge von null sind kein Betrag, ein anderer gilt nicht dafür", "Höhe der Kapitalerträge EUR 0,00\nGesamtbetrag 3,00 EUR", {"Betrag": None}),
     ("Lohnsteuerbescheinigung: Euro und Cent kleben zusammen", "Lohnsteuerbescheinigung\n3. Bruttoarbeitslohn 31.24550", {"Betrag": "31245.50"}),
     ("Lohnkosten vor dem Wort", "Darin sind 123,45 € Lohnkosten enthalten, Material 80,00 €", {"Lohnanteil": "123.45"}),
     ("Spende: „des Zuwendenden“", "Name und Anschrift des Zuwendenden: Max Beispiel", fach("Spenden")),
@@ -51,16 +52,17 @@ for was, text, soll in (
     ("Arbeit: Verpflegungsmehraufwand", "Aufstellung Verpflegungsmehraufwand", fach("Arbeit")),
     ("Vorsorge: Krankenkasse", "Ihre Krankenkasse: Beitrag 2023", fach("Versicherung und Vorsorge")),
     ("Steuerberatung hat kein eigenes Fach", "Steuerberatung Muster: Einkommensteuererklärung", fach("Sonstiges oder unklar")),
+    ("auch mit „Lohn-“ im Namen des Vereins", "Lohn- und Einkommensteuer Hilfe Muster", fach("Sonstiges oder unklar")),
     ("Wallbox hat kein eigenes Fach", "Montage einer Wallbox", fach("Sonstiges oder unklar")),
     ("Grundbesitzabgaben sind kein Handwerk", "Grundbesitzabgaben: Straßenreinigung 40,00 EUR", fach(None)),
     ("der Hinweis auf Altgeräte ist kein Handwerk", "Elektro- und Elektronikgeräte gehören nicht in den Hausmüll", fach(None)),
     ("Zinsen für ein Darlehen sind kein Kapitalertrag", "Zinsbescheinigung für Ihr Darlehen", fach(None)),
     ("Steuerbescheinigung bleibt Kapitalertrag, auch mit langen Hinweisen", "Jahressteuerbescheinigung\nHöhe der Kapitalerträge EUR 21,40" + LANGE_HINWEISE, fach("Kapitalerträge")),
     ("ohne diese Überschrift bleibt es bei mehreren Fächern offen", "Kundenbrief" + LANGE_HINWEISE, fach(None)),
-    ("Kapitalerträge aus einem Vorsorgevertrag bleiben offen", "Höhe der Kapitalerträge EUR 9,00\\nVersicherungsnummer 1\\nAltersvorsorgebeiträge", fach(None)),
+    ("Kapitalerträge aus einem Vorsorgevertrag bleiben offen", "Höhe der Kapitalerträge EUR 9,00\nVersicherungsnummer 1\nAltersvorsorgebeiträge", fach(None)),
     ("„Vereinigung“ ist keine Reinigung", "Vereinigung der Musterstädter Anwälte", fach(None)),
     ("eine Urkunde, die Steuerberatung nur erwähnt, ist keine", "Urkunde des Notars: Er übernimmt keine steuerliche Beratung.", fach(None)),
-    ("energetische Arbeiten im Briefkopf sagen nichts über die Rechnung", "Holzbau Muster, Energetische Sanierung\\nMonteur 2 Std. 90,00 EUR", fach(None)),
+    ("energetische Arbeiten im Briefkopf sagen nichts über die Rechnung", "Holzbau Muster, Energetische Sanierung\nMonteur 2 Std. 90,00 EUR", fach(None)),
     ("Wärmedämmung mit Nachweis nach § 35c ist energetische Sanierung", "Wärmedämmung der Fassade, Bescheinigung nach § 35c EStG", fach("Energetische Sanierung")),
     ("Rente ist Einkommen, nicht Vorsorge", "Jahresbruttobetrag der Rente 9.000,00 EUR\nBeiträge zur Krankenversicherung 700,00 EUR", fach("Einkommen und Lohn")),
     ("der Stempel einer Praxis allein sagt nichts", "Dr. med. Erika Muster, Ärztin\nReinigung, Krankenkasse", fach(None)),
@@ -70,6 +72,40 @@ for was, text, soll in (
     ist = regeln.lies(text)
     falsch = {feld: ist.get(feld) for feld, wert in soll.items() if ist.get(feld) != wert}
     pruefe(not falsch, f"{was}: {falsch}" if falsch else was)
+
+# Allgemeine Wörter stehen auch in Adressen und Anleitungen. Ob ein Fach ohne weiteres Zeichen feststeht, sagt die zweite Angabe.
+for was, text, soll in (
+    ("eine Spendenbescheinigung steht fest", "Spendenbescheinigung", ("Spenden", True)),
+    ("Praxis und Behandlung stehen fest", "Dr. med. Erika Muster\nBehandlung vom 03.02.2023", ("Gesundheit", True)),
+    ("eine Steuerbescheinigung steht fest", "Jahressteuerbescheinigung", ("Kapitalerträge", True)),
+    ("eine Adresse in der Gartenstraße steht nicht fest", "Fahrradladen Muster, Gartenstraße 1", ("Handwerker und Haushaltshilfe", False)),
+    ("eine Montageanleitung steht nicht fest", "Regal, Montageanleitung liegt bei", ("Handwerker und Haushaltshilfe", False)),
+    ("die Krankenkasse steht nicht fest", "Ihre Krankenkasse", ("Versicherung und Vorsorge", False)),
+    ("Steuerberatung steht nicht fest", "Steuerberatung Muster", ("Sonstiges oder unklar", False)),
+    ("eine Adresse in der Seminarstraße steht nicht fest", "Fahrradladen Muster, Seminarstraße 4", ("Arbeit", False)),
+    ("eine Adresse in der Krankenhausstraße steht nicht fest", "Fahrradladen Muster, Krankenhausstraße 12", ("Gesundheit", False)),
+    ("eine Adresse an der Kita steht nicht fest", "Fahrradladen Muster, An der Kita 3", ("Kinder", False)),
+    ("die Haftpflicht im Fußtext eines Betriebs steht nicht fest", "Fahrradladen Muster\nBetriebshaftpflicht: Probe AG", ("Versicherung und Vorsorge", False)),
+    ("das Feld für eine Bewirtung auf jedem Kassenzettel steht nicht fest", "Gasthaus Muster\nAngaben zur Bewirtung", ("Arbeit", False)),
+    ("ein Handyvertrag ohne Zuzahlung steht nicht fest", "Telefon ohne Zuzahlung", ("Gesundheit", False)),
+    ("ein eindeutiges Wort neben einem alltäglichen steht fest", "Krankenhaus Muster, Patienten-Nr. 7", ("Gesundheit", True)),
+    ("ein Laptop steht fest", "Laptop 14 Zoll", ("Arbeit", True)),
+    ("zwei Fächer: keines", "Spendenbescheinigung der Kita", (None, False)),
+    ("nichts gefunden", "Guten Tag", (None, False)),
+):
+    ist = regeln.kategorie(text)
+    pruefe(ist == soll, was if ist == soll else f"{was}: {ist}")
+pruefe(regeln.lies("Malerbetrieb Muster\nLohnanteil 200,00 EUR\nFür Ihre Einkommensteuererklärung aufbewahren").get("Steuerkategorie") == "Handwerker und Haushaltshilfe",
+       "der Steuerhinweis auf einer Handwerkerrechnung ändert ihr Fach nicht")
+for was, text, soll in (
+    ("„für Ihre Einkommensteuererklärung“ ohne Lohnanteil", "Malerarbeiten Flur 300,00 EUR\nBitte heben Sie die Rechnung für Ihre\nEinkommensteuererklärung auf", "Handwerker und Haushaltshilfe"),
+    ("„in der Einkommensteuererklärung“", "Wartung Heizung\nHaushaltsnahe Handwerkerleistungen können Sie in der Einkommensteuererklärung geltend machen", "Handwerker und Haushaltshilfe"),
+    ("die Steuererklärung selbst ist kein Handwerk", "Büro Muster, Gartenstraße 1\nErstellung der Einkommensteuererklärung", "Sonstiges oder unklar"),
+    ("auch nicht bei der Lohnsteuerhilfe", "Lohnsteuerhilfe Muster, Gartenstraße 1\nUnterlagen für Ihre Einkommensteuererklärung", "Sonstiges oder unklar"),
+    ("ohne Handwerk bleibt der Hinweis ohne eigenes Fach", "Unterlagen für Ihre Einkommensteuererklärung", "Sonstiges oder unklar"),
+):
+    ist = regeln.lies(text).get("Steuerkategorie")
+    pruefe(ist == soll, f"Steuerhinweis, {was}" + ("" if ist == soll else f": {ist}"))
 
 ja = lambda wert, sicher=True: {"wert": wert, "sicher": sicher}  # noqa: E731
 leer = dict.fromkeys(pruefen.FELDER, ja(None))
@@ -111,6 +147,71 @@ for was, gelesen, werte, vorhanden, geprueft, soll in (
     ist = pruefen.vergleiche(gelesen, werte, vorhanden, wahl, geprueft)
     pruefe(ist == soll, was if ist == soll else f"{was}: {ist}")
 pruefe(pruefen.vergleiche({"Frist": "2025-03-28"}, {"Betrag": ("1143.00", True)}, {}, {}) == ({}, []), "was im Archiv kein Feld hat, bleibt weg")
+
+fach_wahl = {"Steuerkategorie": {n: n for n in ("Arbeit", "Spenden", "Sonstiges oder unklar")}}
+for was, regel, claude, liste, hand, geprueft, soll in (
+    ("beim Fach gilt die Regel vor Claude", "Arbeit", fach("Spenden"), None, None, False, (fach("Arbeit"), ["Steuerkategorie Arbeit, Claude liest Spenden"])),
+    ("die Regel gilt vor der Liste", "Arbeit", {}, "Spenden", None, False, (fach("Arbeit"), [])),
+    ("die Liste gilt vor Claude", None, fach("Spenden"), "Arbeit", None, False, (fach("Arbeit"), ["Steuerkategorie Arbeit laut Liste, Claude liest Spenden"])),
+    ("ohne Regel und Liste gilt Claude", None, fach("Spenden"), None, None, False, (fach("Spenden"), [])),
+    ("„Sonstiges oder unklar“ von Claude gilt als leer", None, fach("Sonstiges oder unklar"), None, None, False, ({}, ["Steuerkategorie offen, gelesen: Sonstiges oder unklar"])),
+    ("… auch gegenüber der Liste", None, fach("Sonstiges oder unklar"), "Arbeit", None, False, (fach("Arbeit"), [])),
+    ("ein Fach von Hand bleibt", "Arbeit", {}, None, "Spenden", False, ({}, ["Steuerkategorie bleibt Spenden, die Regeln lesen Arbeit"])),
+    ("ein Fach von Hand bleibt auch gegenüber der Liste", None, {}, "Arbeit", "Spenden", False, ({}, ["Steuerkategorie bleibt Spenden, die Liste nennt Arbeit"])),
+    ("an einem geprüften Beleg bleibt das Fach leer", None, {}, "Arbeit", None, True, ({}, ["Steuerkategorie offen, die Liste nennt Arbeit"])),
+):
+    claude = {f: (w, True) for f, w in claude.items()}
+    ist = pruefen.vergleiche(fach(regel) if regel else {}, claude, fach(hand) if hand else {}, fach_wahl, geprueft, liste)
+    pruefe(ist == soll, was if ist == soll else f"{was}: {ist}")
+
+# Ein Fach aus allgemeinen Wörtern füllt nur, was Liste, Claude und Mensch offen lassen.
+for was, claude, sicher, liste, hand, geprueft, soll in (
+    ("gilt, wenn Claude nichts liest", None, True, None, None, False, (fach("Arbeit"), [])),
+    ("gilt, wenn Claude „Sonstiges oder unklar“ liest", "Sonstiges oder unklar", True, None, None, False, (fach("Arbeit"), [])),
+    ("weicht der Liste", None, True, "Spenden", None, False, (fach("Spenden"), [])),
+    ("weicht Claude", "Spenden", True, None, None, False, (fach("Spenden"), ["Steuerkategorie Spenden, die Regeln lesen Arbeit"])),
+    ("gilt nicht, wenn Claude unsicher ein anderes liest", "Spenden", False, None, None, False, ({}, ["Steuerkategorie offen, unsicher gelesen: Spenden, die Regeln lesen Arbeit"])),
+    ("ändert nichts von Hand", None, True, None, "Spenden", False, ({}, [])),
+    ("ändert nichts Geprüftes", None, True, None, None, True, ({}, ["Steuerkategorie offen, nur die Regeln lesen Arbeit"])),
+):
+    ist = pruefen.vergleiche(fach("Arbeit"), fach((claude, sicher)) if claude else {}, fach(hand) if hand else {}, fach_wahl, geprueft, liste, eindeutig=False)
+    pruefe(ist == soll, f"allgemeine Regel {was}" + ("" if ist == soll else f": {ist}"))
+
+liste = [
+    {"absender": "Musterverlag", "art": "Rechnung", "fach": "Arbeit"},
+    {"absender": "Beispiel Abo", "art": "Rechnung", "fach": "Arbeit", "produkte": ["Notizblock 2 TB", "Plan+"]},
+    {"absender": "Doppelt", "art": "Rechnung", "fach": "Arbeit"}, {"absender": "Doppelt", "art": "Rechnung", "fach": "Spenden"}]
+for was, absender, art, text, soll in (
+    ("Absender und Art passen", "Musterverlag", "Rechnung", "", "Arbeit"),
+    ("Schreibweise und Umbrüche zählen nicht", "MUSTERVERLAG ", "rechnung", "", "Arbeit"),
+    ("eine andere Art passt nicht", "Musterverlag", "Vertrag", "", None),
+    ("ein längerer Name ist ein anderer Absender", "Musterverlag Nord", "Rechnung", "", None),
+    ("das Produkt steht auf dem Beleg", "Beispiel Abo", "Rechnung", "Ihr Kauf: notizblock\n2 TB (monatlich)", "Arbeit"),
+    ("ein Produkt mit Sonderzeichen", "Beispiel Abo", "Rechnung", "Plan+ 4,99 €", "Arbeit"),
+    ("ein anderer Kauf beim selben Absender bleibt offen", "Beispiel Abo", "Rechnung", "Spiel 2,99 €", None),
+    ("ein Produkt als Wortteil zählt nicht", "Beispiel Abo", "Rechnung", "Ganzplan+ 4,99 €", None),
+    ("das Produkt bei einem anderen Absender zählt nicht", "Musterladen", "Rechnung", "Plan+", None),
+    ("widersprüchliche Einträge: offen", "Doppelt", "Rechnung", "", None),
+    ("ohne Absender und Art: offen", None, None, "Plan+", None),
+):
+    ist = zuordnung.fach(liste, absender, art, text)
+    pruefe(ist == soll, f"Liste, {was}" + ("" if ist == soll else f": {ist}"))
+
+with tempfile.TemporaryDirectory() as ordner:
+    datei = f"{ordner}/zuordnung.json"
+    pruefe(zuordnung.lade(datei) == [], "ohne Datei ist die Liste leer")
+    open(datei, "w").write(json.dumps(liste))
+    pruefe(zuordnung.lade(datei) == liste, "die Liste wird gelesen")
+    for kaputt in ('[{"absender": "A"', '{"absender": "A"}', '["A"]', '[{"absender": "A", "art": "B"}]', '[{"absender": "A", "art": "B", "fach": " "}]',
+                   '[{"absender": "A", "art": "B", "fach": "C", "produkt": ["D"]}]', '[{"absender": "A", "art": "B", "fach": "C", "produkte": []}]',
+                   '[{"absender": "A", "art": "B", "fach": "C", "produkte": "D"}]', '[{"absender": "A", "art": "B", "fach": "C", "produkte": [""]}]'):
+        open(datei, "w").write(kaputt)
+        try:
+            zuordnung.lade(datei)
+        except ValueError:
+            continue
+        sys.exit(f"FEHLT ein Fehler in der Liste fällt auf: {kaputt}")
+    print("ok   ein Fehler in der Liste fällt auf")
 
 lang = pruefen.frage("ANFANG" + "x" * 100_000 + "ENDE", date(2025, 1, 2))
 pruefe(len(lang) < 41_000 and "ANFANG" in lang and lang.endswith("ENDE"), "von sehr langen Belegen gehen Anfang und Ende an Claude")

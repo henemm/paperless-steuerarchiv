@@ -36,6 +36,7 @@ if ! grep -qx "ARCHIV_UID=$(id -u)" "$KONF" || ! grep -qx "ARCHIV_GID=$(id -g)" 
 vorher=$(cat "$A"/geheimnisse/* "$KONF" | sha256sum)
 scripts/einrichten.sh --ohne-laufwerk "$A" >/dev/null
 [ "$vorher" = "$(cat "$A"/geheimnisse/* "$KONF" | sha256sum)" ] || schlecht "zweite Einrichtung ändert nichts"
+[ "$(stat -c %a "$A/konfiguration/steuerfach")" = 700 ] || schlecht "der Ordner für die Zuordnungsliste ist da und nur für den Besitzer lesbar"
 gut "Geheimnisse sind geschützt, Besitzer stimmt, zweite Einrichtung ändert nichts"
 
 cp -R "$A" "$ARBEIT/kopie"

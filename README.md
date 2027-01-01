@@ -243,13 +243,25 @@ Ein kleiner Zusatz neben dem Archiv nimmt Fragen von Paperless entgegen und läs
 
 ### Steuerfelder neuer Belege
 
-Nach dem Einordnen liest Claude den Beleg ein zweites Mal und füllt die Felder für die Steuer. Feste Regeln suchen vorher Beträge, Tage und Kategorie im Text. Claude bekommt ihre Werte dazu, prüft sie und ergänzt, was fehlt.
+Nach dem Einordnen liest Claude den Beleg ein zweites Mal und füllt die Felder für die Steuer. Feste Regeln suchen vorher Beträge, Tage und Kategorie im Text. Claude bekommt ihre Werte dazu, prüft sie und ergänzt, was fehlt. Bei der Steuerkategorie gelten eindeutige Regeln (etwa „Zuwendungsbestätigung“), dann deine Zuordnungsliste, dann Claude. Zuletzt zählen allgemeine Wörter wie „Garten“ oder „Wartung“, und nur, wenn der Beleg schon das Schlagwort „Steuer“ trägt.
 
 - **Betrag:** Gesamtbetrag brutto, ohne Skonto.
 - **Lohnanteil:** nur, wenn der Beleg ihn brutto nennt. Gerechnet wird nichts.
 - **Zahlungsdatum:** nur ein Tag, den der Beleg als Zahlung oder Abbuchung nennt, nie das Rechnungsdatum.
 - **Frist:** der späteste als Datum genannte Tag, zum Beispiel zum Zahlen, für einen Einspruch oder eine Kündigung.
-- **Steuerjahr:** Jahr der Zahlung, sonst das Jahr, um das es im Beleg geht, sonst das der Ausstellung. Steuerjahr und Steuerkategorie nur bei Belegen mit dem Schlagwort „Steuer“.
+- **Steuerjahr:** Jahr der Zahlung, sonst das Jahr, um das es im Beleg geht, sonst das der Ausstellung.
+- **Steuerkategorie:** Findet eine eindeutige Regel oder die Liste eine, bekommt der Beleg auch das Schlagwort „Steuer“, falls es fehlt. Das gilt nicht, wenn du seine Schlagwörter selbst geändert hast. Ohne „Steuer“ bleiben Steuerjahr und Steuerkategorie leer. „Sonstiges oder unklar“ trägt Claude nicht ein, das steht nur in der Notiz.
+
+**Zuordnungsliste:** Manches sagt der Beleg selbst nicht, etwa dass du ein Programm für die Arbeit nutzt. Das schreibst du in `/srv/archiv/konfiguration/steuerfach/zuordnung.json`. Sie gilt ab dem nächsten Beleg ohne Neustart und ist in der Sicherung enthalten. Ein Eintrag nennt Absender, Dokumenttyp und Steuerkategorie genau so, wie sie im Archiv heißen. Mit `produkte` gilt er nur, wenn einer dieser Texte auf dem Beleg steht:
+
+```json
+[
+  {"absender": "Musterverein", "art": "Rechnung", "fach": "Kinder"},
+  {"absender": "Musterladen", "art": "Rechnung", "fach": "Arbeit", "produkte": ["Musterprogramm Plus"]}
+]
+```
+
+Ohne Datei gelten nur Regeln und Claude. Widersprechen sich zwei passende Einträge, zählt keiner. Ist die Datei fehlerhaft, liest Claude trotzdem weiter, und die Notiz am Beleg sagt es.
 
 Alles sind Vorschläge, bis du „geprüft“ setzt. Was Claude nicht sicher liest, bleibt leer. Das und jede Abweichung von den Regeln steht als Notiz am Beleg, zum Beispiel „Claude, Steuerfelder: Betrag 1.143,00 €, die Regeln lesen 1.000,00 €; Frist offen, unsicher gelesen: 28.03.2025.“ Was du selbst eingetragen hast, bleibt; liest Claude dort etwas anderes, nennt es die Notiz. An einem Beleg, den du schon auf „geprüft“ gesetzt hast, ändert Claude nichts mehr und schreibt nur die Notiz. Ist Claude nicht erreichbar, wartet zuerst das Einordnen, bis es wieder geht. Fällt Claude erst danach aus, holt das Archiv die Felder nach, auch nach einem Neustart. Nimmst du einen Beleg während eines Ausfalls selbst aus dem Eingang, bevor Claude ihn eingeordnet hat, bleiben seine Steuerfelder leer. Meldet Claude sieben Tage nach dem Einordnen immer noch Fehler, steht am Beleg, dass die Felder nicht gelesen wurden. Jeder gelesene Beleg trägt eine Notiz „Claude, Steuerfelder: …“, notfalls „gelesen, nichts Auffälliges“. Löschst du sie, liest Claude die Felder noch einmal.
 

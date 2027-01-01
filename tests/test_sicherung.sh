@@ -99,6 +99,7 @@ api PATCH "documents/$BELEG" "{\"title\":\"Wartung\",\"tags\":[$TAG],\"custom_fi
 # Umsätze von der Bank: die fertige Kopie und daneben die Hauptdatei.
 mkdir -p "$DATEN/bank"
 echo "erfundene Umsätze" | tee "$DATEN/bank/kopie.sqlite" > "$DATEN/bank/umsaetze.sqlite"
+echo "[]" > "$DATEN/konfiguration/steuerfach/zuordnung.json"
 
 # Ein beschädigtes Original wird einmal gemeldet, die gute Kopie in der Sicherung bleibt.
 pruefe_meldung() {
@@ -292,6 +293,7 @@ pruefe_ernstfall() {
     frage Heizungswartung | jq -e --argjson tag "$TAG" '.results[0] | .tags == [$tag] and .custom_fields[0].value == "EUR238.00"' >/dev/null ||
         schlecht "Schlagwort und Betrag sind zurück"
     [ "$(cat "$DATEN/bank/kopie.sqlite")" = "erfundene Umsätze" ] || schlecht "die Umsätze sind zurück"
+    [ "$(cat "$DATEN/konfiguration/steuerfach/zuordnung.json")" = "[]" ] || schlecht "die Zuordnungsliste der Steuerfächer ist zurück"
     gut "nach dem Verlust läuft das Archiv aus der Sicherung weiter, mit demselben Konto, Schlagwort und Betrag"
     gut "ein älterer Stand lässt sich wählen, auch bei gesperrtem Ziel"
 }

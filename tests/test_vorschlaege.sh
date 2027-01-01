@@ -20,6 +20,8 @@ felder() {
                 then ($feld.extra_data.select_options[] | select(.id == $e.value) | .label) else ($e.value | tostring) end)}]
         | add // {} | [.["Betrag", "Lohnanteil", "Zahlungsdatum", "Zahlungsart", "Frist", "Steuerjahr", "Steuerkategorie", "geprüft"] // "fehlt"] | join("|")'
 }
+schlagwort() { api 'tags/?page_size=100' | jq --arg name "$1" '.results[] | select(.name == $name) | .id'; }
+steuer() { beleg "$1" | jq --argjson tag "$(schlagwort Steuer)" '.tags | index($tag) != null'; }
 # Wartet bis zu zwei Minuten auf diese Felder.
 erwarte() {
     local stand=''
@@ -72,6 +74,33 @@ gut "Sicheres wird eingetragen, Unsicheres bleibt leer, Abweichungen von den Reg
 erwarte KENNWORTPRIVAT "EUR1143.00|EUR803.25|2025-03-20|Überweisung|-|-|-|false" "ohne „Steuer“ weder Steuerjahr noch Kategorie"
 gut "ohne das Schlagwort „Steuer“ bleiben Steuerjahr und Steuerkategorie leer"
 
+# --- Regeln und Zuordnungsliste vor Claude, das immer „Handwerker und Haushaltshilfe“ liest und hier kein „Steuer“ vergibt ---
+LISTE=$DATEN/konfiguration/steuerfach/zuordnung.json
+(umask 077; cat > "$LISTE") <<< '[{"absender": "Musterfirma Dachbau", "art": "Rechnung", "fach": "Arbeit", "produkte": ["Musterprogramm Plus"]}]'
+lege_ab liste <<< $'KENNWORTOHNELISTE Monatsabo Musterprogramm\nPlus\nRechnungsbetrag 1.143,00 EUR'
+lege_ab anderes <<< $'KENNWORTOHNEPRODUKT Monatsabo Musterspiel\nRechnungsbetrag 1.143,00 EUR'
+lege_ab strasse <<< $'KENNWORTOHNESTRASSE Monatsabo Musterspiel\nGartenstraße 1\nRechnungsbetrag 1.143,00 EUR'
+lege_ab regel <<< $'KENNWORTOHNEREGEL Zuwendungsbestätigung\nRechnungsbetrag 1.143,00 EUR'
+OHNE_FACH="EUR1143.00|EUR803.25|2025-03-20|Überweisung|-"
+erwarte KENNWORTOHNELISTE "$OHNE_FACH|2025|Arbeit|false" "das Fach aus der Liste gilt"
+erwarte_notiz KENNWORTOHNELISTE "Claude, Steuerfelder: Frist offen, unsicher gelesen: 28.03.2025; Steuerkategorie Arbeit laut Liste, Claude liest Handwerker und Haushaltshilfe." "das Fach aus der Liste steht am Beleg"
+[ "$(steuer KENNWORTOHNELISTE)" = true ] || schlecht "mit dem Fach aus der Liste kommt das Schlagwort „Steuer“"
+erwarte KENNWORTOHNEREGEL "$OHNE_FACH|2025|Spenden|false" "das Fach der Regeln gilt"
+erwarte_notiz KENNWORTOHNEREGEL "Claude, Steuerfelder: Frist offen, unsicher gelesen: 28.03.2025; Steuerkategorie Spenden, Claude liest Handwerker und Haushaltshilfe." "Claudes andere Lesart steht am Beleg"
+[ "$(steuer KENNWORTOHNEREGEL)" = true ] || schlecht "mit dem Fach der Regeln kommt das Schlagwort „Steuer“"
+erwarte KENNWORTOHNEPRODUKT "$OHNE_FACH|-|-|false" "ein anderes Produkt desselben Absenders bleibt ohne Fach"
+[ "$(steuer KENNWORTOHNEPRODUKT)" = false ] || schlecht "ein anderes Produkt bekommt kein „Steuer“"
+erwarte KENNWORTOHNESTRASSE "$OHNE_FACH|-|-|false" "ein allgemeines Wort wie „Garten“ macht noch keinen Steuerbeleg"
+[ "$(steuer KENNWORTOHNESTRASSE)" = false ] || schlecht "ein allgemeines Wort bringt kein „Steuer“"
+gut "das Fach kommt aus Regeln und Liste vor Claude und bringt „Steuer“ und das Steuerjahr mit"
+
+echo '[{"absender": "Musterfirma Dachbau"' > "$LISTE"
+lege_ab kaputteliste <<< $'KENNWORTOHNELESBARE Zuwendungsbestätigung\nRechnungsbetrag 1.143,00 EUR'
+erwarte KENNWORTOHNELESBARE "$OHNE_FACH|2025|Spenden|false" "eine kaputte Liste hält die anderen Werte nicht auf"
+erwarte_notiz KENNWORTOHNELESBARE "Claude, Steuerfelder: Frist offen, unsicher gelesen: 28.03.2025; Steuerkategorie Spenden, Claude liest Handwerker und Haushaltshilfe; die Zuordnungsliste ist nicht lesbar." "die kaputte Liste steht am Beleg"
+rm "$LISTE"
+gut "eine kaputte Zuordnungsliste hält nichts auf und fällt auf"
+
 erwarte_notiz KENNWORTKAPUTT "Claude, Steuerfelder: nicht gelesen, Claude gab keine brauchbare Antwort." "eine unbrauchbare Antwort ist am Beleg sichtbar"
 [ "$(felder KENNWORTKAPUTT)" = "-|-|-|-|-|-|-|false" ] || schlecht "eine unbrauchbare Antwort trägt nichts ein ($(felder KENNWORTKAPUTT))"
 gut "eine unbrauchbare Antwort trägt nichts ein und ist sichtbar"
@@ -99,9 +128,17 @@ von_hand() {
             '{custom_fields: [.custom_fields[] | if .field == $feld then .value = $wert else . end]}')" >/dev/null || schlecht "„$2“ von Hand"
 }
 von_hand KENNWORTHAND Betrag '"EUR5.00"'
+# Ein Mensch hat die Schlagwörter gewählt, „Steuer“ ist nicht dabei.
+lege_ab ohnesteuer <<< $'KENNWORTOHNESTEUER Zuwendungsbestätigung\nRechnungsbetrag 1.143,00 EUR'
+finde KENNWORTOHNESTEUER || schlecht "ohne Vermittler kommen Belege ins Archiv"
+privates=$(api tags/ -H 'Content-Type: application/json' -d '{"name": "Privates"}' | jq .id)
+api "documents/$(beleg KENNWORTOHNESTEUER | jq .id)/" -X PATCH -H 'Content-Type: application/json' \
+    -d "$(beleg KENNWORTOHNESTEUER | jq --argjson tag "$privates" '{tags: (.tags + [$tag])}')" >/dev/null || schlecht "Schlagwort von Hand"
 archiv up -d --no-build --no-deps --wait --wait-timeout 60 vermittler 2>/dev/null || schlecht "der Vermittler startet"
 erwarte KENNWORTHAND "EUR5.00${VOLL#EUR1143.00}" "von Hand Eingetragenes bleibt, Leeres wird gefüllt"
 erwarte_notiz KENNWORTHAND "Claude, Steuerfelder: Betrag bleibt 5,00 €, Claude liest 1.143,00 €; Frist offen, unsicher gelesen: 28.03.2025." "Claude nennt seine Lesart"
+erwarte KENNWORTOHNESTEUER "$OHNE_FACH|-|-|false" "von Hand gewählte Schlagwörter bleiben, ohne „Steuer“ kein Fach"
+[ "$(steuer KENNWORTOHNESTEUER)" = false ] || schlecht "„Steuer“ kommt nicht gegen die Wahl eines Menschen dazu"
 gut "von Hand Eingetragenes bleibt, die andere Lesart steht am Beleg"
 
 # Auf „geprüft“ gesetzt, während Claude gerade liest.

@@ -245,13 +245,25 @@ A small add-on next to the archive takes questions from Paperless and has the Cl
 
 ### Tax fields of new documents
 
-After filing, Claude reads the document a second time and fills in the tax fields. Before that, fixed rules look for amounts, dates and category in the text. Claude is given their values, checks them and adds what is missing.
+After filing, Claude reads the document a second time and fills in the tax fields. Before that, fixed rules look for amounts, dates and category in the text. Claude is given their values, checks them and adds what is missing. For the tax category clear-cut rules come first (such as "Zuwendungsbestätigung", a donation receipt), then your assignment list, then Claude. General words such as "Garten" (garden) or "Wartung" (maintenance) count last, and only if the document already has the tag "Steuer" (tax).
 
 - **Betrag** (amount): gross total, without early-payment discount.
 - **Lohnanteil** (labour share): only if the document states it gross. Nothing is calculated.
 - **Zahlungsdatum** (payment date): only a day the document names as payment or debit, never the invoice date.
 - **Frist** (deadline): the latest day given as a date, for example for paying, objecting or cancelling.
-- **Steuerjahr** (tax year): year of payment, otherwise the year the document is about, otherwise the year of issue. Tax year and tax category only for documents with the tag "Steuer" (tax).
+- **Steuerjahr** (tax year): year of payment, otherwise the year the document is about, otherwise the year of issue.
+- **Steuerkategorie** (tax category): if a clear-cut rule or the list finds one, the document also gets the tag "Steuer" if it is missing. This does not apply if you changed its tags yourself. Without "Steuer", tax year and tax category stay empty. Claude does not fill in "Sonstiges oder unklar" (other or unclear), that only appears in the note.
+
+**Assignment list:** Some things the document itself does not say, for example that you use a program for work. Write them into `/srv/archiv/konfiguration/steuerfach/zuordnung.json`. The list applies from the next document on, without a restart, and is part of the backup. An entry names sender (`absender`), document type (`art`) and tax category (`fach`) exactly as they are called in the archive. With `produkte` (products) it only applies if one of these texts is on the document:
+
+```json
+[
+  {"absender": "Musterverein", "art": "Rechnung", "fach": "Kinder"},
+  {"absender": "Musterladen", "art": "Rechnung", "fach": "Arbeit", "produkte": ["Musterprogramm Plus"]}
+]
+```
+
+Without the file only the rules and Claude apply. If two matching entries contradict each other, neither counts. If the file is faulty, Claude still reads on, and the note on the document says so.
 
 All of these are suggestions until you set "geprüft" (checked). Whatever Claude cannot read with certainty stays empty. This and every difference from the rules is noted on the document, in German, for example „Claude, Steuerfelder: Betrag 1.143,00 €, die Regeln lesen 1.000,00 €; Frist offen, unsicher gelesen: 28.03.2025.“ Whatever you entered yourself stays; if Claude reads something else there, the note says so. Claude no longer changes a document you have already set to "geprüft" and only writes the note. If Claude cannot be reached, filing waits first until it can. If Claude only fails after that, the archive catches up on the fields later, even after a restart. If you take a document out of the inbox yourself during an outage, before Claude has filed it, its tax fields stay empty. If Claude still reports errors seven days after filing, the document says that the fields were not read. Every document that has been read carries a note „Claude, Steuerfelder: …“, if nothing else „gelesen, nichts Auffälliges“ (read, nothing unusual). Delete it and Claude reads the fields again.
 
