@@ -43,11 +43,17 @@ TEILE = r"(?:material|ersatzteil|kleinteil)"
 MIT_MATERIAL = re.compile(
     rf"(?=.*{TEILE}).*(?:\b(?:inkl|incl|einschl|samt|nebst|mit|plus)\b|\b(?:inklusiv|inclusiv|einschließ|beinhalt|umfass|enth[aä]lt|inbegriffen|abgegolten|eingerechnet|einkalkuliert|einbezogen|berücksichtigt)|\bim \w*(?:preis|pauschale)\b)"
     rf"|\b(?:arbeit|lohn|montage)\w*-?\s*(?:pauschale?\s*)?(?:und|u\.|&|\+|/)\s*\w*{TEILE}", re.I)
-# Nennt der Beleg Ware, aber keine Position, steckt sie vielleicht in einer Pauschale. Was nach Lieferung klingt, aber keine nennt, ist die FLOSKEL, ebenso eine Zeile mit Telefon oder Mail.
+# Nennt der Beleg Ware, aber keine Position, steckt sie vielleicht in einer Pauschale. Was nach Lieferung klingt, aber keine nennt, ist die FLOSKEL.
 NENNT_WARE = re.compile(rf"{TEILE}|liefer", re.I)
+NUR_DATUM = r"(?!\w|\s*:(?!\s*(?:im\s|\d|$|jan|feb|mär|apr|mai|jun|jul|aug|sep|okt|nov|dez)))"
 FLOSKEL = re.compile(
-    r"\bliefer(?:ung(?:en)?)?-?\s*(?:und|u\.|&|/)\s*(?:leistung|zahlung|rechnung|ausführung)\w*|\bliefer-?(?:datum|schein|nummer|nr|anschrift|adresse|zeit|termin|bedingung|monat|tag)\w*"
-    r"|\b(?:bei|nach|ab|vor) lieferung\b|\bliefern gern|\bgelieferte\w* (?:ware|gegenst)\w*|^.*(?:@|\b0\d{2,}\W?\d{3}).*", re.I)
+    rf"\bliefer(?:ung(?:en)?)?-?\s*(?:und|u\.|&|/)\s*(?:leistung|zahlung)\w*{NUR_DATUM}|\bleistung(?:en|s-?)?\s*(?:und|u\.|&|/)\s*lieferung(?:en)?{NUR_DATUM}"
+    r"|\bliefer(?:anten)?-?(?:datum|schein|nummer|nr|anschrift|adresse|zeit|termin|bedingung|monat|tag)\w*|\b(?:bei|nach|ab|vor|zeitpunkt der) lieferung\b|\bliefern gern"
+    r"|\bgelieferte\w* (?:ware|gegenst)\w*|^.*(?:@|\b0\d{2,}\W?\d{3}).*", re.I)
+KEINE_FLOSKEL = re.compile(r"montage|montier|einbau|eingebaut|\bneue|\bware:", re.I)
+# Auch nach Stunden abgerechnet steckt das Material dann vielleicht im Preis.
+IM_LOHN = re.compile(
+    rf"(?=.*{TEILE}).*(?:\b(?:teil de[rs]\b|deckt|abgedeckt|kostenlos|kostenfrei)|\b(?:nicht|ohne) (?:\w+ )?(?:berechn|aufpreis|mehrpreis))|{TEILE}\w*-?\s*(?:und|u\.|&|\+|/)\s*(?:\w+\s)?(?:arbeit|lohn|montage|einbau)", re.I)
 INKLUSIVE = re.compile(r"\b(?:(?:inkl|incl|einschl)\w*\.?|samt|nebst|mit|plus|und|u\.)$", re.I)
 # Ein Satz darüber, was im Preis steckt. Nennt er mehr als HARMLOS, kann es eine Ware sein.
 STECKT_DRIN = re.compile(
@@ -287,9 +293,10 @@ def zweifel(zeilen, summen):
 
 
 def ware_in_pauschale(teile, zeilen):
-    """Nennt der Beleg Ware, aber keine Position, und steht die Arbeit nicht nach Zeit oder Fahrt da?"""
-    pauschal = any(not any(m.match(p.name) for m in (ZEIT, WEG, KEHREN)) for p in teile)
-    return pauschal and all(p.art in ZAEHLT for p in teile) and any(NENNT_WARE.search(FLOSKEL.sub(" ", z)) for z in zeilen)
+    """Nennt der Beleg Ware, aber keine Position? Steht die Arbeit nach Stunden da, zählt nur ein Satz, der das Material in den Preis rechnet."""
+    nach_zeit = lambda p: ZEIT.match(p.name) and re.search("stunde|zeit", p.name, re.I) and "pauschal" not in p.name.lower()  # noqa: E731
+    ware = IM_LOHN if all(nach_zeit(p) or WEG.match(p.name) or KEHREN.match(p.name) for p in teile) else NENNT_WARE
+    return all(p.art in ZAEHLT for p in teile) and any(ware.search(z if KEINE_FLOSKEL.search(z) else FLOSKEL.sub(" ", z)) for z in zeilen)
 
 
 def werte_aus(teile, summe, r):
