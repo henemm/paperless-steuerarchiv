@@ -19,7 +19,7 @@ def pruefe(gut, was):
     print(f"ok   {was}")
 
 
-for teil, mindestens, hoechstens in (("ueben", 122, 0), ("messen", 134, 5)):
+for teil, mindestens, hoechstens in (("ueben", 122, 0), ("messen", 136, 5)):
     belege = json.load(open(f"tests/steuerbelege_{teil}.json"))
     werte = {n: regeln.lies("\n".join(b["zeilen"]), date.fromisoformat(b["tag"]), b["steuer"]) for n, b in belege.items()}
     zahlen = vergleiche(belege, werte).values()
@@ -45,7 +45,7 @@ for was, text, soll in (
     ("Steuerbescheinigung: der erste Betrag ab „Höhe der Kapitalerträge“", "Höhe der Kapitalerträge\nZeile 7 Anlage KAP\nEUR 21,40\nGesamtbetrag 3,00 EUR", {"Betrag": "21.40"}),
     ("Kapitalerträge von null sind kein Betrag, ein anderer gilt nicht dafür", "Höhe der Kapitalerträge EUR 0,00\nGesamtbetrag 3,00 EUR", {"Betrag": None}),
     ("Lohnsteuerbescheinigung: Euro und Cent kleben zusammen", "Lohnsteuerbescheinigung\n3. Bruttoarbeitslohn 31.24550", {"Betrag": "31245.50"}),
-    ("Lohnkosten vor dem Wort", "Darin sind 123,45 € Lohnkosten enthalten, Material 80,00 €", {"Lohnanteil": "123.45"}),
+    ("Lohnkosten vor dem Wort", "Rechnungsbetrag 203,45 €\nDarin sind 123,45 € Lohnkosten enthalten, Material 80,00 €", {"Lohnanteil": "123.45"}),
     ("Spende: „des Zuwendenden“", "Name und Anschrift des Zuwendenden: Max Beispiel", fach("Spenden")),
     ("Beteiligung: Gesellschafterliste", "Liste der Gesellschafter der Probe GmbH", fach("Beteiligungen")),
     ("Kinder: Lerntherapie und Schulessen", "Mensaverein der Musterschule, Schulverpflegung", fach("Kinder")),

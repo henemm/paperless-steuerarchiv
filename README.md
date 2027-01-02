@@ -267,7 +267,7 @@ Das Protokoll liegt in `/srv/archiv/verbrauch`, also auf dem verschlüsselten La
 Nach dem Einordnen liest Claude den Beleg ein zweites Mal und füllt die Felder für die Steuer. Feste Regeln suchen vorher Beträge, Tage und Kategorie im Text. Claude bekommt ihre Werte dazu, prüft sie und ergänzt, was fehlt. Bei der Steuerkategorie gelten eindeutige Regeln (etwa „Zuwendungsbestätigung“), dann deine Zuordnungsliste, dann Claude. Zuletzt zählen allgemeine Wörter wie „Garten“ oder „Wartung“, und nur, wenn der Beleg schon das Schlagwort „Steuer“ trägt.
 
 - **Betrag:** Gesamtbetrag brutto, ohne Skonto.
-- **Lohnanteil:** nur, wenn der Beleg ihn brutto nennt. Gerechnet wird nichts.
+- **Lohnanteil:** nur, wenn der Beleg ihn brutto nennt. Nennt er ihn nur netto und dazu einen eindeutigen Steuersatz, rechnen die Regeln den Bruttowert aus. Geschätzt wird nie, auch nicht aus Arbeitsstunden. Mehrere Rechnungen in einem Beleg, Übersichten und Angebote ergeben keinen Lohnanteil.
 - **Zahlungsdatum:** nur ein Tag, den der Beleg als Zahlung oder Abbuchung nennt, nie das Rechnungsdatum.
 - **Frist:** der späteste als Datum genannte Tag für eine Kündigung, einen Einspruch oder eine Abgabe. Ein Zahlungsziel ist keine Frist, es steht weiter im Text des Belegs.
 - **Steuerjahr:** Jahr der Zahlung, sonst das Jahr, um das es im Beleg geht, sonst das der Ausstellung. Ohne erkennbares Datum bleibt es leer.

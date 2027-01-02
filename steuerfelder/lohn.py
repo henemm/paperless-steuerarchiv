@@ -118,10 +118,18 @@ def bezug(zeilen, n):
     return None
 
 
+def ueberschrift(zeile):
+    """„Lohnanteile im Endbetrag, inkl. MwSt:“ ohne eigenen Betrag gilt für die Zeile darunter."""
+    wort = BENANNT.search(zeile)
+    return bool(wort and BRUTTO.search(zeile) and not NETTO.search(zeile) and not BETRAG.search(MATERIAL.split(zeile[wort.start():])[0]))
+
+
 def lesart(zeilen, n, davor, danach):
     """Der genannte Betrag und ob er „brutto“, „netto“ oder ungewiss (None) ist. Ohne eindeutigen Betrag None."""
     text, hinten = davor + danach, betraege(danach)
     vorn = re.search(BETRAG.pattern + r"\s*(?:€|EUR)?\s*$", davor)
+    if vorn and len(hinten) == 2 and sum(hinten) == Decimal(cent(vorn[1])) and zusammen(hinten[0], sum(hinten)):
+        return sum(hinten), "brutto"
     if vorn and hinten or not vorn and not hinten or len(hinten) > 3:
         return None
     if len(hinten) == 3:
@@ -135,6 +143,8 @@ def lesart(zeilen, n, davor, danach):
     brutto = bool(BRUTTO.search(text)) or not netto and bool(ENTHALTEN.search(text))
     if netto or brutto:
         return wert, None if netto and brutto else "netto" if netto else "brutto"
+    if n and ueberschrift(zeilen[n - 1]):
+        return wert, "brutto"
     return wert, bezug(zeilen, n) if DARIN.search(davor) or DARIN.search(danach) else aus_summen(zeilen, wert)
 
 
@@ -143,7 +153,7 @@ def aus_summen(zeilen, wert):
     netto, brutto = summen(zeilen, NETTOSUMME, None), summen(zeilen, BRUTTOSUMME, NETTO)
     moeglich = {wert} | {wert + betraege(z)[-1] for z in zeilen if MATERIAL.search(z) and not BENANNT.search(z) and BETRAG.search(z)}
     arten = {art for art, werte in (("netto", netto), ("brutto", brutto)) if moeglich & werte}
-    return arten.pop() if len(arten) == 1 else None
+    return arten.pop() if len(arten) == 1 else "brutto" if arten and netto == brutto else None
 
 
 def saetze(zeilen):
