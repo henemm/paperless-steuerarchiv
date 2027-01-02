@@ -116,7 +116,7 @@ start() {
     mountpoint -q "$ARCHIV_DATEN" || haenge_ein
     unser_laufwerk || scheitert "Unter $ARCHIV_DATEN ist ein anderes Laufwerk eingehängt"
     [ -z "$(find "$ARCHIV_DATEN" -maxdepth 1 -type l)" ] || scheitert "In $ARCHIV_DATEN führt ein Verweis womöglich vom Laufwerk herunter"
-    ARCHIV_SPERRE=$(cat "$ZIEL/sperre/apps.py" "$ZIEL/einordnen/apps.py" "$ZIEL"/steuerfelder/{apps,lohn,person,pruefen,regeln,zuordnung}.py "$ZIEL"/hinweis/{apps,pruefen}.py | sha256sum) ||
+    ARCHIV_SPERRE=$(cat "$ZIEL/sperre/apps.py" "$ZIEL/einordnen/apps.py" "$ZIEL"/steuerfelder/{apps,lohn,person,positionen,pruefen,regeln,zuordnung}.py "$ZIEL"/hinweis/{apps,pruefen}.py | sha256sum) ||
         scheitert "Eine der Erweiterungen für Paperless fehlt (sperre, einordnen, steuerfelder, hinweis)"
     export ARCHIV_SPERRE=${ARCHIV_SPERRE%% *} ARCHIV_KI=false
     # Ältere Archive und Sicherungen kennen den Ordner für die Zuordnungsliste nicht, ohne ihn startet Paperless nicht.

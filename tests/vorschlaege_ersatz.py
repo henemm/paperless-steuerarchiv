@@ -17,7 +17,10 @@ VOLL = {
 UNSICHER = {"Frist": "2025-03-28"}
 # Was Claude als Lohnanteil brutto und netto liest, auf allen anderen Belegen das aus VOLL und keinen Nettobetrag.
 LOHN = dict.fromkeys(("KENNWORTNETTO", "KENNWORTNACHGELESEN", "KENNWORTLOHNOFFEN"), (None, "675.00")) | {
-    "KENNWORTUNEINIG": ("300.00", None), "KENNWORTLOHNGROSS": (None, "900.00")}
+    "KENNWORTUNEINIG": ("300.00", None), "KENNWORTLOHNGROSS": (None, "900.00")} | dict.fromkeys(("KENNWORTLOHNSTUNDEN", "KENNWORTLOHNWARE", "KENNWORTLOHNUNKLAR"), (None, None))
+# Welche Positionen Claude liest, auf allen anderen Belegen keine.
+POSITIONEN = {f"KENNWORT{wort}": [{"bezeichnung": "Arbeitszeit", "betrag": "675.00", "art": "arbeit"}, {"bezeichnung": "Umwälzpumpe", "betrag": "285.50", "art": art}]
+              for wort, art in (("LOHNWARE", "material"), ("LOHNUNKLAR", "unklar"))}
 # Wen Claude auf diesen Belegen liest, auf allen anderen niemanden.
 PERSON = dict.fromkeys((f"KENNWORT{wort}" for wort in ("STREIT", "NACHSTREIT", "VIELESTREIT", "VIELECLAUDE")), "Erika") | dict.fromkeys((f"KENNWORT{wort}" for wort in (
     "EINIG", "SPENDE", "OHNEWEN", "GEWAEHLT", "GELEERT", "BRUCH", "NEULING",
@@ -54,4 +57,5 @@ else:
         if kennwort in LOHN:
             VOLL |= dict(zip(("Lohnanteil", "Lohnanteil_netto"), LOHN[kennwort]))
         ergebnis["structured_output"] = {f: {"wert": (VOLL | UNSICHER | {"Person": PERSON.get(kennwort)}).get(f), "sicher": f not in UNSICHER} for f in felder}
+        ergebnis["structured_output"]["Positionen"] = {"liste": POSITIONEN.get(kennwort, []), "sicher": True}
 print(json.dumps(ergebnis))

@@ -11,7 +11,8 @@ allgemeinen Wörtern. Finden die ersten beiden eines, ist es ein Steuerbeleg und
 „Person“ gibt es nur mit personen.json (person.py) und nur an Steuerbelegen: zuerst gilt die Liste darin, sonst
 Claude. Nennt der Beleg nach den Regeln jemand anderen als Claude, bleibt das Feld leer. Das und „unklar“ stehen am Beleg.
 
-Beim Lohnanteil gelten die Regeln (lohn.py). Claude liest ihn für sich und zählt nur, wo sie nichts finden.
+Beim Lohnanteil gelten die Regeln (lohn.py). Claude liest ihn für sich und zählt nur, wo sie nichts finden. Nennt die Rechnung
+keinen, zählen ihre Positionen für Arbeit und Fahrt (positionen.py).
 
 Was noch offen ist, steht wie beim Einordnen am Beleg und nicht in der Warteschlange, die ein Absturz leeren kann: Er trägt
 die Notiz vom Einordnen, aber noch keine zu den Steuerfeldern. Solche Belege holt ein regelmäßiger Lauf nach.
