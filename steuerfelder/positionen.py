@@ -5,6 +5,7 @@ müssen genau die Summe der Rechnung ergeben. Ist eine unklar oder enthält sie 
 """
 
 import re
+from collections import Counter
 from decimal import Decimal
 from typing import NamedTuple
 
@@ -15,28 +16,34 @@ ZAEHLT = {ARBEIT, FAHRT}
 SUMMEN, VERSCHIEDEN = "die Summen der Rechnung sind nicht eindeutig", "Regeln und Claude ordnen die Positionen verschieden zu"
 ERGIBT_NICHT, UNSICHER = "die Positionen ergeben nicht die Summe der Rechnung", "Claude ist bei den Positionen nicht sicher"
 BEIDES, NICHT_BEGUENSTIGT = "Arbeit und Material in einer Position", "die Rechnung nennt etwas nicht begünstigt"
+ANDERS_GENANNT = "die Rechnung nennt selbst einen anderen Lohnanteil"
 HOECHSTENS = 300  # mehr verschiedene Beträge hat keine Rechnung, die hier jemand prüfen könnte
 CENT = Decimal("0.05")  # manche Rechnung rundet die Steuer auf zehn Cent
 
 SPALTE = re.compile(r"\b(?:pos|position|(?:leistungs)?bezeichnung|beschreibung|leistung|menge|anz|anzahl|einheit|(?:e|g|einzel|gesamt)-?preis|betrag|summe)\b", re.I)
 KEINE_POSITION = re.compile(r"übertrag|^\W*(?:zwischen|netto|gesamt)?-?summe|(?:€|EUR)\s*(?:/|je\b|pro\b)|\bstundensatz", re.I)
 EINHEIT = re.compile(r"(?<!\w)(?:[\d.,]+|[Il|])(?!\w)|\b(?:stk|stück|st|std|h|eur|psch)\b\.?|€", re.I)
+MENGE = re.compile(rf"{lohn.BETRAG.pattern}\s*(?:stk|stück|st|std|stunden?|h|m|qm|m²|km)\b", re.I)
 # Nur am Anfang der Bezeichnung: „Schiene für Montage“ ist Ware.
 ZEIT = re.compile(
     r"(?:(?:fach|hilfs)?(?:arbeiter|arbeits|monteur|montage|gesellen|meister|helfer|techniker|handwerker|lohn)?-?(?:stunden?|zeit)|arbeits(?:kosten|lohn)|lohn(?:kosten)?|montagelohn)\b", re.I)
 WEG = re.compile(r"(?:(?:an|ab)?(?:-?\s?(?:und|u\.|/)\s?(?:ab)?)?fahrt(?:s?zeit|s?kosten|s?pauschale)?|einsatzpauschale)\b", re.I)
-REINIGUNG = re.compile(r"(?:glas|fenster|gebäude|treppenhaus|dachrinnen)?reinigung\b", re.I)
 KEHREN = re.compile(r"(?:kehrarbeit(?:en)?|grundgebühr)\b", re.I)
-EINBAU = re.compile(r"(?:(?:de)?montage(?:kosten|arbeiten|pauschale)?|einbau|reparatur|wartung|installation)\b", re.I)
-STUNDEN = re.compile(r"\d\s*(?:std|stunden|h)\b", re.I)
-NEUTRAL = re.compile(r"pauschale?|vor|ort|nach|aufwand|arbeiten|arbeit", re.I)
+LEISTUNG = re.compile(r"(?:(?:de)?montage(?:kosten|arbeiten|pauschale)?|einbau|reparatur|wartung|installation|(?:glas|fenster|gebäude|treppenhaus|dachrinnen)?reinigung)\b", re.I)
+# Nur diese Wörter dürfen neben der Arbeit oder Fahrt stehen; jedes andere kann eine Ware nennen, und die Regeln sind nicht mehr sicher.
+NEUTRAL = re.compile(
+    r"\d+|pauschale?|vor|ort|nach|aufwand|arbeit(?:en)?|für|folgende|wie|beschrieben|je|pro|und|u|an|ab|zuzüglich|zzgl|inkl|(?:an|ab)?fahrt(?:s?kosten|s?zeit|s?pauschale)?|fahrzeug|zone|km"
+    r"|monteure?|gesellen?|meister|helfer|techniker|facharbeiter|angefangene|ein-?|zweiseitig|innen|außen", re.I)
 WARE = re.compile(r"(?:(?:klein|verbrauchs|befestigungs)?material\w*|ersatzteile?)\b", re.I)
 # Eines davon neben der Arbeit, und die Regeln sind nicht mehr sicher.
 DANEBEN = re.compile(
-    r"material|ersatzteil|\bliefer(?!datum)|geliefert|miete|\bleih|werkstatt|gerät|planung|beratung|gutacht|\b(?:inkl|incl|einschl)\w*\b(?!\W*(?:an|ab)?fahrt)", re.I)
+    r"material|(?:ersatz|klein|einzel|neu)teil|zubehör|\bbetrieb|\bliefer(?!datum)|geliefert|miete|\bleih|werkstatt|gerät|planung|beratung|gutacht|\b(?:inkl|incl|einschl)\w*\b(?!\W*(?:an|ab)?fahrt)", re.I)
 VERBUNDEN = re.compile(r",(?!\s*(?:für jede\w* (?:volle\w* und )?angefangene|\d+ ?mal\b))|(?:\bund\b|\bu\.|[+&])(?!\s*(?:(?:an|ab)?fahrt|angefangene))", re.I)
 MIT_MATERIAL = re.compile(
-    r"\b(?:inkl|incl|einschl)\w*\W+(?:\w+\W+){0,3}?\w*material|material\w* (?:ist )?(?:enthalten|inklusive|inbegriffen)|\b(?:arbeit|lohn|montage)\w*-?\s*(?:und|u\.|&|\+|/)\s*\w*material", re.I)
+    r"\b(?:inkl|incl|einschl)\w*\W+(?:\w+\W+){0,3}?\w*material|material\w*\W+(?:\w+\W+){0,4}?(?:enthalten|inklusive|inbegriffen)|\b(?:arbeit|lohn|montage)\w*-?\s*(?:und|u\.|&|\+|/)\s*\w*material", re.I)
+
+# Nennt die Rechnung den Lohnanteil doch selbst, muss er zu den Positionen passen. Was nur nach Lohn klingt, kann auch eine Position sein.
+GENANNT = re.compile(r"lohnanteil|arbeits(?:anteil|leistung)|\b35\s?a\b|begünstigt|(?=.*\b(?:enthalten|darin|davon)).*(?:lohn|arbeits)", re.I)
 
 
 class Position(NamedTuple):
@@ -87,19 +94,20 @@ def name_von(zeile):
     return " ".join(EINHEIT.sub(" ", lohn.BETRAG.sub(" ", zeile)).split()).strip(" |:;=-–")
 
 
+def neutral(text):
+    return all(NEUTRAL.fullmatch(w) for w in re.findall(r"\w+", text))
+
+
 def art_von(name, text, alles):
-    """Die Art einer Position, wenn die Regeln sie sicher kennen, sonst None."""
+    """Die Art einer Position, wenn die Regeln sie sicher kennen, sonst None. text: alle ihre Zeilen, alles: der ganze Beleg."""
     if WARE.match(name):
         return None if re.search(r"arbeit|fahrt|lohn|montage|stunde", text, re.I) else MATERIAL
-    if DANEBEN.search(text) or VERBUNDEN.search(name):
+    if DANEBEN.search(text) or VERBUNDEN.search(name) or re.search("werkstatt", alles, re.I):
         return None
-    if WEG.match(name):
-        return FAHRT
-    if ZEIT.match(name) or REINIGUNG.match(name) or KEHREN.match(name) and re.search(r"kehrarbeit|schornstein", alles, re.I):
-        return ARBEIT
-    if (einbau := EINBAU.match(name)) and (STUNDEN.search(text) or all(NEUTRAL.fullmatch(w) for w in re.findall(r"\w+", name[einbau.end():]))):
-        return ARBEIT
-    return None
+    if KEHREN.match(name):
+        return ARBEIT if re.search(r"kehrarbeit|schornstein", alles, re.I) else None
+    wort = WEG.match(name) or ZEIT.match(name) or LEISTUNG.match(name)
+    return (FAHRT if WEG.match(name) else ARBEIT) if wort and neutral(name[wort.end():]) else None
 
 
 def gruppen(zeilen, nummeriert):
@@ -113,9 +121,13 @@ def gruppen(zeilen, nummeriert):
     return alle
 
 
+def spaltenkoepfe(zeilen):
+    return {n for n, z in enumerate(zeilen) if not lohn.betraege(z) and len({w.lower() for w in SPALTE.findall(z)}) > 1}
+
+
 def geregelt(zeilen, summen):
     """Die Positionen mit ihrer Art, wenn sie zusammen genau die Summe ergeben und die Regeln jede sicher kennen, sonst ()."""
-    koepfe = {n for n, z in enumerate(zeilen) if not lohn.betraege(z) and len({w.lower() for w in SPALTE.findall(z)}) > 1}
+    koepfe = spaltenkoepfe(zeilen)
     anfang = min(koepfe, default=-1) + 1
     enden = [n for n, z in enumerate(zeilen) if n >= anfang and summen & set(lohn.betraege(z))]
     for ende in enden[:5]:
@@ -124,14 +136,39 @@ def geregelt(zeilen, summen):
             teile = [(g, [b for z in g for b in lohn.betraege(z)]) for g in gruppen(bereich, nummeriert)]
             if teile and all(b for _, b in teile) and sum(b[-1] for _, b in teile) in summen:
                 namen = [name_von(g[0]) for g, _ in teile]
-                fertig = tuple(Position(name, b[-1], art_von(name, " ".join(g), " ".join(bereich))) for name, (g, b) in zip(namen, teile))
-                return fertig if all(p.art for p in fertig) else ()
+                fertig = tuple(Position(name, b[-1], art_von(name, " ".join(g), " ".join(zeilen))) for name, (g, b) in zip(namen, teile))
+                # Der Betrag einer Zeile darunter, die selbst etwas nennt, gehört vielleicht dazu und nicht zur Arbeit.
+                fremd = any(lohn.betraege(z) and not neutral(name_von(z)) for g, _ in teile for z in g[1:])
+                return fertig if all(p.art for p in fertig) and not fremd else ()
     return ()
 
 
 def verlesen(a, b):
     a, b = str(a), str(b)
     return len(a) == len(b) and sum(x != y for x, y in zip(a, b)) == 1
+
+
+def vollstaendig(teile, r, zeilen):
+    """Steht jede Position so oft im Beleg und bleibt zwischen Spaltenkopf und Summe kein Betrag übrig, den keine Position erklärt?"""
+    alle = Counter(b for z in zeilen for b in geld(z))
+    summen = {r.netto, r.brutto}
+    ende = max((n for n, z in enumerate(zeilen) if summen & set(geld(z))), default=0)
+    erklaert = summen | {r.brutto - r.netto} | {p.betrag for p in teile}
+    fremd = [p.betrag for p in teile if p.betrag not in alle]
+    offen = [b for z in zeilen[min(spaltenkoepfe(zeilen), default=0):ende] if not KEINE_POSITION.search(z) and not re.search(lohn.STEUER, z, re.I) and (b := {x for x in geld(MENGE.sub(" ", z)) if x}) and not b & erklaert]
+    return (all(mal <= alle[b] for b, mal in Counter(p.betrag for p in teile).items() if b in alle)
+            and all(any(verlesen(b, f) for b in zeile for f in fremd) for zeile in offen))
+
+
+def passt_zum_genannten(ergebnis, r, zeilen):
+    """Nennt eine Zeile den Lohnanteil mit Betrag, muss es der aus den Positionen sein, mit oder ohne Mehrwertsteuer."""
+    summen = {r.netto, r.brutto, r.brutto - r.netto}
+    for zeile, danach in zip(zeilen, [*zeilen[1:], ""]):
+        genannt = set(lohn.betraege(zeile) or (lohn.betraege(danach) if zeile.endswith(":") or re.fullmatch(lohn.GELD, danach, re.I) else ()))
+        passend = {ergebnis.wert, ergebnis.netto} | (set() if GENANNT.search(zeile) else {p.betrag for p in ergebnis.teile})
+        if genannt and (GENANNT.search(zeile) or lohn.BENANNT.search(zeile)) and not (genannt - summen or genannt) & passend:
+            return False
+    return True
 
 
 def berichtigt(teile, summe, alle):
@@ -182,15 +219,20 @@ def lies(text, teile=(), sicher=False):
     alle, summen = {b for z in zeilen for b in geld(z)}, (r.netto, r.brutto)
     regel = geregelt(zeilen, set(summen))
     claude = next(((t, s) for s in summen if (t := berichtigt(teile, s, alle))), None) if teile else None
+    claude = claude if claude and vollstaendig(claude[0], r, zeilen) else None
     ergebnis = aus_regeln = werte_aus(regel, sum(p.betrag for p in regel), r) if regel else Ergebnis()
-    if claude:
-        aus_claude = werte_aus(*claude, r)
-        if aus_regeln.wert and (aus_claude.wert or 0) != aus_regeln.wert and (sicher or aus_claude.grund):
+    aus_claude = werte_aus(*claude, r) if claude else Ergebnis()
+    if aus_regeln.wert:
+        # Geht Claudes Liste nicht auf, zählt nur, ob es eine gezählte Position anders einordnet.
+        gezaehlt, anders = ({p.betrag for p in liste if (p.art in ZAEHLT) == ja and p.art != UNKLAR} for liste, ja in ((regel, True), (teile, False)))
+        if aus_claude.wert != aus_regeln.wert if claude else gezaehlt & anders:
             ergebnis = Ergebnis(grund=VERSCHIEDEN)
-        elif not aus_regeln.wert:
-            ergebnis = aus_claude if sicher or not aus_claude.wert else Ergebnis(grund=UNSICHER)
+    elif claude:
+        ergebnis = aus_claude if sicher or not aus_claude.wert else Ergebnis(grund=UNSICHER)
     elif not regel and any(p.art in ZAEHLT for p in teile):
         ergebnis = Ergebnis(grund=ERGIBT_NICHT)
     if (ergebnis.wert or ergebnis.grund) and any(MIT_MATERIAL.search(z) for z in zeilen):
         return Ergebnis(grund=BEIDES)
+    if ergebnis.wert and not passt_zum_genannten(ergebnis, r, zeilen):
+        return Ergebnis(grund=ANDERS_GENANNT)
     return Ergebnis(grund=NICHT_BEGUENSTIGT) if ergebnis.wert and any(lohn.NICHT_BEGUENSTIGT.search(z) for z in zeilen) else ergebnis

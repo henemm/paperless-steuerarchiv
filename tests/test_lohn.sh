@@ -289,6 +289,7 @@ KEHREN = ("Rechnung Nr. K-118\nLeistungsbezeichnung Anz. Durchf. Betrag EUR\nGru
 GLAS = "Rechnungs-Nr.: 40118\nPos. Bezeichnung Gesamtpreis\n1 Glasreinigung zweiseitig Pauschal 100,00 €\nLieferdatum: 15.07.2031\n2 Glasreinigung zweiseitig 50,00 €\nErdgeschoss\nNetto 150,00 €\nUmsatzsteuer 19,00% 28,50 €\nBrutto 178,50 €"
 PAUSCHAL = KOPF + "1 Montage pauschal 1 300,00 300,00" + STEUER.format("300,00", "57,00", "357,00")
 OHNE = KOPF + "1 2 Std Arbeitszeit 60,00 120,00\n2 Material 30,00\nGesamtbetrag 150,00\nKeine Umsatzsteuer nach § 19 UStG"
+EINS = STEUER.format("300,00", "57,00", "357,00")
 ja = lambda *p: ([(name, D(betrag), art) for name, betrag, art in p], True)  # noqa: E731
 # Der Betrag steht vor der Bezeichnung, und die ist verlesen: Nur Claude findet die Positionen.
 WIRR = KEHREN.replace("Grundgebühr 1 1 30,10", "30,10\nGrundgebihr 1 1")
@@ -316,6 +317,11 @@ for was, text, claude, wert, netto in (
     ("Regeln und Claude sind sich einig", GETRENNT, ja(("Arbeitszeit", "120.00", "arbeit"), ("Anfahrt", "30.00", "fahrt"), ("Material", "50.00", "material")), "178.50", "150.00"),
     ("Claude ist unsicher, aber die Regeln kennen jede Bezeichnung", WIRR, (KEHR[0], False), "43.20", "36.30"),
     ("Claude hält für unklar, was die Regeln kennen, trotz Lesefehler", WIRR.replace("30,10", "30,70"), ([("Grundgebühr", D("30.70"), "unklar"), KEHR[0][1]], False), "43.20", "36.30"),
+    ("die Rechnung nennt denselben Lohnanteil ohne Angabe zur Steuer", ANFAHRT + "\nLohnanteil gem. § 35a EStG: 150,00 €", None, "178.50", "150.00"),
+    ("eine Position heißt Arbeitslohn", KOPF + "1 Arbeitslohn 120,00\n2 Material 30,00" + STEUER.format("150,00", "28,50", "178,50"), None, "142.80", "120.00"),
+    ("der Hinweis auf § 35a nennt keinen Betrag", NUR_ARBEIT + "\nArbeitskosten sind nach § 35a EStG begünstigt.", None, "238.00", "200.00"),
+    ("Porto im Briefkopf und Mengen mit Komma sind keine übrigen Beträge", "Porto 0,95\n" + TUER.replace("1 2 Std Arbeitszeit Monteur 60,00 120,00", "1 1,50 Std Arbeitszeit Monteur\n80,00 120,00"), GRIFF, "142.80", "120.00"),
+    ("Werkstatt im Briefkopf, Claude liest sicher", "Werkstatt Muster\n" + TUER, GRIFF, "142.80", "120.00"),
     ("die Steuer ist auf zehn Cent gerundet", KOPF + "1 Arbeitszeit 1 Std 97,10\n2 Material 1,60" + STEUER.format("98,70", "18,80", "117,50"), None, "115.55", "97.10"),
 ):
     ist = positionen.lies(text, *(claude or ((), False)))
@@ -351,6 +357,25 @@ for was, text, claude in (
     ("„und“ mit etwas anderem", NUR_ARBEIT.replace("Helferstunden", "Helferstunden und Dichtung"), None),
     ("geliefert und montiert", NUR_ARBEIT.replace("Helferstunden", "Helferstunden, Rahmen geliefert"), None),
     ("leerer Text", "", ja(("Arbeitszeit", "120.00", "arbeit"))),
+    ("Stunden neben einer Ware machen sie nicht zu Arbeit", KOPF + "1 Montage Haustür Aluminium weiß 300,00\nMontagedauer ca. 6 Std" + EINS, None),
+    ("eine Ware mit Montagezeit", KOPF + "1 Montage Markise Typ Sol 3 h 300,00" + EINS, None),
+    ("„24 h erreichbar“ ist keine Arbeitszeit", KOPF + "1 Reparatur Pumpe 300,00\nNotdienst 24 h erreichbar" + EINS, None),
+    ("der Betrag gehört zu einer Ware in der Zeile darunter", KOPF + "1 Montage\nHeizungspumpe Wilo 300,00" + EINS, None),
+    ("Arbeitszeit mit Kleinteilen", KOPF + "1 Arbeitszeit mit Kleinteilen 300,00" + EINS, None),
+    ("Arbeitszeit mit einer neuen Pumpe", KOPF + "1 Arbeitszeit Austausch Pumpe Alpha2 neu 300,00" + EINS, None),
+    ("Reinigung im Betrieb des Handwerkers", KOPF + "1 Reinigung Teppich in unserem Betrieb 300,00" + EINS, None),
+    ("die Überschrift nennt die Werkstatt", KOPF.replace("\n", "\nWerkstattarbeiten an Ihrem Gartentor\n", 1) + "1 Arbeitszeit 5 Std 300,00" + EINS, None),
+    ("die Fußzeile nennt die Werkstatt, Claude ist unsicher", KOPF + "1 Arbeitszeit 5 Std 300,00" + EINS + "\nAusgeführt in unserer Werkstatt", ([("Arbeitszeit", D("300.00"), "arbeit")], False)),
+    ("Material ist im Preis enthalten", PAUSCHAL + "\nMaterial ist im Preis enthalten", ja(("Montage pauschal", "300.00", "arbeit"))),
+    ("Claude zweifelt an dem, was die Regeln Arbeit nennen", GETRENNT, ([("Arbeitszeit", D("120.00"), "werkstatt"), ("Anfahrt", D("30.00"), "fahrt"), ("Material", D("50.00"), "material")], False)),
+    ("Claude zweifelt, und seine Liste geht nicht auf", GETRENNT, ([("Arbeitszeit", D("120.00"), "werkstatt"), ("Anfahrt", D("30.00"), "fahrt")], False)),
+    ("Claude nennt die Nettosumme eine Position", TUER, ja(("Arbeitszeit Monteur", "170.00", "arbeit"))),
+    ("Claude zählt eine Position dreimal", KOPF + "1 Arbeitszeit 1 Std 50,00\n2 Türgriff 100,00" + STEUER.format("150,00", "28,50", "178,50"), ja(*[("Arbeitszeit", "50.00", "arbeit")] * 3)),
+    ("Claude zählt eine Position dreimal, die andere ist verlesen", KOPF + "1 Arbeitszeit 1 Std 50,00\n2 Türgriff 1OO,OO" + STEUER.format("150,00", "28,50", "178,50"), ja(*[("Arbeitszeit", "50.00", "arbeit")] * 3)),
+    ("Claude lässt Material weg, und es sieht nach einem Lesefehler aus", KOPF + "1 2 Std Arbeitszeit Monteur 60,00 120,00\n2 Dichtung 4,00 4,00\n3 Eckventil 6,00 6,00" + STEUER.format("130,00", "24,70", "154,70"), ja(("Arbeitszeit Monteur", "120.00", "arbeit"))),
+    *((f"die Rechnung nennt es anders: {z}", NUR_ARBEIT + "\n" + z, None) for z in (
+        "Lohnanteil gem. § 35a EStG: 100,00 €", "Lohnanteil: 100,00 EUR", "Enthaltene Lohnkosten 100,00 EUR", "Lohnanteil 2 Std: 100,00 EUR brutto", "Nach § 35a EStG begünstigter Betrag: 100,00 EUR",
+        "Begünstigte Arbeitsleistung brutto 100,00 EUR", "Lohnanteil: 0,00 EUR", "Lohnanteil gem. § 35a EStG:\n100,00 €", "Im Rechnungsbetrag von 238,00 € sind 100,00 € Lohnkosten enthalten", "Lohnanteil: 120,00 EUR")),
 ):
     pruefe(f"Positionen, leer: {was}", positionen.lies(text, *(claude or ((), False))).wert, None)
 
