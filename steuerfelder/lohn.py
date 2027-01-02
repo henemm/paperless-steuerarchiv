@@ -25,7 +25,7 @@ BENANNT = re.compile(
     r"lohn(?:anteil|kosten|summe|wert)|(?:montage|arbeits)lohn|arbeits(?:kosten|anteil)|(?:\blohn|\barbeits)-\s?(?:und|u\.|,|/)"
     r"|\blohn (?:und|u\.|&|\+) (?:an)?fahrt", re.I)
 KEIN_LOHN = re.compile(r"einkommensteuer|bruttoarbeitslohn", re.I)
-STUNDEN = re.compile(r"\d\s*(?:std|stunden?|h|aw)\b|\b(?:std|stunden?)\b\.?.*\d", re.I)
+STUNDEN = re.compile(r"\d\s*(?:std|stunden?|h|aw)\b|(?:std|stunden?)\b\.?.*\d", re.I)
 MATERIAL = re.compile(r"material", re.I)
 PROZENT = r"(?:\d{1,2}(?:[.,]\d{1,2})?\s*%\s*)?(?:(?:der|ges\w*)\.?\s*)*"
 DAZU = re.compile(rf"(?:zzgl|zuzüglich|exkl|ohne|plus)\b.{{0,30}}?{STEUER}|\+\s*{PROZENT}{STEUER}", re.I)
@@ -137,9 +137,9 @@ def ausschluss(zeilen):
     if (erste[ZURUECK] is not None and (erste[TITEL] is None or erste[ZURUECK] <= erste[TITEL]) or erste[ANDERES] is not None and erste[TITEL] is None
             or any(UNGUELTIG.search(z) for z in zeilen)):
         return KEINE
-    if any(EIGENER_ANTEIL.search(z) for z in zeilen):
-        return ANTEIL
-    return ABSCHLAG if any(TEIL.search(z) and not ABZUG.search(z) for z in zeilen) and not any(SCHLUSS.search(z) for z in zeilen) else None
+    if any(TEIL.search(z) and not ABZUG.search(z) for z in zeilen) and not any(SCHLUSS.search(z) for z in zeilen):
+        return ABSCHLAG
+    return ANTEIL if any(EIGENER_ANTEIL.search(z) for z in zeilen) else None
 
 
 def summen(zeilen, muster, nicht):
@@ -272,24 +272,26 @@ def aufgeteilt(text):
 def nachgelesen(text, grund, brutto, netto):
     """Was Claude sicher liest, wo die Regeln aus diesem Grund nichts finden.
 
-    Es gilt nur, wenn der Betrag so im Beleg steht und seine Zeile selbst „brutto“ oder „netto“ sagt. Gerechnet wird wie bei den Regeln.
+    Es gilt nur, wenn jeder Betrag so im Beleg steht, seine Zeile selbst „brutto“ oder „netto“ sagt und er keine Summe der Rechnung ist.
+    Gerechnet wird wie bei den Regeln.
     """
-    if grund not in (FEHLT, UNGEWISS, UNKLAR, ANTEIL) or not (brutto or netto):
+    if grund not in (FEHLT, UNGEWISS, ANTEIL) or not (brutto or netto):
         return Lohn(grund=grund)
     zeilen = aufgeteilt(text)
-    orte = {b: [z for z in zeilen if b in betraege(z) and not STUNDEN.search(z)] for b in (brutto, netto) if b}
+    orte = {b: [z for z in zeilen if b in betraege(MATERIAL.split(z)[0]) and not STUNDEN.search(z)] for b in (brutto, netto) if b}
     if not all(orte.values()):
         return Lohn(grund=NICHT_DA)
-    if brutto and netto:
-        return Lohn(brutto) if zusammen(netto, brutto) else Lohn(grund=VERSCHIEDEN)
-    art, andere = (BRUTTO, NETTO) if brutto else (NETTO, BRUTTO)
-    eigene = [z for z in orte[brutto or netto] if art.search(z) and not andere.search(z)]
-    # Eine Abrechnung der Hausverwaltung nennt den Anteil in Spalten, ihre Beträge sind immer mit Mehrwertsteuer.
-    if not eigene and not (brutto and grund == ANTEIL):
-        return Lohn(grund=UNGEWISS)
+    for wert, art, andere in ((brutto, BRUTTO, NETTO), (netto, NETTO, BRUTTO)):
+        # Eine Abrechnung der Hausverwaltung nennt den Anteil in Spalten, ihre Beträge sind immer mit Mehrwertsteuer.
+        spalten = grund == ANTEIL and art is BRUTTO and wert and not any(NETTO.search(z) for z in orte[wert])
+        if wert and not spalten and not any(art.search(z) and (brutto and netto or not andere.search(z)) for z in orte[wert]):
+            return Lohn(grund=UNGEWISS)
+    if brutto and netto and not zusammen(netto, brutto):
+        return Lohn(grund=VERSCHIEDEN)
     ohne, mit = kontrollsummen(zeilen)
-    ergebnis = Lohn(brutto) if brutto else rechne(zeilen, ohne, mit, netto, eigene)
-    return Lohn(grund=STIMMT_NICHT) if ergebnis.wert and mit and ergebnis.wert > max(mit) else ergebnis
+    ergebnis = Lohn(brutto) if brutto else rechne(zeilen, ohne, mit, netto, [z for z in orte[netto] if NETTO.search(z) and not BRUTTO.search(z)])
+    summe = {brutto, netto, ergebnis.wert} & (ohne | mit)
+    return Lohn(grund=STIMMT_NICHT) if summe or ergebnis.wert and mit and ergebnis.wert > max(mit) else ergebnis
 
 
 def lies(text):
