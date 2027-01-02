@@ -16,6 +16,7 @@ FEHLT, UNGEWISS = "kein Lohnanteil genannt", "ohne Angabe, ob mit oder ohne Mehr
 OHNE_SATZ, STIMMT_NICHT = "nur netto genannt, ohne eindeutigen Steuersatz", "passt nicht zu den Summen der Rechnung"
 VERSCHIEDEN, UNKLAR = "verschiedene Lohnanteile genannt", "Lohnangabe nicht eindeutig zu lesen"
 ABSCHLAG, ANTEIL = "eine Abschlagsrechnung, es zählt die Schlussrechnung", "eine Abrechnung, von der nur ein Anteil gilt"
+NICHT_DA = "der gelesene Betrag steht so nicht im Beleg"
 ZEILE, STELLEN, ANGABEN = 300, 7, 40  # längere Zeilen, größere Beträge und mehr Lohnzeilen liest niemand mehr eindeutig
 
 STEUER = r"(?:mw\.?\s?-?st|ust|umsatzsteuer|mehrwertsteuer)\b"
@@ -147,6 +148,11 @@ def summen(zeilen, muster, nicht):
     return {b for z, ende, betrag in stellen if betrag and not re.search(nicht, z[ende:betrag.start()], re.I) for b in betraege(betrag[1])}
 
 
+def kontrollsummen(zeilen):
+    """Die Summen der Rechnung ohne und mit Mehrwertsteuer."""
+    return summen(zeilen, NETTOSUMME, "brutto"), summen(zeilen, BRUTTOSUMME, "netto|zzgl|zuzüglich")
+
+
 def angaben(zeilen):
     """Je Zeile, die einen Lohnanteil nennt: ihre Nummer, der Text davor, der Text danach und ob der Betrag in eine andere Spalte gehören kann.
     Läuft der Satz weiter, gehört die nächste Zeile dazu."""
@@ -256,10 +262,38 @@ def doppelt(werte, summe):
     return any(werte.count(w) > 1 and (not summe or 2 * w <= max(summe)) for w in set(werte))
 
 
-def lies(text):
+def aufgeteilt(text):
+    """Die Zeilen ohne überflüssigen Leerraum, „Lohn-“ und „kosten“ wieder in einer."""
     zeilen = [re.sub(r"(?<=\d),[-–—]{1,2}(?!\w)", ",00", " ".join(z.split())) for z in text.splitlines()]
     zeilen = [z for z in zeilen if 0 < len(z) <= ZEILE]
-    zeilen = re.sub(r"\b(lohn|arbeits|montage)-\n(?=(?:kosten|anteil|lohn))", r"\1", "\n".join(zeilen), flags=re.I).splitlines()
+    return re.sub(r"\b(lohn|arbeits|montage)-\n(?=(?:kosten|anteil|lohn))", r"\1", "\n".join(zeilen), flags=re.I).splitlines()
+
+
+def nachgelesen(text, grund, brutto, netto):
+    """Was Claude sicher liest, wo die Regeln aus diesem Grund nichts finden.
+
+    Es gilt nur, wenn der Betrag so im Beleg steht und seine Zeile selbst „brutto“ oder „netto“ sagt. Gerechnet wird wie bei den Regeln.
+    """
+    if grund not in (FEHLT, UNGEWISS, UNKLAR, ANTEIL) or not (brutto or netto):
+        return Lohn(grund=grund)
+    zeilen = aufgeteilt(text)
+    orte = {b: [z for z in zeilen if b in betraege(z) and not STUNDEN.search(z)] for b in (brutto, netto) if b}
+    if not all(orte.values()):
+        return Lohn(grund=NICHT_DA)
+    if brutto and netto:
+        return Lohn(brutto) if zusammen(netto, brutto) else Lohn(grund=VERSCHIEDEN)
+    art, andere = (BRUTTO, NETTO) if brutto else (NETTO, BRUTTO)
+    eigene = [z for z in orte[brutto or netto] if art.search(z) and not andere.search(z)]
+    # Eine Abrechnung der Hausverwaltung nennt den Anteil in Spalten, ihre Beträge sind immer mit Mehrwertsteuer.
+    if not eigene and not (brutto and grund == ANTEIL):
+        return Lohn(grund=UNGEWISS)
+    ohne, mit = kontrollsummen(zeilen)
+    ergebnis = Lohn(brutto) if brutto else rechne(zeilen, ohne, mit, netto, eigene)
+    return Lohn(grund=STIMMT_NICHT) if ergebnis.wert and mit and ergebnis.wert > max(mit) else ergebnis
+
+
+def lies(text):
+    zeilen = aufgeteilt(text)
     if grund := ausschluss(zeilen):
         return Lohn(grund=grund)
     geld = [betraege(z) for z in zeilen]
@@ -272,7 +306,7 @@ def lies(text):
     besteuert = saetze(zeilen) or any(b for z, g in zip(zeilen, geld) if g and re.search(STEUER, z, re.I) for b in g)
     if not besteuert and any(OHNE_STEUER.search(z) for z in zeilen):
         gelesen = [((wert, "brutto"), a) for (wert, _), a in gelesen]
-    ohne, mit = summen(zeilen, NETTOSUMME, "brutto"), summen(zeilen, BRUTTOSUMME, "netto|zzgl|zuzüglich")
+    ohne, mit = kontrollsummen(zeilen)
     brutto, netto, offen = ([wert for (wert, art), _ in gelesen if art == gesucht] for gesucht in ("brutto", "netto", None))
     if doppelt(brutto, mit) or doppelt(netto, ohne or mit) or doppelt(offen, mit):
         return Lohn(grund=VERSCHIEDEN)

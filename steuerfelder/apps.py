@@ -11,6 +11,8 @@ allgemeinen Wörtern. Finden die ersten beiden eines, ist es ein Steuerbeleg und
 „Person“ gibt es nur mit personen.json (person.py) und nur an Steuerbelegen: zuerst gilt die Liste darin, sonst
 Claude. Nennt der Beleg nach den Regeln jemand anderen als Claude, bleibt das Feld leer. Das und „unklar“ stehen am Beleg.
 
+Beim Lohnanteil gelten die Regeln (lohn.py). Claude liest ihn für sich und zählt nur, wo sie nichts finden.
+
 Was noch offen ist, steht wie beim Einordnen am Beleg und nicht in der Warteschlange, die ein Absturz leeren kann: Er trägt
 die Notiz vom Einordnen, aber noch keine zu den Steuerfeldern. Solche Belege holt ein regelmäßiger Lauf nach.
 """
@@ -87,6 +89,8 @@ def vorbereitet(text, ausgestellt, felder, einstellung):
     for feld, liste in (("Zahlungsart", arten), ("Steuerkategorie", kategorien)):
         if gelesen.get(feld) not in liste:
             gelesen.pop(feld, None)
+    # Den Lohnanteil liest Claude für sich, damit sein Widerspruch etwas wert ist.
+    gelesen.pop(pruefen.LOHN, None)
     return gelesen, (arten, kategorien, personen)
 
 
@@ -208,6 +212,20 @@ def felder_von_hand(beleg, zeilen):
     return nummern
 
 
+def schreibe(beleg, feld, zeilen, wert):
+    """Füllt ein leeres Feld. zeilen: die gesperrten Felder des Belegs, wert: bei einer Auswahl die Kennung."""
+    from documents.models import CustomFieldInstance
+
+    wert = f"EUR{wert}" if feld.data_type == "monetary" else wert
+    spalte = CustomFieldInstance.get_value_field_name(feld.data_type)
+    if zeile := next((z for z in zeilen if z.field_id == feld.pk), None):
+        setattr(zeile, spalte, wert)
+        zeile.save(update_fields=[spalte])
+    else:
+        # Legt es im selben Moment ein Mensch an, gilt seine Eingabe.
+        CustomFieldInstance.objects.get_or_create(document=beleg, field=feld, defaults={spalte: wert})
+
+
 def trage_ein(nummer, gelesen, antwort, eindeutig, einstellung, hinweise_person):
     from django.db import transaction
     from documents.models import CustomFieldInstance, Document
@@ -227,26 +245,23 @@ def trage_ein(nummer, gelesen, antwort, eindeutig, einstellung, hinweise_person)
         fach, hinweise = aus_der_liste(beleg, wahl[pruefen.FACH]) if pruefen.FACH in wahl else (None, [])
         if not ist_steuerbeleg(beleg, eindeutig and gelesen.get(pruefen.FACH) or fach, geprueft):
             wahl = {name: w for name, w in wahl.items() if name not in pruefen.NUR_STEUER}
-        personen = wahl.pop(pruefen.PERSON, None)
+        personen, mit_lohn = wahl.pop(pruefen.PERSON, None), pruefen.LOHN in wahl
+        wahl.pop(pruefen.LOHN, None)
         neu, notiz = pruefen.vergleiche(gelesen, antwort, vorhanden, wahl, geprueft, fach, eindeutig)
-        # Die Person hängt auch vom Fach ab, das erst jetzt feststeht. Wer sie selbst geleert hat, will sie leer.
-        if personen and einstellung and (pruefen.PERSON in vorhanden or felder[pruefen.PERSON].pk not in felder_von_hand(beleg, zeilen)):
-            liste, regel = genannte(beleg, einstellung, vorhanden.get(pruefen.FACH) or neu.get(pruefen.FACH))
+        # Lohnanteil und Person hängen auch vom Fach ab, das erst jetzt feststeht. Wer sie selbst geleert hat, will sie leer.
+        fach, von_hand = vorhanden.get(pruefen.FACH) or neu.get(pruefen.FACH), felder_von_hand(beleg, zeilen)
+        zaehlt = lambda name: name in vorhanden or felder[name].pk not in von_hand  # noqa: E731
+        if mit_lohn and zaehlt(pruefen.LOHN):
+            dazu, mehr = pruefen.lohnanteil(beleg.get_effective_content() or "", antwort, vorhanden.get(pruefen.LOHN), geprueft, fach == pruefen.HANDWERK)
+            neu, notiz = neu | dazu, notiz + mehr
+        if personen and einstellung and zaehlt(pruefen.PERSON):
+            liste, regel = genannte(beleg, einstellung, fach)
             wahl[pruefen.PERSON] = personen
             dazu, mehr = pruefen.wem(liste, regel, antwort, vorhanden.get(pruefen.PERSON), personen, geprueft)
             neu, notiz = neu | dazu, notiz + mehr
         notiz += hinweise + (hinweise_person if personen else [])
-        leer = {z.field_id: z for z in zeilen}
         for name, wert in neu.items():
-            feld = felder[name]
-            wert = f"EUR{wert}" if feld.data_type == "monetary" else wahl[name][wert] if wahl[name] else wert
-            spalte = CustomFieldInstance.get_value_field_name(feld.data_type)
-            if zeile := leer.get(feld.pk):
-                setattr(zeile, spalte, wert)
-                zeile.save(update_fields=[spalte])
-            else:
-                # Legt es im selben Moment ein Mensch an, gilt seine Eingabe.
-                CustomFieldInstance.objects.get_or_create(document=beleg, field=feld, defaults={spalte: wert})
+            schreibe(beleg, felder[name], zeilen, wahl[name][wert] if wahl.get(name) else wert)
         # Ohne Notiz gälte der Beleg weiter als offen.
         vermerke(beleg, "; ".join(notiz) or "gelesen, nichts Auffälliges")
         if neu:

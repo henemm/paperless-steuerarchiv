@@ -174,7 +174,7 @@ for was, text, soll in (
     pruefe(ist == soll, f"Steuerhinweis, {was}" + ("" if ist == soll else f": {ist}"))
 
 ja = lambda wert, sicher=True: {"wert": wert, "sicher": sicher}  # noqa: E731
-leer = dict.fromkeys(pruefen.FELDER, ja(None))
+leer = dict.fromkeys([*pruefen.FELDER, pruefen.NETTO], ja(None))
 antwort = pruefen.lies(leer | {
     "Betrag": ja("1.143,00"), "Lohnanteil": ja("803.25"), "Zahlungsdatum": ja("2025-02-30"), "Frist": ja("2025-03-28", False),
     "Steuerjahr": ja(3025), "Zahlungsart": ja(" "), "geprüft": ja("true")})
