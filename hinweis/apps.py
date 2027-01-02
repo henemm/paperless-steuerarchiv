@@ -80,15 +80,16 @@ def frage(beleg, hinweis):
     listen, felder, zeilen = vorhandene(beleg.owner), steuerfelder.felder_im_archiv(), zeilen_von(beleg)
     namen = {art: sorted(e.name for e in liste) for art, liste in listen.items()}
     nach_feld = {f.pk: name for name, f in felder.items()}
+    ausgestellt = steuerfelder.belegdatum(beleg)
     abgelegt = {
-        "titel": beleg.title, "datum": str(beleg.created), "absender": getattr(beleg.correspondent, "name", None),
+        "titel": beleg.title, "datum": str(ausgestellt) if ausgestellt else None, "absender": getattr(beleg.correspondent, "name", None),
         "art": getattr(beleg.document_type, "name", None), "tags": sorted(tag.name for tag in beleg.tags.all()),
     } | {nach_feld[z.field_id]: steuerfelder.lesbar(z) for z in zeilen if z.field_id in nach_feld and z.value not in (None, "")}
     letzte = next((getattr(z, TEXT) for z in zeilen if z.field.name.lower() == ANTWORT.lower()), None)
     wahl = [steuerfelder.auswahl(felder.get(f)) for f in ("Zahlungsart", "Steuerkategorie", "Person")]
     return pruefen.lies(steuerfelder.rufe(
         "hinweis", pruefen.AUFTRAG,
-        pruefen.frage(hinweis, letzte, abgelegt, namen["correspondents"], beleg.get_effective_content() or "", beleg.created),
+        pruefen.frage(hinweis, letzte, abgelegt, namen["correspondents"], beleg.get_effective_content() or "", ausgestellt),
         pruefen.form(namen["document_types"], namen["tags"], *wahl)), wahl[2])
 
 

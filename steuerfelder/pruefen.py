@@ -29,6 +29,7 @@ Fields:
   (zahlbar bis, fällig am, Zahlungsziel, Skonto, payment due date) is never a Frist: null. Only if it is written as a date,
   never calculated from a number of days. Null if the recipient has nothing to do.
 - Steuerjahr: year of the Zahlungsdatum; without one, the year a certificate or assessment is about; otherwise the year of issue.
+  Null if the document names no date and the archive knows none.
 - Steuerkategorie: one of {kategorien}. A sorting tray, no tax advice. Pick what the document is about, not who sent it.{person}
 
 For each field give wert (null if the document does not say) and sicher: true only if the document states the value
@@ -75,7 +76,7 @@ def frage(text, ausgestellt, regeln=None):
     zusatz = REGELWERTE.format(json.dumps(regeln, ensure_ascii=False)) if regeln else ""
     if len(text) > ANFANG + ENDE:
         text = f"{text[:ANFANG]}\n[…]\n{text[-ENDE:]}"
-    return f"Date of issue according to the archive: {ausgestellt}{zusatz}\n\nDocument:\n{text}"
+    return f"Date of issue according to the archive: {ausgestellt or 'unknown'}{zusatz}\n\nDocument:\n{text}"
 
 
 def gueltig(feld, wert):

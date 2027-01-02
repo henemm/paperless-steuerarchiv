@@ -124,7 +124,7 @@ Paperless nimmt als Belegdatum das erste gültige Datum im erkannten Text, auch 
 - **Ausgenommene Daten:** `ARCHIV_IGNORIERTE_DATEN`, etwa Geburtstage, die auf vielen Belegen über dem Rechnungsdatum stehen.
 - **Datum im Dateinamen:** `ARCHIV_DATEINAME_DATUM=YMD`, nur wenn die meisten Namen ein Datum als JJJJ-MM-TT tragen. Ein Name mit `14.03.25` ergäbe dann das Jahr 2014. `scripts/datum.sh namen <Liste>` zählt die Schreibweisen einer Liste von Dateinamen, auch auf einem Mac, nennt keine Namen und sagt, ob das Einschalten passt. Die Liste liefert zum Beispiel `find <Ordner> -type f`.
 
-Nach dem Import zeigt `scripts/datum.sh importtag`, bei wie vielen Belegen der Tag des Einlesens als Datum steht.
+Nach dem Import zeigt `scripts/datum.sh importtag`, bei wie vielen Belegen nur der Tag der Ankunft als Datum steht, und nennt ihre Nummern. Aus diesem Tag wird nie ein Steuerjahr. Trag dort das richtige Datum selbst ein.
 
 ## Importieren
 
@@ -270,7 +270,7 @@ Nach dem Einordnen liest Claude den Beleg ein zweites Mal und füllt die Felder 
 - **Lohnanteil:** nur, wenn der Beleg ihn brutto nennt. Gerechnet wird nichts.
 - **Zahlungsdatum:** nur ein Tag, den der Beleg als Zahlung oder Abbuchung nennt, nie das Rechnungsdatum.
 - **Frist:** der späteste als Datum genannte Tag für eine Kündigung, einen Einspruch oder eine Abgabe. Ein Zahlungsziel ist keine Frist, es steht weiter im Text des Belegs.
-- **Steuerjahr:** Jahr der Zahlung, sonst das Jahr, um das es im Beleg geht, sonst das der Ausstellung.
+- **Steuerjahr:** Jahr der Zahlung, sonst das Jahr, um das es im Beleg geht, sonst das der Ausstellung. Ohne erkennbares Datum bleibt es leer.
 - **Steuerkategorie:** Findet eine eindeutige Regel oder die Liste eine, bekommt der Beleg auch das Schlagwort „Steuer“, falls es fehlt. Das gilt nicht, wenn du seine Schlagwörter selbst geändert hast. Ohne „Steuer“ bleiben Steuerjahr und Steuerkategorie leer. „Sonstiges oder unklar“ trägt Claude nicht ein, das steht nur in der Notiz.
 
 **Zuordnungsliste:** Manches sagt der Beleg selbst nicht, etwa dass du ein Programm für die Arbeit nutzt. Das schreibst du in `/srv/archiv/konfiguration/steuerfach/zuordnung.json`. Sie gilt ab dem nächsten Beleg ohne Neustart und ist in der Sicherung enthalten. Ein Eintrag nennt Absender, Dokumenttyp und Steuerkategorie genau so, wie sie im Archiv heißen. Mit `produkte` gilt er nur, wenn einer dieser Texte auf dem Beleg steht:
