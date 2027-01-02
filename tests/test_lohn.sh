@@ -444,6 +444,19 @@ for was, text, claude, soll in (
         "Lieferung und Montage neue Pumpe, Rückfragen Tel. 0151 2345678")),
     *((f"eine Floskel bleibt eine: {z!r}", PAUSCHAL.replace("\nPos.", f"\n{z}\nPos.", 1), None, "357.00") for z in (
         "Lieferantennummer: 4711", "Leistung/Lieferung: März 2031", "Lieferung und Leistung: 03.02.", "Der Zeitpunkt der Lieferung entspricht dem Rechnungsdatum.", "Fragen zur Lieferung: Tel. 0151 2345678")),
+    *((f"auch nach Stunden abgerechnet sperrt jeder Satz zum Material: {z!r}", ANFAHRT + "\n" + z, None, None) for z in (
+        "Material im Stundenlohn.", "Das Material steckt im Stundenlohn.", "Material ist im Stundensatz schon drin.", "Das Material\nist Teil der Arbeitszeit.", "Material wird nicht\ngesondert berechnet.",
+        "Material berechnen wir nicht gesondert.", "Material wurde nicht in Rechnung gestellt.", "Für Material entstehen keine Mehrkosten.", "Die Stundensätze decken auch das Material.")),
+    *((f"Ersatzteile im Kleingedruckten sperren nicht: {z!r}", ANFAHRT + "\n" + z, None, "178.50") for z in (
+        "Ersatzteile 0555-12345 teile@example.org", "rsatzteile 0555-12345 ersatzteile@example.org", "Ersatzteile können nur in Ausnahmefällen zurückgenommen werden.", "Material Bezeichnung Menge Einzelpreis Gesamtpreis")),
+    *((f"die Ware steht gleich hinter der Floskel: {z!r}", text, None, None) for z in (
+        "Leistung und Lieferung einer Wärmepumpe", "Leistung und Lieferung Haustür Eiche", "Leistung und Lieferungen von drei Heizkörpern", "Leistung/Lieferung Markise 3 x 2 m", "Leistungen und Lieferung: 1 Haustür",
+        "Leistungs- und Lieferung Umwälzpumpe", "Leistung u. Lieferung der Haustür", "Lieferung und Leistung:\nHaustür Eiche", "Lieferung und Leistung\nHaustür Eiche", "Lieferung und Leistung: 1 Haustür", "Lieferung und Leistung - Haustür Eiche",
+        "Lieferung und Leistung: Novoferm Garagentor", "Lieferung und Leistung: im Bad Waschtisch", "Lieferung und Leistung: 03.04.2031 Haustür Eiche", "Vor Lieferung der Haustür wurde ausgemessen.", "Lieferung Haustür Eiche, Tel. 0151 2345678")
+        for text in (PAUSCHAL.replace("\nPos.", f"\n{z}\nPos.", 1), PAUSCHAL + "\n" + z)),
+    *((f"Datum oder Geschäftsbedingung hinter der Floskel: {z!r}", PAUSCHAL.replace("\nPos.", f"\n{z}\nPos.", 1), None, "357.00") for z in (
+        "Leistung und Lieferung: 03.04.2031", "Lieferung und Ausführung: März 2031", "Lieferung und Leistung: KW 14", "Lieferung und Leistung vom 03.04. bis 05.04.2031", "Die Lieferung/Ausführung erfolgte am 03.04.2031.",
+        "Unsere Lieferungen/Leistungen stellen wir Ihnen wie folgt in Rechnung:", "Leistungs-/Lieferdatum: 03.04.2031")),
     *((f"das Material steht getrennt: {z!r}", text, ja(("Arbeitszeit Monteur", "120.00", "arbeit"), ("Anfahrtpauschale", "30.00", "fahrt"), ("Material", "50.00", "material")), "178.50") for z in (
         "Für Material und Arbeitszeit berechnen wir:", "Für geliefertes Material und Arbeitszeit erlauben wir uns zu berechnen:", "Material und Lohn sind getrennt ausgewiesen.", "Anfahrt kostenlos ab dem zweiten Termin, Material separat.",
         "Die Anfahrt ist Teil der Arbeitszeit, Material extra.") for text in (GETRENNT + "\n" + z, GETRENNT.replace("\nPos.", f"\n{z}\nPos.", 1))),
