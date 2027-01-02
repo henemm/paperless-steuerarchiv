@@ -214,6 +214,44 @@ for was, gelesen, werte, vorhanden, geprueft, soll in (
     pruefe(ist == soll, was if ist == soll else f"{was}: {ist}")
 pruefe(pruefen.vergleiche({"Frist": "2025-03-28"}, {"Betrag": ("1143.00", True)}, {}, {}) == ({}, []), "was im Archiv kein Feld hat, bleibt weg")
 
+# Lohnanteil: Die Regeln gelten vor Claude. Claude liest nach, was sie nicht finden, und ein sicherer Widerspruch lässt das Feld offen.
+SUMMEN = "\nSumme netto 500,00 EUR\nzzgl. 19 % MwSt 95,00 EUR\nRechnungsbetrag 595,00 EUR"
+NETTO, LEISTUNG, INKL = "Lohnkosten netto 200,00 EUR" + SUMMEN, "Arbeitsleistung netto 200,00 EUR" + SUMMEN, "Darin Arbeitsleistung inkl. MwSt 238,00 EUR" + SUMMEN
+ZWEI = "Rechnung Nr. 40118\nLohnanteil brutto 238,00 EUR\nRechnung Nr. 40204"
+GERECHNET = "Lohnanteil 238,00 € gerechnet aus 200,00 € netto und 19 % Mehrwertsteuer"
+b, n = (lambda wert, sicher=True: {"Lohnanteil": (wert, sicher)}), (lambda wert, sicher=True: {"Lohnanteil netto": (wert, sicher)})
+WERT = {"Lohnanteil": "238.00"}
+for was, text, claude, hand, geprueft, handwerk, soll in (
+    ("netto genannt: gerechnet und erklärt", NETTO, n("200.00"), None, False, True, (WERT, [GERECHNET])),
+    ("die Regel gilt auch, wenn Claude nichts liest", NETTO, {}, None, False, True, (WERT, [GERECHNET])),
+    ("brutto genannt: ohne Notiz", "Lohnkosten brutto 238,00 EUR" + SUMMEN, b("238.00"), None, False, True, (WERT, [])),
+    ("liest Claude sicher etwas anderes, bleibt er offen", NETTO, b("300.00"), None, False, True,
+     ({}, ["Lohnanteil offen, die Regeln lesen 238,00 €, Claude liest 300,00 €"])),
+    ("auch bei einem anderen Nettobetrag", NETTO, n("210.00"), None, False, True, ({}, ["Lohnanteil offen, die Regeln lesen 238,00 €, Claude liest 210,00 € netto"])),
+    ("liest Claude unsicher etwas anderes, steht es dabei", NETTO, b("300.00", False), None, False, True, (WERT, [GERECHNET + ", Claude liest unsicher 300,00 €"])),
+    ("Claude liest den Nettobetrag nach", LEISTUNG, n("200.00"), None, False, True, (WERT, [GERECHNET])),
+    ("Claude liest den Bruttobetrag nach", INKL, b("238.00"), None, False, True, (WERT, [])),
+    ("unsicher Nachgelesenes bleibt offen", INKL, b("238.00", False), None, False, True, ({}, ["Lohnanteil offen, Claude liest unsicher 238,00 €"])),
+    ("ein Betrag in falscher Form bleibt offen", INKL, b("238,00", False), None, False, True, ({}, ["Lohnanteil offen, Claude liest unsicher 238,00"])),
+    ("was nicht im Beleg steht, bleibt offen", LEISTUNG, n("201.00"), None, False, True,
+     ({}, ["Lohnanteil offen, der gelesene Betrag steht so nicht im Beleg, Claude liest 201,00 € netto"])),
+    ("mehrere Rechnungen: offen, auch wenn Claude etwas liest", ZWEI, b("238.00"), None, False, True,
+     ({}, ["Lohnanteil offen, mehrere Rechnungen in einem Beleg, Claude liest 238,00 €"])),
+    ("nennt ihn niemand, steht das an der Handwerkerrechnung", "Dach" + SUMMEN, {}, None, False, True, ({}, ["Lohnanteil offen, kein Lohnanteil genannt"])),
+    ("aber nicht an anderen Belegen", "Dach" + SUMMEN, {}, None, False, False, ({}, [])),
+    ("von Hand Eingetragenes bleibt", INKL, b("238.00"), "5.00", False, True, ({}, ["Lohnanteil bleibt 5,00 €, Claude liest 238,00 €"])),
+    ("auch gegenüber den Regeln", NETTO, {}, "5.00", False, True, ({}, ["Lohnanteil bleibt 5,00 €, die Regeln lesen 238,00 €"])),
+    ("stimmt es überein, gibt es keine Notiz", NETTO, n("200.00"), "238.00", False, True, ({}, [])),
+    ("ein geprüfter Beleg bekommt nur die Notiz", NETTO, {}, None, True, True, ({}, ["Lohnanteil offen, die Regeln lesen 238,00 €"])),
+    ("ein geprüfter Beleg ohne Lohnanteil bleibt ohne Notiz", "Dach" + SUMMEN, {}, None, True, True, ({}, [])),
+):
+    ist = pruefen.lohnanteil(text, claude, hand, geprueft, handwerk)
+    pruefe(ist == soll, f"Lohnanteil, {was}" + ("" if ist == soll else f": {ist}"))
+felder = json.loads(json.dumps(pruefen.form(["Bar"], ["Spenden"])))
+pruefe("Lohnanteil netto" in felder["properties"] and "Lohnanteil netto" in felder["required"] and "- Lohnanteil netto:" in pruefen.AUFTRAG,
+       "Claude wird nach dem Lohnanteil mit und ohne Mehrwertsteuer gefragt")
+pruefe("Lohnanteil netto" not in pruefen.FELDER, "im Archiv gibt es dafür kein eigenes Feld")
+
 fach_wahl = {"Steuerkategorie": {n: n for n in ("Arbeit", "Spenden", "Sonstiges oder unklar")}}
 for was, regel, claude, liste, hand, geprueft, soll in (
     ("beim Fach gilt die Regel vor Claude", "Arbeit", fach("Spenden"), None, None, False, (fach("Arbeit"), ["Steuerkategorie Arbeit, Claude liest Spenden"])),
