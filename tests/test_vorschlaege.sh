@@ -17,7 +17,10 @@ esac
 
 export COMPOSE_FILE=compose.yaml:compose.vermittler.yaml:$ARBEIT/zusatz.yaml ARCHIV_KI=true
 api() { local pfad=$1; shift; curl -sS --fail-with-body -K "$ARBEIT/anmeldung" "$@" "$ADRESSE/api/$pfad"; }
-lege_ab() { lege_ein "$1.txt"; }
+# Was Claude als Lohnanteil liest, zählt nur, wenn es so im Beleg steht. Die Regeln kennen das Wort „Arbeitsleistung“ nicht.
+LOHNZEILE="Darin Arbeitsleistung inkl. MwSt 803,25 EUR"
+mit_lohn() { sed "${LOHNZEILE:+/^Rechnungsbetrag /a $LOHNZEILE}"; }
+lege_ab() { mit_lohn | lege_ein "$1.txt"; }
 beleg() { api 'documents/?page_size=100' | jq --arg wort "$1" '.results[] | select(.content | contains($wort))'; }
 notiz() { beleg "$1" | jq -r '[.notes[].note | select(startswith("Claude, Steuerfelder: "))] | join(" / ")'; }
 # Betrag|Lohnanteil|Zahlungsdatum|Zahlungsart|Frist|Steuerjahr|Steuerkategorie|geprüft, „-“ für leer
@@ -80,21 +83,22 @@ starte
 lege_konto_an
 ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/ordnung.sh einrichten >/dev/null || schlecht "Ordnung einrichten"
 VOLL="EUR1143.00|EUR803.25|2025-03-20|Überweisung|-|2025|Handwerker und Haushaltshilfe|false"
+declare -A TEXTE
+# lege_viele_ab <Name>...: in einem Aufruf, denn jeder einzelne dauert fast eine Minute. In welcher Reihenfolge, ist offen.
+lege_viele_ab() {
+    local ordner ausgabe wort
+    ordner=$(mktemp -d "$ARBEIT/viele.XXXXXX")
+    for wort in "$@"; do echo "KENNWORT$wort"$'\n'"${TEXTE[$wort]:-$TEXT}" | mit_lohn > "$ordner/$wort.txt"; done
+    ausgabe=$(ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/importieren.sh "$ordner" 2>&1) || schlecht "Belege $* einlesen ($ausgabe)"
+}
 
 if [ "$TEIL" = person ]; then
 # --- Person: erst mit der Einstellung, aus der Liste oder wenn Regeln und Claude dasselbe lesen ---
 fragt_nach_person() { jq -r '.auftrag[]' "$ARBEIT/protokoll/$1" | grep -q '"Person"'; }
 TEXT=$'Tom Beispiel\nWartung der Heizung\nRechnungsbetrag 1.143,00 EUR'
-declare -A TEXTE=([ALLES]=$'Dachrinne erneuert\nRechnungsbetrag 1.143,00 EUR' [NIEMAND]=$'Wartung der Heizung\nRechnungsbetrag 1.143,00 EUR'
+TEXTE=([ALLES]=$'Dachrinne erneuert\nRechnungsbetrag 1.143,00 EUR' [NIEMAND]=$'Wartung der Heizung\nRechnungsbetrag 1.143,00 EUR'
     [SPENDE]=$'Zuwendungsbestätigung\nTom Beispiel\nRechnungsbetrag 1.143,00 EUR'
     [STUMM]=$'Wartung der Heizung\nRechnungsbetrag 1.143,00 EUR' [OHNESTRASSE]=$'Monatsabo Musterzeitung\nGartenstraße 1\nRechnungsbetrag 1.143,00 EUR')
-# lege_viele_ab <Name>...: in einem Aufruf, denn jeder einzelne dauert fast eine Minute. In welcher Reihenfolge, ist offen.
-lege_viele_ab() {
-    local ordner ausgabe wort
-    ordner=$(mktemp -d "$ARBEIT/viele.XXXXXX")
-    for wort in "$@"; do echo "KENNWORT$wort"$'\n'"${TEXTE[$wort]:-$TEXT}" > "$ordner/$wort.txt"; done
-    ausgabe=$(ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/importieren.sh "$ordner" 2>&1) || schlecht "Belege $* einlesen ($ausgabe)"
-}
 lege_viele_ab ALLES STUMM OHNESTRASSE
 erwarte KENNWORTALLES "$VOLL" "ohne die Einstellung stehen die anderen Felder am Beleg"
 if fragt_nach_person KENNWORTALLES; then schlecht "ohne die Einstellung fragt niemand nach der Person"; fi
@@ -341,6 +345,25 @@ jq -r .text "$ARBEIT/protokoll/KENNWORTDATUMSLOS" | grep -qxF "Date of issue acc
 ! jq -r .text "$ARBEIT/protokoll/KENNWORTDATUMSLOS" | grep -qF '"Steuerjahr"' || schlecht "auch die Regeln lesen kein Steuerjahr"
 gut "aus dem Ankunftstag eines neuen Belegs wird kein Steuerjahr"
 
+# --- Lohnanteil: Die Regeln gelten, Claude liest nur nach, was sie nicht finden. Gerechnet wird im Programm. ---
+MIT_STEUER=$'Summe netto 960,50 EUR\nzzgl. 19 % MwSt 182,50 EUR\nRechnungsbetrag 1.143,00 EUR'
+TEXTE=([NETTO]=$'Wartung der Heizung\nLohnkosten netto 675,00 EUR\n'"$MIT_STEUER" [NACHGELESEN]=$'Wartung der Heizung\nArbeitsleistung netto 675,00 EUR\n'"$MIT_STEUER"
+    [UNEINIG]=$'Wartung der Heizung\nLohnkosten netto 675,00 EUR\n'"$MIT_STEUER" [MEHRERE]=$'Rechnung Nr. 47110\nWartung der Heizung\nRechnung Nr. 47220\nRechnungsbetrag 1.143,00 EUR'
+    [LOHNOFFEN]=$'Wartung der Heizung\nArbeitsleistung 675,00 EUR\n'"$MIT_STEUER")
+LOHNZEILE='' lege_viele_ab "${!TEXTE[@]}"
+# erwarte_lohn <Kennwort> <Lohnanteil> <Notiz zum Lohnanteil> <Prüfung>
+erwarte_lohn() {
+    erwarte_notiz "$1" "Claude, Steuerfelder: Frist offen, unsicher gelesen: 28.03.2025; Lohnanteil $3." "$4"
+    [ "$(felder "$1")" = "${VOLL/EUR803.25/$2}" ] || schlecht "$4 ($(felder "$1"))"
+}
+GERECHNET="803,25 € gerechnet aus 675,00 € netto und 19 % Mehrwertsteuer"
+erwarte_lohn KENNWORTNETTO EUR803.25 "$GERECHNET" "aus dem Nettobetrag der Regeln wird brutto"
+erwarte_lohn KENNWORTNACHGELESEN EUR803.25 "$GERECHNET" "auch aus dem Nettobetrag, den nur Claude findet"
+erwarte_lohn KENNWORTUNEINIG - "offen, die Regeln lesen 803,25 €, Claude liest 300,00 €" "bei einem Widerspruch bleibt der Lohnanteil leer"
+erwarte_lohn KENNWORTMEHRERE - "offen, mehrere Rechnungen in einem Beleg, Claude liest 803,25 €" "mehrere Rechnungen in einem Beleg ergeben keinen Lohnanteil"
+erwarte_lohn KENNWORTLOHNOFFEN - "offen, ohne Angabe, ob mit oder ohne Mehrwertsteuer, Claude liest 675,00 € netto" "ohne „netto“ im Beleg rechnet niemand"
+gut "der Lohnanteil kommt aus den Regeln oder wörtlich aus dem Beleg, sonst bleibt er leer und der Grund steht am Beleg"
+
 # --- Regeln und Zuordnungsliste vor Claude, das immer „Handwerker und Haushaltshilfe“ liest und hier kein „Steuer“ vergibt ---
 LISTE=$DATEN/konfiguration/steuerfach/zuordnung.json
 (umask 077; cat > "$LISTE") <<< '[{"absender": "Musterfirma Dachbau", "art": "Rechnung", "fach": "Arbeit", "produkte": ["Musterprogramm Plus"]}]'
@@ -408,7 +431,7 @@ von_hand KENNWORTGEPRUEFT Betrag '"EUR5.00"'
 von_hand KENNWORTGEPRUEFT geprüft true
 [ -z "$(notiz KENNWORTGEPRUEFT)" ] || schlecht "die Änderung kommt vor der Antwort"
 touch "$ARBEIT/protokoll/weiter"
-erwarte_notiz KENNWORTGEPRUEFT "Claude, Steuerfelder: Betrag bleibt 5,00 €, Claude liest 1.143,00 €; Lohnanteil offen, gelesen: 803,25 €; Zahlungsdatum offen, gelesen: 20.03.2025; Zahlungsart offen, gelesen: Überweisung; Frist offen, unsicher gelesen: 28.03.2025; Steuerjahr offen, gelesen: 2025; Steuerkategorie offen, gelesen: Handwerker und Haushaltshilfe." "Lesart am geprüften Beleg"
+erwarte_notiz KENNWORTGEPRUEFT "Claude, Steuerfelder: Betrag bleibt 5,00 €, Claude liest 1.143,00 €; Zahlungsdatum offen, gelesen: 20.03.2025; Zahlungsart offen, gelesen: Überweisung; Frist offen, unsicher gelesen: 28.03.2025; Steuerjahr offen, gelesen: 2025; Steuerkategorie offen, gelesen: Handwerker und Haushaltshilfe; Lohnanteil offen, Claude liest 803,25 €." "Lesart am geprüften Beleg"
 [ "$(felder KENNWORTGEPRUEFT)" = "EUR5.00|-|-|-|-|-|-|true" ] || schlecht "ein geprüfter Beleg bleibt, wie er war ($(felder KENNWORTGEPRUEFT))"
 gut "wird ein Beleg geprüft, während Claude liest, ändert sich nichts, er bekommt nur die Notiz"
 
