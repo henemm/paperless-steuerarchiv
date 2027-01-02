@@ -104,7 +104,7 @@ Suchen, Ansehen und Hochladen am iPhone, ohne eigene App: [Anleitung](ANLEITUNG-
 
 - **Tags:** „Haus“ und „Steuer“ für den Bereich, beide zugleich sind möglich, etwa bei einer Handwerkerrechnung. „für Steuerberater“ und „erledigt“ vergibst du nur von Hand.
 - **Dokumenttypen:** Rechnung, Vertrag, Bescheid, Bescheinigung, Steuererklärung, Wartungsprotokoll, Sonstiges.
-- **Felder:** Steuerjahr, Steuerkategorie, Betrag, Lohnanteil, Zahlungsdatum, Zahlungsart, Frist, geprüft. Jeder neue Beleg bekommt sie leer und mit „geprüft: nein“. Auf Wunsch schlägt [Claude](#steuerfelder-neuer-belege) die Werte vor. Dazu „Hinweis an Claude“ und „Antwort von Claude“: [Was du Claude zu einem Beleg sagen willst](#hinweis-an-claude).
+- **Felder:** Steuerjahr, Steuerkategorie, Betrag, Lohnanteil, Zahlungsdatum, Zahlungsart, Frist, geprüft. Jeder neue Beleg bekommt sie leer und mit „geprüft: nein“. Auf Wunsch schlägt [Claude](#steuerfelder-neuer-belege) die Werte vor. Dazu „Hinweis an Claude“ und „Antwort von Claude“: [Was du Claude zu einem Beleg sagen willst](#hinweis-an-claude). „Person“ gibt es erst, wenn du [deinen Haushalt einträgst](#person).
 - **Ansichten:** fertige Suchen. „Fristen – nächste 60 Tage“ zeigt Belege mit einer Frist bis in 60 Tagen, Überschrittenes noch 30 Tage lang, bis sie das Tag „erledigt“ tragen. „Eingang – bitte prüfen“ zeigt Neues. Dazu „Steuer 2026“, „Für den Steuerberater“, „Ohne Absender oder Art“ und „Rückfragen von Claude“. Jedes [Alltagskonto](#alltagskonto-und-zweiter-faktor) sieht die ersten beiden auf der Startseite und alle in der Seitenleiste. Was du dort ausblendest, bleibt ausgeblendet.
 
 Das Steuerjahr in der Ansicht ist fest: Umgestellt wird es, wenn die Erklärung abgegeben ist, in der Oberfläche über den Filter der Ansicht.
@@ -303,6 +303,26 @@ sudo scripts/fristen.sh entfernen
 Sichere auch hier vorher. Der Tag steht danach als Notiz am Beleg: „Frist entfernt: 15.09.2025 ist ein Zahlungsziel.“ Geprüfte Belege, von dir eingetragene Fristen und alles, was nicht eindeutig ein Zahlungsziel ist, bleiben. Hast du einen übrigen Beleg angesehen und es ist doch eines, nenne seine Nummer: `sudo scripts/fristen.sh entfernen 12 34`. Die Ansicht „Fristen – nächste 60 Tage“ stellt `sudo scripts/ordnung.sh einrichten` um, wenn du ihre Bedingung für „Frist“ nicht selbst geändert hast.
 
 Alles sind Vorschläge, bis du „geprüft“ setzt. Was Claude nicht sicher liest, bleibt leer. Das und jede Abweichung von den Regeln steht als Notiz am Beleg, zum Beispiel „Claude, Steuerfelder: Betrag 1.143,00 €, die Regeln lesen 1.000,00 €; Frist offen, unsicher gelesen: 28.03.2025.“ Was du selbst eingetragen hast, bleibt; liest Claude dort etwas anderes, nennt es die Notiz. An einem Beleg, den du schon auf „geprüft“ gesetzt hast, ändert Claude nichts mehr und schreibt nur die Notiz. Ist Claude nicht erreichbar, wartet zuerst das Einordnen, bis es wieder geht. Fällt Claude erst danach aus, holt das Archiv die Felder nach, auch nach einem Neustart. Nimmst du einen Beleg während eines Ausfalls selbst aus dem Eingang, bevor Claude ihn eingeordnet hat, bleiben seine Steuerfelder leer. Meldet Claude sieben Tage nach dem Einordnen immer noch Fehler, steht am Beleg, dass die Felder nicht gelesen wurden. Jeder gelesene Beleg trägt eine Notiz „Claude, Steuerfelder: …“, notfalls „gelesen, nichts Auffälliges“. Löschst du sie, liest Claude die Felder noch einmal.
+
+### Person
+
+Das Feld „Person“ sagt, wem im Haushalt ein Beleg gehört, oder „gemeinsam“. Wer dazugehört, schreibst du in `/srv/archiv/konfiguration/steuerfach/personen.json`, die Datei ist in der Sicherung enthalten:
+
+```json
+{
+  "personen": [
+    {"person": "Tom", "namen": ["Tom Beispiel", "T. Beispiel"]},
+    {"person": "Erika", "namen": ["Erika Beispiel"]},
+    {"person": "gemeinsam", "namen": ["Familie Beispiel", "Eheleute Beispiel"]}
+  ],
+  "zuordnung": [
+    {"absender": "Musterwerke", "person": "gemeinsam"},
+    {"absender": "Musterverein", "art": "Rechnung", "person": "Erika"}
+  ]
+}
+```
+
+Nenne unter `namen` jede Schreibweise, Vorname zuerst und ohne Komma; „Beispiel, Tom“ und „Tom und Erika Beispiel“ erkennt das Archiv daraus selbst. Steht auf einem Beleg jemand, der einem von euch nur ähnelt, etwa mit weiterem Vornamen oder Doppelnamen, bleibt das Feld leer; einen akademischen Titel schreibst du deshalb dazu („Dr. Erika Beispiel“). Leer bleibt es auch, wenn der Brief an dich geht, aber ein Kind, einen Patienten oder eine versicherte Person nennt, die nicht in der Datei steht. Ein Eintrag unter `zuordnung` nennt Absender (`absender`), Dokumenttyp (`art`) oder Steuerkategorie (`fach`), einzeln oder zusammen. Der genaueste gilt, einer mit Absender immer vor einem ohne; widersprechen sich zwei gleich genaue, zählt keiner. Danach legt `sudo scripts/ordnung.sh einrichten` das Feld an, leer auch an vorhandenen Belegen. Ohne Datei gibt es das Feld nicht. Kommt später jemand dazu, ergänze die Auswahl des Felds auch in Paperless.
 
 ### Hinweis an Claude
 

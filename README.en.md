@@ -106,7 +106,7 @@ Search, view and upload documents on an iPhone with the free, open-source app [S
 
 - **Tags:** "Haus" (house) and "Steuer" (tax) for the area; a document can have both, such as a tradesman's invoice. "für Steuerberater" (for the tax adviser) and "erledigt" (done) are only ever assigned by hand.
 - **Document types:** Rechnung (invoice), Vertrag (contract), Bescheid (official notice), Bescheinigung (certificate), Steuererklärung (tax return), Wartungsprotokoll (maintenance report), Sonstiges (other).
-- **Fields:** Steuerjahr (tax year), Steuerkategorie (tax category), Betrag (amount), Lohnanteil (labour share), Zahlungsdatum (payment date), Zahlungsart (payment method), Frist (deadline), geprüft (checked). Every new document gets them empty and with "geprüft: no". If you like, [Claude](#tax-fields-of-new-documents) suggests the values. Also "Hinweis an Claude" and "Antwort von Claude": [what you want to tell Claude about a document](#hints-for-claude).
+- **Fields:** Steuerjahr (tax year), Steuerkategorie (tax category), Betrag (amount), Lohnanteil (labour share), Zahlungsdatum (payment date), Zahlungsart (payment method), Frist (deadline), geprüft (checked). Every new document gets them empty and with "geprüft: no". If you like, [Claude](#tax-fields-of-new-documents) suggests the values. Also "Hinweis an Claude" and "Antwort von Claude": [what you want to tell Claude about a document](#hints-for-claude). "Person" only exists once you [enter your household](#person).
 - **Views:** ready-made searches. "Fristen – nächste 60 Tage" (deadlines, next 60 days) shows documents with a deadline within 60 days, and missed ones for another 30 days, until they carry the tag "erledigt". "Eingang – bitte prüfen" (inbox, please check) shows what is new. Also "Steuer 2026" (tax 2026), "Für den Steuerberater" (for the tax adviser), "Ohne Absender oder Art" (no correspondent or type) and "Rückfragen von Claude" (questions from Claude). Every [everyday account](#everyday-account-and-second-factor) sees the first two on the start page and all of them in the sidebar. What you hide there stays hidden.
 
 The tax year in the view is fixed: change it once the return has been filed, in the web interface through the view's filter.
@@ -305,6 +305,26 @@ sudo scripts/fristen.sh entfernen
 Make a backup first here too. The day is then noted on the document: „Frist entfernt: 15.09.2025 ist ein Zahlungsziel.“ Checked documents, deadlines you entered yourself and everything that is not clearly a payment due date stay. If you have looked at a remaining document and it is one after all, give its number: `sudo scripts/fristen.sh entfernen 12 34`. The view "Fristen – nächste 60 Tage" is updated by `sudo scripts/ordnung.sh einrichten`, unless you changed its condition for "Frist" yourself.
 
 All of these are suggestions until you set "geprüft" (checked). Whatever Claude cannot read with certainty stays empty. This and every difference from the rules is noted on the document, in German, for example „Claude, Steuerfelder: Betrag 1.143,00 €, die Regeln lesen 1.000,00 €; Frist offen, unsicher gelesen: 28.03.2025.“ Whatever you entered yourself stays; if Claude reads something else there, the note says so. Claude no longer changes a document you have already set to "geprüft" and only writes the note. If Claude cannot be reached, filing waits first until it can. If Claude only fails after that, the archive catches up on the fields later, even after a restart. If you take a document out of the inbox yourself during an outage, before Claude has filed it, its tax fields stay empty. If Claude still reports errors seven days after filing, the document says that the fields were not read. Every document that has been read carries a note „Claude, Steuerfelder: …“, if nothing else „gelesen, nichts Auffälliges“ (read, nothing unusual). Delete it and Claude reads the fields again.
+
+### Person
+
+The field "Person" says who in the household a document belongs to, or "gemeinsam" (shared). Write who lives there into `/srv/archiv/konfiguration/steuerfach/personen.json`; the file is part of the backup:
+
+```json
+{
+  "personen": [
+    {"person": "Tom", "namen": ["Tom Beispiel", "T. Beispiel"]},
+    {"person": "Erika", "namen": ["Erika Beispiel"]},
+    {"person": "gemeinsam", "namen": ["Familie Beispiel", "Eheleute Beispiel"]}
+  ],
+  "zuordnung": [
+    {"absender": "Musterwerke", "person": "gemeinsam"},
+    {"absender": "Musterverein", "art": "Rechnung", "person": "Erika"}
+  ]
+}
+```
+
+List every spelling under `namen` (names), first name first and without a comma; the archive derives "Beispiel, Tom" and "Tom und Erika Beispiel" by itself. If a document names someone who only resembles one of you, for example with another first name or a double surname, the field stays empty; so include an academic title ("Dr. Erika Beispiel"). It also stays empty if the letter is addressed to you but names a child, a patient or an insured person who is not in the file. An entry under `zuordnung` (assignment) names sender (`absender`), document type (`art`) or tax category (`fach`), alone or combined. The most precise one applies, one with a sender always before one without; if two equally precise ones contradict each other, neither counts. Then `sudo scripts/ordnung.sh einrichten` creates the field, empty on existing documents too. Without the file the field does not exist. If someone joins later, add them to the field's options in Paperless as well.
 
 ### Hints for Claude
 

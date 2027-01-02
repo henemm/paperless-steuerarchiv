@@ -9,7 +9,8 @@
    "Lohnanteil": "803.25",
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "Max"
   },
   "zeilen": [
    "Farbwerk Musterstadt GmbH · Pinselgasse 4 · 00000 Musterstadt",
@@ -50,7 +51,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "gemeinsam"
   },
   "zeilen": [
    "Rohr & Rat Haustechnik e.K.",
@@ -90,7 +92,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "Max"
   },
   "zeilen": [
    "DACHBAU HOCHHINAUS GbR",
@@ -129,7 +132,8 @@
    "Lohnanteil": "7140.00",
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "Max"
   },
   "zeilen": [
    "Klimaquelle Energietechnik AG",
@@ -170,7 +174,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": "2023-11-04",
    "Zahlungsart": "Karte",
-   "Frist": null
+   "Frist": null,
+   "Person": null
   },
   "zeilen": [
    "      LINDEN-APOTHEKE",
@@ -206,7 +211,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": "2025-02-07",
    "Zahlungsart": "Onlinedienst",
-   "Frist": null
+   "Frist": null,
+   "Person": "Max"
   },
   "zeilen": [
    "Kistenblitz Online Store Ltd. - Invoice / Rechnung",
@@ -247,7 +253,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": "2024-04-01",
    "Zahlungsart": "Lastschrift",
-   "Frist": null
+   "Frist": null,
+   "Person": "Max"
   },
   "zeilen": [
    "Schutzschirm Versicherung VVaG",
@@ -285,7 +292,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": "2022-06-12",
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "Max"
   },
   "zeilen": [
    "Tierschutzverein Pfotenhafen Musterstadt e. V.",
@@ -322,7 +330,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": null,
-   "Frist": null
+   "Frist": null,
+   "Person": "Max"
   },
   "zeilen": [
    "Ausdruck der elektronischen Lohnsteuerbescheinigung für 2024",
@@ -359,7 +368,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": "2024-11-18"
+   "Frist": "2024-11-18",
+   "Person": "Max"
   },
   "zeilen": [
    "Finanzamt Musterstadt",
@@ -400,7 +410,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": null,
-   "Frist": null
+   "Frist": null,
+   "Person": "Max"
   },
   "zeilen": [
    "Kieselbank eG",
@@ -438,7 +449,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "Max"
   },
   "zeilen": [
    "Zahnarztpraxis Dr. med. dent. Paula Muster",
@@ -474,7 +486,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": "2024-09-03",
    "Zahlungsart": "Lastschrift",
-   "Frist": null
+   "Frist": null,
+   "Person": "Mia"
   },
   "zeilen": [
    "Kinderhaus Sternschnuppe gGmbH",
@@ -510,7 +523,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": null,
-   "Frist": "2025-11-30"
+   "Frist": "2025-11-30",
+   "Person": "Max"
   },
   "zeilen": [
    "MUSKELKATER Studio Musterstadt",
@@ -546,7 +560,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": null,
-   "Frist": null
+   "Frist": null,
+   "Person": null
   },
   "zeilen": [
    "Brennpunkt Kundendienst",
@@ -581,7 +596,8 @@
    "Lohnanteil": null,
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "Max"
   },
   "zeilen": [
    "Elektro Funkenflug GmbH",
@@ -618,7 +634,8 @@
    "Lohnanteil": "109.96",
    "Zahlungsdatum": "2025-01-07",
    "Zahlungsart": "Lastschrift",
-   "Frist": null
+   "Frist": null,
+   "Person": "Max"
   },
   "zeilen": [
    "Bevollmächtigter Bezirksschornsteinfeger",
@@ -654,7 +671,8 @@
    "Lohnanteil": "1025.78",
    "Zahlungsdatum": null,
    "Zahlungsart": "Überweisung",
-   "Frist": null
+   "Frist": null,
+   "Person": "Max"
   },
   "zeilen": [
    "Grüner Daum en  Garten ser vice",
