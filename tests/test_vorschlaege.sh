@@ -482,6 +482,45 @@ nachher=$(stand)
 nimm_zurueck
 [ "$(stand)" = "$nachher" ] || schlecht "ein zweites Zurücknehmen ändert nichts"
 gut "zuruecknehmen lässt Geprüftes stehen und leert ohne Notiz nur auf ausdrücklichen Auftrag"
+
+# --- Der Lohnanteil eines Sammelbelegs wird auf Auftrag geleert, der alte Wert steht in der Notiz ---
+archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py shell --no-imports' >/dev/null <<'PY' || schlecht "Lohnanteil am Sammelbeleg"
+from documents.models import CustomFieldInstance
+zeile = CustomFieldInstance.objects.get(field__name="Lohnanteil", document__content__contains="KENNWORTMEHRERE")
+zeile.value_monetary = "EUR1300.50"
+zeile.save(update_fields=["value_monetary"])
+PY
+leere() { getan=$(lohnlauf leeren "$@") || { tail -n 5 "$ARBEIT/lohnlauf" >&2; schlecht "Lohnanteil leeren $*"; }; }
+SAMMEL=$(nr KENNWORTMEHRERE)
+GELEERT="geleert, vorher 1.300,50 €: mehrere Rechnungen in einem Beleg"
+vorher=$(stand)
+sonst=$(uebriges)
+gefragt=$(alle_fragen)
+if lohnlauf leeren >/dev/null; then schlecht "leeren verlangt eine Belegnummer"; fi
+von_hand KENNWORTMEHRERE geprüft true
+leere "$SAMMEL"
+ist KENNWORTMEHRERE EUR1300.50 "" "Geprüftes wird nicht geleert"
+von_hand KENNWORTMEHRERE geprüft false
+[ "$(stand)" = "$vorher" ] || schlecht "bis hierher ist nichts geleert"
+leere "$SAMMEL" "$(nr KENNWORTLOHNVOLL)" "$(nr KENNWORTNETTO)"
+! grep -qE "[0-9],[0-9]{2}|Musterfirma|Titel" <<< "$getan" || schlecht "die Ausgabe nennt keine Beträge und Namen ($getan)"
+ist KENNWORTMEHRERE - "$GELEERT" "der Sammelbeleg ist geleert, der alte Wert steht in der Notiz"
+ist KENNWORTLOHNVOLL EUR803.25 "" "eine einzelne Rechnung wird nicht geleert"
+ist KENNWORTNETTO - "" "wo nichts steht, kommt keine Notiz dazu"
+[ "$(uebriges)|$(alle_fragen)" = "$sonst|$gefragt" ] || schlecht "leeren ändert sonst nichts und fragt Claude nicht"
+nachher=$(stand)
+leere "$SAMMEL"
+lohnlauf eintragen "$SAMMEL" >/dev/null || schlecht "eintragen nach dem Leeren"
+[ "$(stand)|$(alle_fragen)" = "$nachher|$gefragt" ] || schlecht "Geleertes bleibt geleert, auch beim nächsten Lauf"
+nimm_zurueck
+[ "$(stand)" = "$vorher" ] || schlecht "zuruecknehmen trägt den alten Wert wieder ein"
+leere "$SAMMEL"
+von_hand KENNWORTMEHRERE Lohnanteil '"EUR5.00"'
+nimm_zurueck "$SAMMEL"
+ist KENNWORTMEHRERE EUR5.00 "" "seither von Hand Geändertes bleibt beim Zurücknehmen"
+leere "$SAMMEL"
+ist KENNWORTMEHRERE EUR5.00 "" "von Hand Eingetragenes wird nicht geleert"
+gut "leeren nimmt nur Sammelbelegen den Lohnanteil, und zuruecknehmen stellt ihn wieder her"
 echo "Alle Prüfungen bestanden."
 exit
 fi

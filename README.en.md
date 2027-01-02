@@ -356,6 +356,8 @@ Make a backup first. The text of each of these documents is sent to Anthropic on
 
 `sudo scripts/lohnanteil.sh zuruecknehmen` (take back) empties everything the run filled in and deletes its notes; with numbers after it, only on those documents. What you have changed or checked since stays. What was taken back is only filled in again if you give its number.
 
+If an overview or a document containing several invoices has a labour share, it may be counted twice. `sudo scripts/lohnanteil.sh leeren 12` (empty) removes it, only with numbers, and the note keeps the old value: „Nachtrag: Lohnanteil geleert, vorher 1.300,50 €: mehrere Rechnungen in einem Beleg.“ (emptied, previously …: several invoices in one document). Single invoices, checked documents and what you entered by hand stay. `zuruecknehmen` puts the old value back.
+
 ### Hints for Claude
 
 If a document is filed wrongly, or you know something it does not say, write it in your own words into the field "Hinweis an Claude" (hint for Claude), in the browser or in the phone app. For example: "This was the repair in the flat we let". After you save, Claude reads the document together with your hint, fills in the values and writes into the field "Antwort von Claude" (answer from Claude), in German, what it changed, what was there before and why. This usually takes less than a minute.
