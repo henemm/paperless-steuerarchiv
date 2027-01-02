@@ -327,6 +327,13 @@ for was, text, claude, wert, netto in (
     ("der genannte Lohnanteil in vollen Euro passt", NUR_ARBEIT + "\nLohnanteil: 238 €", None, "238.00", "200.00"),
     ("Material mit Mehrwertsteuer steckt nicht in der Arbeit", GETRENNT.replace("3 Material", "3 Material inkl. MwSt"), None, "178.50", "150.00"),
     ("unter der Arbeit steht Ware, Claude liest sicher nur Arbeit", PAUSCHAL.replace("300,00 300,00", "300,00 300,00\nvorhandene Leuchte wieder angebracht"), ja(("Montage pauschal", "300.00", "arbeit")), "357.00", "300.00"),
+    *((f"der übliche Hinweis sperrt nicht: {z!r}", NUR_ARBEIT + "\n" + z, None, "238.00", "200.00") for z in (
+        "Nach § 35a EStG sind Lohnkosten mit 20 % absetzbar.", "Lohnkosten sind nach § 35a EStG steuerlich absetzbar (20 %).", "Arbeitskosten sind zu 20 % steuerlich absetzbar.",
+        "Vom Lohnanteil können Sie 20 % steuerlich geltend machen.", "Vom Lohnanteil können Sie 20 %\nsteuerlich geltend machen.", "Im Rechnungsbetrag sind 19 % MwSt enthalten.",
+        "Im Rechnungsbetrag enthaltene Arbeitskosten\nin Höhe von 238,00 EUR", "Alle Preise inkl. Anfahrt.")),
+    ("Ersatzteile im Kleingedruckten, Claude ist unsicher", PAUSCHAL + "\nErsatzteile 0555-12345 teile@example.org", ([("Montage pauschal", D("300.00"), "arbeit")], False), "357.00", "300.00"),
+    ("Reinigung innen und außen", PAUSCHAL.replace("Montage pauschal", "Glasreinigung innen und außen"), None, "357.00", "300.00"),
+    ("ein Satz nennt etwas im Preis, Claude liest sicher nur Arbeit", PAUSCHAL + "\nIm Preis ist die Endreinigung enthalten.", ja(("Montage pauschal", "300.00", "arbeit")), "357.00", "300.00"),
     ("die Steuer ist auf zehn Cent gerundet", KOPF + "1 Arbeitszeit 1 Std 97,10\n2 Material 1,60" + STEUER.format("98,70", "18,80", "117,50"), None, "115.55", "97.10"),
 ):
     ist = positionen.lies(text, *(claude or ((), False)))
@@ -394,7 +401,21 @@ for was, text, claude in (
         "Begünstigte Arbeitsleistung brutto 100,00 EUR", "Lohnanteil: 0,00 EUR", "Lohnanteil gem. § 35a EStG:\n100,00 €", "Im Rechnungsbetrag von 238,00 € sind 100,00 € Lohnkosten enthalten", "Lohnanteil: 120,00 EUR",
         "Lohnanteil: 119 €", "Lohnanteil: EUR 119", "Lohnanteil: 119 EUR", "Arbeitskosten gemäß § 35a EStG: 119 Euro", "Lohn- und Fahrtkosten 100 €", "Anteil Arbeit: 100,00 EUR", "Lohnaufwand 100,00 EUR", "Arbeitswert 100,00 EUR",
         "Lohnleistungen 100,00 EUR", "Montageanteil brutto 100,00 EUR", "Haushaltsnahe Dienstleistungen: 100,00 EUR", "Haushaltsnahe Dienstleistungen:\n100,00 EUR", "Steuerlich absetzbar: 100,00 EUR", "100,00 EUR\nLohnanteil",
-        "Lohnanteil Materialanteil\n119,00 EUR 119,00 EUR", "Der Lohnanteil beträgt 80 % der Gebühr.", "Lohnanteil 20 %")),
+        "Lohnanteil Materialanteil\n119,00 EUR 119,00 EUR", "Der Lohnanteil beträgt 80 % der Gebühr.", "Lohnanteil 20 %",
+        "Lohnkostenanteil: 40 %", "Lohnkostenanteil 40%", "Der Lohnkostenanteil beträgt 40 % des Rechnungsbetrags.", "Lohnkosten: 40 %", "Die Lohnkosten betragen 60 % der Rechnungssumme.",
+        "Der Lohnanteil beträgt 20 % der Rechnungssumme.", "Der absetzbare Lohnanteil beträgt 20 % der Rechnungssumme.", "Lohnkosten: 19 %", "Darin enthaltene Arbeitskosten\nin Höhe von 300,00 EUR",
+        "Darin enthaltene Arbeitskosten\nin Höhe von 120,00 EUR", "Lohnanteil gemäß § 35a EStG\nbeträgt insgesamt 300,00 EUR", "Lohnanteil gemäß § 35a EStG\nbeträgt insgesamt\n300,00 EUR",
+        "Im Rechnungsbetrag sind Arbeitskosten von\nrund 300,00 EUR enthalten.", "Lohnkosten 300.- €", "Lohnkosten 300,- €", "Lohnkosten 300,-- €", "Lohnkosten 300.-")),
+    *((f"Material steckt in der Arbeit: {z!r}", text, claude) for z in ("Material ist in den Arbeitskosten eingerechnet.", "Kleinmaterial ist in der Arbeitszeit berücksichtigt.", "Ersatzteile sind einkalkuliert.")
+      for text in (NUR_ARBEIT + "\n" + z, NUR_ARBEIT.replace("\nPos.", f"\n{z}\nPos.", 1)) for claude in (None, ja(("Facharbeiterstunden", "120.00", "arbeit"), ("Helferstunden", "80.00", "arbeit")))),
+    *((f"etwas steckt im Preis, die Regeln allein füllen nicht: {z!r}", text + "\n" + z, claude) for z in (
+        "inklusive neuer Mischbatterie", "Im Preis sind Dichtungen und Ventile enthalten.", "Das neue Thermostatventil ist im Preis enthalten.", "Im Pauschalpreis ist die Farbe enthalten.",
+        "Die Stunden verstehen sich samt Farbe und Tapete.", "Im Preis enthalten:\nneues Thermostatventil")
+      for text, claude in ((NUR_ARBEIT, None), (PAUSCHAL, ([("Montage pauschal", D("300.00"), "arbeit")], False)))),
+    ("bei den Positionen steht Material ohne Betrag", NUR_ARBEIT.replace("\nNetto", "\nDas Material stellen wir.\nNetto"), None),
+    *((f"Claude kürzt {lang!r} und ist unsicher", KOPF + f"1 {lang} 300,00" + EINS, ([(kurz, D("300.00"), "arbeit")], False)) for lang, kurz in (
+        ("Arbeitszeit und Umwälzpumpe", "Arbeitszeit"), ("Montage Gastherme Muster", "Montage"))),
+    *((f"das Material steht unter der Zeile mit dem Betrag: {w}", KOPF + f"1 Montage pauschal {w} 300,00\nKleinmaterial" + EINS, ja(("Montage pauschal", "300.00", "arbeit"))) for w in ("inklusive", "inkl.", "und", "mit")),
 ):
     pruefe(f"Positionen, leer: {was}", positionen.lies(text, *(claude or ((), False))).wert, None)
 
@@ -410,6 +431,7 @@ for was, text, claude, handwerk, soll in (
         "Lohnanteil 120,00 € aus den Positionen für Arbeit: Arbeitszeit 120,00 €; nicht gezählt: Material 30,00 € (Material)"])),
     ("Werkstattarbeit steht mit Grund da", TUER, roh(("Arbeitszeit Monteur", "120.00", "arbeit"), ("Griff polieren", "50.00", "werkstatt")), True, ({"Lohnanteil": "142.80"}, [
         "Lohnanteil 142,80 € aus den Positionen für Arbeit: Arbeitszeit Monteur 120,00 €; gerechnet aus 120,00 € netto und 19 % Mehrwertsteuer; nicht gezählt: Griff polieren 50,00 € (Arbeit in der Werkstatt)"])),
+    ("steckt vielleicht etwas im Preis, steht der Grund am Beleg", NUR_ARBEIT + "\nIm Pauschalpreis ist die Farbe enthalten.", {}, True, ({}, ["Lohnanteil offen, im Preis steckt vielleicht mehr als Arbeit"])),
     ("die unklare Position steht am Beleg", TUER, roh(("Arbeitszeit Monteur", "120.00", "arbeit"), ("Türgriff Messing", "50.00", "unklar")), True,
      ({}, ["Lohnanteil offen, unklare Position: Türgriff Messing 50,00 €"])),
     ("Arbeit und Material in einer Position stehen am Beleg", GEMISCHT, roh(("Montagekosten pauschal", "300.00", "gemischt"), ("Ständer", "100.00", "material")), True,
@@ -419,6 +441,7 @@ for was, text, claude, handwerk, soll in (
     ("derselbe Nettobetrag ist kein Widerspruch", TUER, CLAUDE | {"Lohnanteil_netto": ("120.00", True)}, True, ({"Lohnanteil": "142.80"}, None)),
     ("andere Fächer bleiben leer", NUR_ARBEIT, STUNDEN, False, ({}, [])),
     ("eine Abschlagsrechnung", "1. Abschlagsrechnung\n" + NUR_ARBEIT, STUNDEN, True, ({}, [f"Lohnanteil offen, {lohn.ABSCHLAG}"])),
+    *((f"eine {art}", f"{art}\n" + NUR_ARBEIT, STUNDEN, True, ({}, [f"Lohnanteil offen, {lohn.ABSCHLAG}"])) for art in ("1. Teilzahlungsrechnung", "Teilleistungsrechnung")),
     ("mehrere Rechnungen", NUR_ARBEIT + "\nRechnung Nr. 40204", STUNDEN, True, ({}, [f"Lohnanteil offen, {lohn.MEHRERE}"])),
     ("eine Übersicht", "Datum Firma Lohnkosten Rechnungsbetrag\n" + NUR_ARBEIT, STUNDEN, True, ({}, [f"Lohnanteil offen, {lohn.UEBERSICHT}"])),
     ("ein genannter Lohnanteil geht vor", "Lohnanteil brutto 100,00 EUR\n" + NUR_ARBEIT, STUNDEN, True, ({"Lohnanteil": "100.00"}, [])),

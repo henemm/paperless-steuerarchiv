@@ -16,7 +16,7 @@ ZAEHLT = {ARBEIT, FAHRT}
 SUMMEN, VERSCHIEDEN = "die Summen der Rechnung sind nicht eindeutig", "Regeln und Claude ordnen die Positionen verschieden zu"
 ERGIBT_NICHT, UNSICHER = "die Positionen ergeben nicht die Summe der Rechnung", "Claude ist bei den Positionen nicht sicher"
 BEIDES, NICHT_BEGUENSTIGT = "Arbeit und Material in einer Position", "die Rechnung nennt etwas nicht begünstigt"
-ANDERS_GENANNT = "die Rechnung nennt selbst einen anderen Lohnanteil"
+ANDERS_GENANNT, IM_PREIS = "die Rechnung nennt selbst einen anderen Lohnanteil", "im Preis steckt vielleicht mehr als Arbeit"
 HOECHSTENS = 300  # mehr verschiedene Beträge hat keine Rechnung, die hier jemand prüfen könnte
 CENT = Decimal("0.05")  # manche Rechnung rundet die Steuer auf zehn Cent
 
@@ -38,20 +38,29 @@ WARE = re.compile(r"(?:(?:klein|verbrauchs|befestigungs)?material\w*|ersatzteile
 # Eines davon neben der Arbeit, und die Regeln sind nicht mehr sicher.
 DANEBEN = re.compile(
     r"material|(?:ersatz|klein|einzel|neu)teil|zubehör|\bbetrieb|\bliefer(?!datum)|geliefert|miete|\bleih|werkstatt|gerät|planung|beratung|gutacht|\b(?:inkl|incl|einschl)\w*\b(?!\W*(?:an|ab)?fahrt)", re.I)
-VERBUNDEN = re.compile(r",(?!\s*(?:für jede\w* (?:volle\w* und )?angefangene|\d+ ?mal\b))|(?:\bund\b|\bu\.|[+&])(?!\s*(?:(?:an|ab)?fahrt|angefangene))", re.I)
+VERBUNDEN = re.compile(r",(?!\s*(?:für jede\w* (?:volle\w* und )?angefangene|\d+ ?mal\b))|(?:\bund\b|\bu\.|[+&])(?!\s*(?:(?:an|ab)?fahrt|angefangene|innen|außen))", re.I)
 TEILE = r"(?:material|ersatzteil|kleinteil)"
 MIT_MATERIAL = re.compile(
-    rf"(?=.*{TEILE}).*(?:\b(?:inkl|incl|einschl|samt|nebst|mit|plus)\b|\b(?:inklusiv|inclusiv|einschließ|beinhalt|umfass|enth[aä]lt|inbegriffen|abgegolten)|\bim \w*(?:preis|pauschale)\b)"
-    rf"|\b(?:arbeit|lohn|montage)\w*-?\s*(?:und|u\.|&|\+|/)\s*\w*{TEILE}", re.I)
+    rf"(?=.*{TEILE}).*(?:\b(?:inkl|incl|einschl|samt|nebst|mit|plus)\b|\b(?:inklusiv|inclusiv|einschließ|beinhalt|umfass|enth[aä]lt|inbegriffen|abgegolten|eingerechnet|einkalkuliert|einbezogen|berücksichtigt)|\bim \w*(?:preis|pauschale)\b)"
+    rf"|\b(?:arbeit|lohn|montage)\w*-?\s*(?:pauschale?\s*)?(?:und|u\.|&|\+|/)\s*\w*{TEILE}", re.I)
+INKLUSIVE = re.compile(r"\b(?:(?:inkl|incl|einschl)\w*\.?|samt|nebst|mit|plus|und|u\.)$", re.I)
+# Ein Satz darüber, was im Preis steckt. Nennt er mehr als HARMLOS, kann es eine Ware sein.
+STECKT_DRIN = re.compile(
+    r"\b(?:inkl|incl|einschl|samt\b|nebst\b|enth[aä]lt|inbegriffen|eingerechnet|einkalkuliert|einbezogen|berücksichtigt|abgegolten|beinhalt|umfass)|\b(?:im|in der) \w*(?:preis|pauschale)\b", re.I)
+HARMLOS = re.compile(
+    rf"{NEUTRAL.pattern}|{lohn.WORTE.pattern}|(?:inkl|incl|einschl|inbegriffen|eingerechnet|einkalkuliert|einbezogen|berücksichtigt|abgegolten|beinhalt|umfass)\w*|samt|nebst|alle[rn]?|bereits|schon|jeweils|werden|wurden?"
+    r"|\w*(?:preise?n?|pauschalen?|stunden?|zeit(?:en)?)|arbeits\w+|lohn\w*|montage\w*|verstehen|sich|sie|ihre[rn]?", re.I)
 MIT_STEUER = re.compile(rf"\b(?:inkl|incl|einschl|mit)\w*\.?\s*(?:der\s|ges\w*\.?\s)?(?:\d+(?:,\d+)?\s*%\s*)?{lohn.STEUER}", re.I)
 
 # Nennt die Rechnung den Lohnanteil doch selbst, muss er zu den Positionen passen. Was nur nach Lohn klingt, kann auch eine Position sein.
 GENANNT = re.compile(
-    r"lohn-?anteil|arbeits-?(?:anteil|leistung)|montage-?anteil|anteil\w*\W+(?:\w+\W+)?(?:arbeit|lohn|montage)|haushaltsnah|absetzbar|\b35\s?a\b|begünstigt|(?=.*\b(?:enthalten|darin|davon)).*(?:lohn|arbeits)", re.I)
+    r"lohn(?:kosten)?-?anteil|arbeits-?(?:anteil|leistung)|montage-?anteil|anteil\w*\W+(?:\w+\W+)?(?:arbeit|lohn|montage)|haushaltsnah|absetzbar|\b35\s?a\b|begünstigt|(?=.*\b(?:enthalten|darin|davon)).*(?:lohn|arbeits)", re.I)
 NACH_LOHN = re.compile(r"lohn|arbeits-?(?:kosten|wert|aufwand)|handwerkerleistung", re.I)
-VOLLE = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,7})\s*(?:€|EUR(?:O)?\b)|(?:€|\bEURO?\b)\s*(\d{1,3}(?:\.\d{3})+|\d{1,7})(?![.,]?\d)", re.I)
-# Was im Gesetz steht, sagt nichts über diese Rechnung.
-GESETZ = re.compile(r"\b20\s*(?:%|prozent)\s*(?:der|ihrer|dieser|von)\b|\b(?:höchstens|maximal|max\.?|bis zu)\s*(?:€|EUR)?\s*[\d.]+(?:,\d\d)?\s*(?:€|EUR\w*)?", re.I)
+VOLLE = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,7})(?:[.,][-–—]{1,2}(?!\w)|\s*(?:€|EUR(?:O)?\b))|(?:€|\bEURO?\b)\s*(\d{1,3}(?:\.\d{3})+|\d{1,7})(?![.,]?\d)", re.I)
+# Was im Gesetz steht, sagt nichts über diese Rechnung. Die 20 % gehören nur dazu, wenn der Satz vom Absetzen spricht.
+ABSETZEN = re.compile(r"absetz|geltend|ermäßig|abzieh|abzug|erstatt|anrechn", re.I)
+ZWANZIG = re.compile(r"\b20\s*(?:%|prozent)(?!\s*(?:der|des|vom|von der)\s+\w*(?:rechnung|gesamt|summe|betrag|gebühr|preis))", re.I)
+GESETZ = re.compile(r"\b(?:höchstens|maximal|max\.?|bis zu)\s*(?:€|EUR)?\s*[\d.]+(?:,\d\d)?\s*(?:€|EUR\w*)?", re.I)
 
 
 class Position(NamedTuple):
@@ -191,22 +200,37 @@ def vollstaendig(teile, r, zeilen):
             and all(any(verlesen(b, f) for b in zeile for f in fremd) for zeile in offen))
 
 
+def fortsetzung(zeile, danach):
+    """Die Beträge der nächsten bis zu zwei Zeilen, wenn der Satz dort weitergeht, und ob er sicher weitergeht: Die Zeile darunter beginnt klein."""
+    if zeile.endswith((".", "!")):
+        return set(), False
+    genannt = next((g for z in danach if (g := {*lohn.betraege(z), *volle(z)})), set())
+    return genannt, bool(danach) and danach[0][:1].islower()
+
+
 def passt_zum_genannten(ergebnis, r, zeilen):
     """Nennt eine Zeile den Lohnanteil mit Betrag, muss es der aus den Positionen sein, mit oder ohne Mehrwertsteuer. Ein Prozentsatz passt nie."""
     summen, nackt = {r.netto, r.brutto, r.brutto - r.netto}, lambda z: re.fullmatch(rf"(?:{lohn.GELD}\s*)+", z, re.I)
-    for davor, zeile, danach in zip(["", *zeilen], zeilen, [*zeilen[1:], ""]):
+    teile = {p.betrag for p in ergebnis.teile}
+    for davor, zeile, danach, weiter in zip(["", *zeilen], zeilen, [*zeilen[1:], ""], [*zeilen[2:], "", ""]):
         selbst = GENANNT.search(zeile)
         if not selbst and not NACH_LOHN.search(zeile):
             continue
-        zeile = GESETZ.sub(" ", zeile)
-        if selbst and "%" in lohn.SATZ.sub(" ", zeile):
-            return False
+        satz = " ".join([zeile] if zeile.endswith(".") else [zeile, danach])
+        zeile = GESETZ.sub(" ", ZWANZIG.sub(" ", zeile) if ABSETZEN.search(satz) else zeile)
         genannt = {*lohn.betraege(zeile), *volle(zeile)}
+        # Ein Steuersatz darf nur neben dem Wort Mehrwertsteuer oder dem Betrag einer Position stehen.
+        if re.search(r"%|\d\s*prozent", lohn.SATZ.sub(" ", zeile), re.I) and (selbst or not genannt & teile):
+            return False
         if not genannt and (zeile.endswith(":") or nackt(danach)):
             genannt = {*lohn.betraege(danach), *volle(danach)}
         if not genannt and len(zeile.split()) <= 4 and nackt(davor):
             genannt = {*lohn.betraege(davor)} - summen
-        passend = {ergebnis.wert, ergebnis.netto} | (set() if selbst else {p.betrag for p in ergebnis.teile})
+        passend = {ergebnis.wert, ergebnis.netto} | (set() if selbst else teile)
+        if not genannt:
+            genannt, sicher = fortsetzung(zeile, [z for z in (danach, weiter) if z])
+            if not sicher and genannt & (passend | teile | summen):
+                continue
         if genannt and not (genannt - summen or genannt) & passend:
             return False
     return True
@@ -230,17 +254,30 @@ def berichtigt(teile, summe, alle):
 
 
 def nichts_weiter(teile, zeilen):
-    """Nennt keine Zeile ohne Betrag bei den Positionen noch etwas anderes? Kehrarbeiten brauchen mehrere Zeilen."""
+    """Nennt keine Zeile bei den Positionen noch etwas anderes, auch keine mit ihrem Betrag? Kehrarbeiten brauchen mehrere Zeilen."""
+    summe = lambda z: any(m.search(z) for m in (KEINE_POSITION, lohn.NETTOSUMME, lohn.BRUTTOSUMME, MIT_STEUER)) or re.search(lohn.STEUER, z, re.I)  # noqa: E731
+    kennt = lambda z: neutral(name_von(SPALTE.sub(" ", z))) or geld(z) and art_von(re.sub(r"^\W*\d+\s+", "", name_von(z)), (), "")  # noqa: E731
     orte = [n for n, z in enumerate(zeilen) if {p.betrag for p in teile} & set(geld(z))]
     dabei = zeilen[max(orte[0] - 1, 0):orte[-1] + 2] if orte else []
-    return all(KEHREN.match(p.name) for p in teile) or all(geld(z) or KEINE_POSITION.search(z) or neutral(name_von(SPALTE.sub(" ", z))) for z in dabei)
+    return all(KEHREN.match(p.name) for p in teile) or all(summe(z) or kennt(z) for z in dabei)
 
 
 def mit_material(zeilen):
     """Sagt ein Satz, auch über zwei Zeilen, dass Material in der Arbeit oder im Preis steckt?"""
     zeilen = [MIT_STEUER.sub(" ", z) for z in zeilen]
-    paare = [f"{a} {b}" for a, b in zip(zeilen, zeilen[1:]) if not geld(a) and not geld(b)]
+    paare = [f"{name_von(a)} {b}" if geld(a) else f"{a} {b}" for a, b in zip(zeilen, zeilen[1:]) if not geld(b) and (not geld(a) or INKLUSIVE.search(name_von(a)))]
     return any(MIT_MATERIAL.search(z) for z in zeilen + paare)
+
+
+def zweifel(zeilen, summen):
+    """Nennt ein Satz, auch über zwei Zeilen, etwas Unbekanntes, das im Preis steckt, oder eine Zeile bei den Positionen Material ohne Betrag?"""
+    koepfe, anfang = spaltenkoepfe(zeilen), kopfende(zeilen)
+    saetze = [MIT_STEUER.sub(" ", z) for n, z in enumerate(zeilen) if n not in koepfe]
+    ende = max((n for n, z in enumerate(zeilen) if summen & set(geld(z))), default=0)
+    if any(re.search(TEILE, z, re.I) and not geld(z) for n, z in enumerate(zeilen[:ende]) if n >= anfang and n not in koepfe):
+        return True
+    paare = [f"{a} {b}" for a, b in zip(saetze, saetze[1:]) if STECKT_DRIN.search(a) and not a.endswith(".") and not geld(b)]
+    return any(STECKT_DRIN.search(z) and not all(HARMLOS.fullmatch(w) for w in re.findall(r"\w+", lohn.BETRAG.sub(" ", z))) for z in saetze + paare)
 
 
 def werte_aus(teile, summe, r):
@@ -266,12 +303,14 @@ def lies(text, teile=(), sicher=False):
         bekannt.append(art_von(p.name, (), " ".join(zeilen)))
         if p.art == UNKLAR and bekannt[n]:
             teile = teile[:n] + (p._replace(art=bekannt[n]),) + teile[n + 1:]
-    # Geht die Liste auf und kennen die Regeln jede Bezeichnung ebenso, kommt es auf Claudes Zweifel nicht an.
-    sicher = sicher or [p.art for p in teile] == bekannt and nichts_weiter(teile, zeilen)
     r = rechnung(zeilen)
     if r is None:
         return Ergebnis(grund=SUMMEN if any(p.art in ZAEHLT for p in teile) else None)
     alle, summen = {b for z in zeilen for b in geld(z)}, (r.netto, r.brutto)
+    # Geht die Liste auf und kennen die Regeln jede Bezeichnung ebenso, kommt es auf Claudes Zweifel nicht an.
+    offen = zweifel(zeilen, set(summen))
+    einig = sicher
+    sicher = sicher or not offen and [p.art for p in teile] == bekannt and nichts_weiter(teile, zeilen)
     regel = geregelt(zeilen, set(summen))
     claude = next(((t, s) for s in summen if (t := berichtigt(teile, s, alle))), None) if teile else None
     claude = claude if claude and vollstaendig(claude[0], r, zeilen) else None
@@ -286,6 +325,8 @@ def lies(text, teile=(), sicher=False):
         ergebnis = aus_claude if sicher or not aus_claude.wert else Ergebnis(grund=UNSICHER)
     elif not regel and any(p.art in ZAEHLT for p in teile):
         ergebnis = Ergebnis(grund=ERGIBT_NICHT)
+    if ergebnis.wert and offen and not (einig and aus_claude.wert):
+        ergebnis = Ergebnis(grund=IM_PREIS)
     if (ergebnis.wert or ergebnis.grund) and mit_material(zeilen):
         return Ergebnis(grund=BEIDES)
     if ergebnis.wert and not passt_zum_genannten(ergebnis, r, zeilen):

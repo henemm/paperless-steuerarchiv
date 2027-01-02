@@ -77,7 +77,7 @@ ANDERES = re.compile(r"^\W*(?:(?:unser|ihr|das)\s)?(?:\w*angebot|a n g e b o t|k
 ZURUECK = re.compile(r"^\W*(?:gutschrift|storno|stornorechnung|rechnungs-?korrektur|korrektur-?rechnung)\b", re.I)
 UNGUELTIG = re.compile(
     r"lohnsteuerbescheinigung|(?:ist|dies) keine rechnung|^\W*pro-?\s?forma|^\W*storniert\b|\bstorno (?:zu|der|von)\b|\bgutschrift\s*(?:$|-?\s?(?:nr|nummer)\b)", re.I)
-TEIL = re.compile(r"\babschl(?:ag|äge)|\banzahlung|\ba[- ]?[kc]onto\b|\b(?:teil|zwischen)-?rechnung|\bvorauszahlung|\bvorschuss", re.I)
+TEIL = re.compile(r"\babschl(?:ag|äge)|\banzahlung|\ba[- ]?[kc]onto\b|\b(?:teil|zwischen)-?(?:zahlungs|leistungs)?-?rechnung|\bvorauszahlung|\bvorschuss", re.I)
 ABZUG = re.compile(
     rf"\babz(?:üglich|ügl|gl)\b|\b(?:erhaltene|geleistete|bereits|gezahlte|bezahlte)|zahlung\w* erhalten|[-–—]\s*(?:€|EUR)?\s*{BETRAG.pattern}|{BETRAG.pattern}\s*(?:€|EUR)?\s*[-–—]", re.I)
 SCHLUSS = re.compile(r"^\W*(?:schluss|end)-?rechnung\b(?!.*(?:\.$|folgt))", re.I)
