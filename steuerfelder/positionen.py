@@ -46,10 +46,13 @@ MIT_MATERIAL = re.compile(
 # Nennt der Beleg Ware, aber keine Position, steckt sie vielleicht im Preis. Ausgenommen sind nur Zeilen, die ganz aus einer der bekannten
 # Angaben bestehen: Datum und Nummer der Lieferung, Geschäftsbedingungen, Kontakt und Rücknahme für Ersatzteile, ein leerer Tabellenkopf.
 NENNT_WARE = re.compile(rf"{TEILE}|liefer", re.I)
+# Die Texterkennung zerreißt Wörter und verliest Umlaute: Zwischen zwei Buchstaben darf Platz sein, für einen Umlaut steht irgendein Zeichen.
+verlesbar = lambda satz: r"\s*".join(r"\w" if b in "äöü" else b for b in satz.replace(" ", ""))  # noqa: E731
 OHNE_WARE = re.compile(
-    r"(?:(?:(?:leistungs|liefer)-?\s?(?:und|u\.|&|/)\s?)?-?(?:liefer|leistungs|rechnungs|kunden|auftrags)\w*[\s-]?(?:datum|nummer|nr\.?)\s*:?\s*(?:\d{1,2}\.\s?\d{1,2}\.(?:\s?\d{2,4})?|\d+|(?:=|entspricht|ist gleich)\s(?:dem )?rechnungsdatum)[\s,;.]*)+"
+    r"(?:(?:(?:leistungs|liefer)-?\s?(?:und|u\.|&|/)\s?)?-?(?:liefer(?:ungs|anten|schein)?|leistungs|rechnungs|kunden|auftrags)[\s-]?(?:datum|nummer|nr\.?)\s*:?\s*(?:\d{1,2}\.\s?\d{1,2}\.(?:\s?\d{2,4})?|\d+|(?:=|entspricht|ist gleich)\s(?:dem )?rechnungsdatum)[\s,;.]*)+"
     r"|es gelten unsere (?:ihnen bekannten )?liefer(?:ungs)?-? und zahlungsbedingungen\W*"
-    r"|e?rsatzteile\W+(?:tel\.?\s*)?0\d{2,}\W?\d{3,}\s+\S+@\S+|ersatzteile k[öo]nnen nur in aus.*|material bezeichnung menge einzelpreis(?: \w+)?", re.I)
+    r"|e?rsatzteile\W+(?:tel\.?\s*)?0\d{2,}\W?\d{3,}\s+\S+@\S+|material bezeichnung menge einzelpreis(?: gesamtpreis| n?ett?o)?"
+    rf"|{verlesbar('ersatzteile können nur in ausnahmefällen')}\s*(?:{verlesbar('und unter abzug einer bearbeitungsgebühr')}\s*)?{verlesbar('zurückgenommen werden')}\W*", re.I)
 INKLUSIVE = re.compile(r"\b(?:(?:inkl|incl|einschl)\w*\.?|samt|nebst|mit|plus|und|u\.)$", re.I)
 # Ein Satz darüber, was im Preis steckt. Nennt er mehr als HARMLOS, kann es eine Ware sein.
 STECKT_DRIN = re.compile(

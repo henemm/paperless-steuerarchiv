@@ -447,10 +447,16 @@ for was, text, claude, soll in (
     *((f"auch nach Stunden abgerechnet sperrt jeder Satz zum Material: {z!r}", ANFAHRT + "\n" + z, None, None) for z in (
         "Material im Stundenlohn.", "Das Material steckt im Stundenlohn.", "Material ist im Stundensatz schon drin.", "Das Material\nist Teil der Arbeitszeit.", "Material wird nicht\ngesondert berechnet.", "Ersatzteile können nur kostenlos im Rahmen der Arbeitszeit gestellt werden.",
         "Material berechnen wir nicht gesondert.", "Material wurde nicht in Rechnung gestellt.", "Für Material entstehen keine Mehrkosten.", "Die Stundensätze decken auch das Material.")),
+    *((f"hinter einer bekannten Angabe steht noch etwas: {z!r}", text, None, None) for z in (
+        "Ersatzteile können nur in aus Kulanz zurück. Material 1 Haustür Eiche", "Ersatzteile können nur in Ausnahmefällen zurückgenommen werden. Material 1 Haustür Eiche", "Ersatzteile können nur in Ausnahmefällen zurückgenommen werden. Kleinteile frei",
+        "Material Bezeichnung Menge Einzelpreis Haustür") for text in (PAUSCHAL.replace("\nPos.", f"\n{z}\nPos.", 1), ANFAHRT + "\n" + z)),
+    *((f"hinter einer bekannten Angabe steht noch eine Lieferung: {z!r}", PAUSCHAL.replace("\nPos.", f"\n{z}\nPos.", 1), None, None) for z in (
+        "Ersatzteile können nur in ausreichender Form. Lieferung einer Wärmepumpe", "Ersatzteile können nur in Ausnahmefällen zurückgenommen werden. Lieferung einer Wärmepumpe", "Lieferpumpennummer 5", "Kundenhaustürnummer 5 Lieferdatum 03.04.2031")),
     *((f"im Stundensatz steckt etwas Unbekanntes: {z!r}", ANFAHRT + "\n" + z, None, None) for z in (
         "Materia1 im Stundensatz", "Mate-\nrial im Stundensatz", "Im Stundensatz: Ersatz-\nteile", "Ersatz- und Verschleißteile im Stundensatz", "Verbrauchsstoffe im Stundensatz", "Im Stundenlohn steckt auch das Silikon.", "Dübel sind in den Stundensätzen dabei")),
     *((f"Ersatzteile im Kleingedruckten sperren nicht: {z!r}", ANFAHRT + "\n" + z, None, "178.50") for z in (
-        "Ersatzteile 0555-12345 teile@example.org", "rsatzteile 0555-12345 ersatzteile@example.org", "Ersatzteile können nur in Ausnahmefällen zurückgenommen werden.", "Material Bezeichnung Menge Einzelpreis Gesamtpreis")),
+        "Ersatzteile 0555-12345 teile@example.org", "rsatzteile 0555-12345 ersatzteile@example.org", "Ersatzteile können nur in Ausnahmefällen zurückgenommen werden.",
+        "Ersatzteile konnen nur in Aus nah mef all en und unt er Abz ug ein er Bea rbe itu ngs geb ihr zur ick gen omm enw erd en", "Material Bezeichnung Menge Einzelpreis eto", "Material Bezeichnung Menge Einzelpreis Gesamtpreis")),
     *((f"die Ware steht gleich hinter der Floskel: {z!r}", text, None, None) for z in (
         "Leistung und Lieferung einer Wärmepumpe", "Leistung und Lieferung Haustür Eiche", "Leistung und Lieferungen von drei Heizkörpern", "Leistung/Lieferung Markise 3 x 2 m", "Leistungen und Lieferung: 1 Haustür",
         "Leistungs- und Lieferung Umwälzpumpe", "Leistung u. Lieferung der Haustür", "Lieferung und Leistung:\nHaustür Eiche", "Lieferung und Leistung\nHaustür Eiche", "Lieferung und Leistung: 1 Haustür", "Lieferung und Leistung - Haustür Eiche",
