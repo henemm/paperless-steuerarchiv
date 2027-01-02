@@ -419,6 +419,26 @@ for was, text, claude in (
 ):
     pruefe(f"Positionen, leer: {was}", positionen.lies(text, *(claude or ((), False))).wert, None)
 
+# Was über der Liste oder im Kleingedruckten steht: Material in der Pauschale sperrt, Steuer und Gewährleistung nicht.
+MONTAGE = ja(("Montage pauschal", "300.00", "arbeit"))
+GETRENNT = KOPF + "1 Arbeitszeit Monteur 2,00 Std 60,00 120,00\n2 Anfahrtpauschale 1 30,00 30,00\n3 Material 50,00 50,00" + STEUER.format("200,00", "38,00", "238,00")
+for was, text, claude, soll in (
+    *((f"Material steckt in der Pauschale: {z!r}", PAUSCHAL + "\n" + z, claude, None) for claude in (None, MONTAGE) for z in (
+        "Pauschalpreis für Material und Montage.", "Material und Lohn pauschal wie vereinbart.", "Material- und Lohnkosten als Festpreis.", "Für Material und Arbeitszeit berechnen wir pauschal 357,00 EUR.",
+        "Das Material ist Teil der Pauschale.", "Die Pauschale deckt auch das Material ab.", "Material wird nicht gesondert berechnet.", "Kleinteile ohne Berechnung.")),
+    *((f"der Betreff nennt die Lieferung: {z!r}", PAUSCHAL.replace("\nPos.", f"\n{z}\nPos.", 1), claude, None) for claude in (None, MONTAGE) for z in (
+        "Lieferung und Montage einer neuen Umwälzpumpe", "Liefern und Einbauen einer Haustür", "Montage und Lieferung einer Markise", "Erneuerung der Haustür, Material und Montage zum Festpreis", "Für Material und Arbeit berechnen wir pauschal:")),
+    *((f"gewöhnliches Kleingedrucktes sperrt nicht: {z!r}", GETRENNT + "\n" + z, None, "178.50") for z in (
+        "Der Rechnungsbetrag enthält 19 % MwSt.", "Der Rechnungsbetrag enthält 38,00 EUR Mehrwertsteuer.", "In unseren Preisen ist die gesetzliche Mehrwertsteuer enthalten.", "Im Rechnungsbetrag ist die Mehrwertsteuer bereits enthalten.",
+        "Unsere Leistungen beinhalten eine Gewährleistung von 2 Jahren.", "Es gelten unsere AGB einschließlich Eigentumsvorbehalt.", "Der in der Rechnung enthaltene Lohnanteil ist nach § 35a EStG absetzbar.")),
+    *((f"eine übliche Floskel zur Lieferung sperrt nicht: {z!r}", PAUSCHAL.replace("\nPos.", f"\n{z}\nPos.", 1), None, "357.00") for z in (
+        "Lieferung und Leistung: Februar", "Liefer- und Leistungsdatum: 03.02.", "Für Lieferungen und Leistungen gelten unsere AGB.", "Wir danken für Ihren Auftrag und liefern gern wieder.")),
+    ("der Betreff nennt die Lieferung, und das Material steht getrennt", GETRENNT.replace("\nPos.", "\nLieferung und Montage einer Umwälzpumpe\nPos.", 1), None, "178.50"),
+    *((f"neben der Steuer steckt Ware im Preis: {z!r}", PAUSCHAL + "\n" + z, None, None) for z in ("Der Preis enthält die Pumpe und 19 % MwSt.", "Im Preis sind Pumpe und Mehrwertsteuer enthalten.", "Die Pauschale enthält eine Umwälzpumpe.")),
+    *((f"so heißt der Lohnanteil auch: {z!r}", NUR_ARBEIT + "\n" + z, None, None) for z in ("Personalkosten: 100,00 EUR", "Dienstleistungsanteil: 100,00 EUR", "Steuerlich berücksichtigungsfähig: 100,00 EUR")),
+):
+    pruefe(f"Positionen, {was}", positionen.lies(text, *(claude or ((), False))).wert, soll and D(soll))
+
 # So steht es am Beleg. Die Ausschlüsse gelten weiter, auch wenn Claude Positionen nennt.
 CLAUDE = roh(("Arbeitszeit Monteur", "120.00", "arbeit"), ("Türgriff Messing", "50.00", "material"))
 STUNDEN = roh(("Facharbeiterstunden", "120.00", "arbeit"), ("Helferstunden", "80.00", "arbeit"))

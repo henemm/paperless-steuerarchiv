@@ -41,21 +41,26 @@ DANEBEN = re.compile(
 VERBUNDEN = re.compile(r",(?!\s*(?:für jede\w* (?:volle\w* und )?angefangene|\d+ ?mal\b))|(?:\bund\b|\bu\.|[+&])(?!\s*(?:(?:an|ab)?fahrt|angefangene|innen|außen))", re.I)
 TEILE = r"(?:material|ersatzteil|kleinteil)"
 MIT_MATERIAL = re.compile(
-    rf"(?=.*{TEILE}).*(?:\b(?:inkl|incl|einschl|samt|nebst|mit|plus)\b|\b(?:inklusiv|inclusiv|einschließ|beinhalt|umfass|enth[aä]lt|inbegriffen|abgegolten|eingerechnet|einkalkuliert|einbezogen|berücksichtigt)|\bim \w*(?:preis|pauschale)\b)"
-    rf"|\b(?:arbeit|lohn|montage)\w*-?\s*(?:pauschale?\s*)?(?:und|u\.|&|\+|/)\s*\w*{TEILE}", re.I)
+    rf"(?=.*{TEILE}).*(?:\b(?:inkl|incl|einschl|samt|nebst|mit|plus)\b|\b(?:inklusiv|inclusiv|einschließ|beinhalt|umfass|enth[aä]lt|inbegriffen|abgegolten|eingerechnet|einkalkuliert|einbezogen|berücksichtigt|teil de[rs]\b|deckt|abgedeckt|kostenlos|kostenfrei)|\bim \w*(?:preis|pauschale)\b|\b(?:nicht|ohne) (?:\w+ )?(?:berechn|aufpreis|mehrpreis))"
+    rf"|\b(?:arbeit|lohn|montage)\w*-?\s*(?:pauschale?\s*)?(?:und|u\.|&|\+|/)\s*\w*{TEILE}|{TEILE}\w*-?\s*(?:und|u\.|&|\+|/)\s*(?:\w+\s)?(?:arbeit|lohn|montage|einbau)", re.I)
+# So nennt ein Betreff Ware und Arbeit zusammen. Sperrt nur, wenn keine Position die Ware nennt.
+LIEFERUNG = re.compile(r"\bliefer(?:ung|n)\s*(?:und|u\.|&|\+|/|,)\s*(?!leistung)\w|\b(?:montage|montieren|einbau\w*|aufbau\w*|installation|verlegung|anschluss)\s*(?:und|u\.|&|\+|/|,)\s*(?:an)?liefer(?:ung|n)\b", re.I)
 INKLUSIVE = re.compile(r"\b(?:(?:inkl|incl|einschl)\w*\.?|samt|nebst|mit|plus|und|u\.)$", re.I)
 # Ein Satz darüber, was im Preis steckt. Nennt er mehr als HARMLOS, kann es eine Ware sein.
 STECKT_DRIN = re.compile(
     r"\b(?:inkl|incl|einschl|samt\b|nebst\b|enth[aä]lt|inbegriffen|eingerechnet|einkalkuliert|einbezogen|berücksichtigt|abgegolten|beinhalt|umfass)|\b(?:im|in der) \w*(?:preis|pauschale)\b", re.I)
 HARMLOS = re.compile(
     rf"{NEUTRAL.pattern}|{lohn.WORTE.pattern}|(?:inkl|incl|einschl|inbegriffen|eingerechnet|einkalkuliert|einbezogen|berücksichtigt|abgegolten|beinhalt|umfass)\w*|samt|nebst|alle[rn]?|bereits|schon|jeweils|werden|wurden?"
-    r"|\w*(?:preise?n?|pauschalen?|stunden?|zeit(?:en)?)|arbeits\w+|lohn\w*|montage\w*|verstehen|sich|sie|ihre[rn]?", re.I)
-MIT_STEUER = re.compile(rf"\b(?:inkl|incl|einschl|mit)\w*\.?\s*(?:der\s|ges\w*\.?\s)?(?:\d+(?:,\d+)?\s*%\s*)?{lohn.STEUER}", re.I)
+    r"|\w*(?:preise?n?|pauschalen?|stunden?|zeit(?:en)?)|arbeits\w+|lohn\w*|montage\w*|verstehen|sich|sie|ihre[rn]?"
+    r"|im|in|ist|sind|de[rsmn]|die|das|es|eine[rn]?|von|unsere\w*|gesetzlich\w*|(?:rechnungs|gesamt|end)betrag|rechnung|leistung(?:en)?|enthalten\w*|gewährleistung|garantie|jahre?n?|gelten|agb|eigentumsvorbehalt|35a|a|estg|absetzbar", re.I)
+MIT_STEUER = re.compile(
+    rf"\b(?:inkl|incl|einschl|mit|enth[aä]lt|beinhaltet)\w*\.?\s*(?:(?:der|die|ges\w*\.?)\s)*(?:{lohn.GELD}\s*)?(?:\d+(?:,\d+)?\s*%\s*)?{lohn.STEUER}"
+    rf"|{lohn.STEUER}\.?\s*(?:(?:ist|bereits|schon|von \d+ ?%)\s)*(?:enthalten|inbegriffen|eingerechnet|berücksichtigt)", re.I)
 
 # Nennt die Rechnung den Lohnanteil doch selbst, muss er zu den Positionen passen. Was nur nach Lohn klingt, kann auch eine Position sein.
 GENANNT = re.compile(
-    r"lohn(?:kosten)?-?anteil|arbeits-?(?:anteil|leistung)|montage-?anteil|anteil\w*\W+(?:\w+\W+)?(?:arbeit|lohn|montage)|haushaltsnah|absetzbar|\b35\s?a\b|begünstigt|(?=.*\b(?:enthalten|darin|davon)).*(?:lohn|arbeits)", re.I)
-NACH_LOHN = re.compile(r"lohn|arbeits-?(?:kosten|wert|aufwand)|handwerkerleistung", re.I)
+    r"lohn(?:kosten)?-?anteil|arbeits-?(?:anteil|leistung)|montage-?anteil|anteil\w*\W+(?:\w+\W+)?(?:arbeit|lohn|montage)|haushaltsnah|absetzbar|dienstleistungs-?anteil|berücksichtigungsfähig|\b35\s?a\b|begünstigt|(?=.*\b(?:enthalten|darin|davon)).*(?:lohn|arbeits)", re.I)
+NACH_LOHN = re.compile(r"lohn|personal-?kosten|arbeits-?(?:kosten|wert|aufwand)|handwerkerleistung", re.I)
 VOLLE = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,7})(?:[.,][-–—]{1,2}(?!\w)|\s*(?:€|EUR(?:O)?\b))|(?:€|\bEURO?\b)\s*(\d{1,3}(?:\.\d{3})+|\d{1,7})(?![.,]?\d)", re.I)
 # Was im Gesetz steht, sagt nichts über diese Rechnung. Die 20 % gehören nur dazu, wenn der Satz vom Absetzen spricht.
 ABSETZEN = re.compile(r"absetz|geltend|ermäßig|abzieh|abzug|erstatt|anrechn", re.I)
@@ -326,6 +331,8 @@ def lies(text, teile=(), sicher=False):
     elif not regel and any(p.art in ZAEHLT for p in teile):
         ergebnis = Ergebnis(grund=ERGIBT_NICHT)
     if ergebnis.wert and offen and not (einig and aus_claude.wert):
+        ergebnis = Ergebnis(grund=IM_PREIS)
+    if ergebnis.wert and all(p.art in ZAEHLT for p in ergebnis.teile) and any(LIEFERUNG.search(z) for z in zeilen):
         ergebnis = Ergebnis(grund=IM_PREIS)
     if (ergebnis.wert or ergebnis.grund) and mit_material(zeilen):
         return Ergebnis(grund=BEIDES)
