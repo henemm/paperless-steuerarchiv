@@ -16,7 +16,7 @@ from django.db import transaction
 
 from documents.models import CustomFieldInstance, Document, Note
 from paperless.config import AIConfig
-from steuerarchiv_steuerfelder import apps, pruefen
+from steuerarchiv_steuerfelder import apps, lohn, pruefen
 
 # Ohne den Wortlaut, denn der könnte aus einem Beleg stammen. Eigene Meldungen gibt Paperless vorher aus.
 sys.excepthook = lambda art, *_: print(f"LOHNANTEIL: Gescheitert ({art.__name__})", file=sys.stderr)
@@ -26,6 +26,7 @@ GENANNT = {int(nummer) for nummer in os.environ.get("LOHNANTEIL_BELEGE", "").spl
 LOHN, FACH = pruefen.LOHN, pruefen.FACH
 ANFANG = f"Nachtrag: {LOHN} "
 WERT = re.compile(rf"{ANFANG}([\d.]+,\d\d) €")
+GELEERT = re.compile(rf"{ANFANG}geleert, vorher ([\d.]+,\d\d) €")
 # So viele Störungen hintereinander liegen nicht mehr am einzelnen Beleg.
 STOERUNGEN = 3
 GESTOERT = "offen, Claude war nicht erreichbar"
@@ -55,6 +56,10 @@ def geleert(zeile):
     return any((angaben or {}).get(spalte, [None])[-1] == "None" for angaben in verlauf)
 
 
+def betrag(treffer):
+    return treffer and treffer[1].replace(".", "").replace(",", ".")
+
+
 def offen(nummer):
     """Der Beleg mit seinen Feldern, und der Grund, falls er bleibt, wie er ist."""
     beleg, zeilen, zeile, geprueft = sieh_an(nummer)
@@ -67,6 +72,8 @@ def offen(nummer):
         grund = "hat schon einen Lohnanteil, bleibt"
     elif geprueft:
         grund = "geprüft, bleibt"
+    elif (notiz := notizen(document=nummer, deleted_at__isnull=True).first()) and GELEERT.match(notiz.note):
+        grund = "auf Auftrag geleert, bleibt"
     elif nummer not in GENANNT and notizen(document=nummer).exists():
         grund = "schon gelesen oder zurückgenommen, bleibt"
     elif von_hand(beleg, zeilen):
@@ -126,25 +133,55 @@ def trage_ein(nummer, gestoert):
 
 
 @transaction.atomic
+def leere(nummer):
+    """Nimmt einer Übersicht oder mehreren Rechnungen in einem Beleg den Lohnanteil. Der alte Wert steht in der Notiz, zuruecknehmen trägt ihn wieder ein."""
+    beleg, zeilen, zeile, geprueft = sieh_an(nummer)
+    if beleg is None:
+        return "nicht im Archiv"
+    if not (zeile and zeile.value):
+        return "ohne Lohnanteil, bleibt"
+    if geprueft:
+        return "geprüft, bleibt"
+    if von_hand(beleg, zeilen):
+        return "von Hand eingetragen, bleibt"
+    if notizen(document=nummer, note__regex=WERT.pattern, deleted_at__isnull=True).exists():
+        return "vom Nachtrag eingetragen, dafür gibt es zuruecknehmen, bleibt"
+    grund = lohn.ausschluss(lohn.aufgeteilt(beleg.get_effective_content() or ""))
+    if grund not in (lohn.MEHRERE, lohn.UEBERSICHT):
+        return "weder Übersicht noch mehrere Rechnungen, bleibt"
+    alt = pruefen.zeige(LOHN, apps.lesbar(zeile))
+    setze(zeile, None)
+    loesche(nummer)
+    Note.objects.create(document=beleg, note=f"{ANFANG}geleert, vorher {alt}: {grund}.")
+    beleg.save(update_fields=["modified"])
+    return "geleert, der alte Wert steht als Notiz am Beleg"
+
+
+def setze(zeile, wert):
+    spalte = CustomFieldInstance.get_value_field_name(zeile.field.data_type)
+    setattr(zeile, spalte, wert)
+    zeile.save(update_fields=[spalte])
+
+
+@transaction.atomic
 def nimm_zurueck(nummer):
     beleg, zeilen, zeile, geprueft = sieh_an(nummer)
     notiz = notizen(document=nummer).first() if beleg else None
     if notiz is None:
         return "nichts nachgetragen, bleibt" if beleg else "nicht im Archiv"
-    wert = WERT.match(notiz.note)
-    eigener = wert and zeile and zeile.value and apps.lesbar(zeile) == wert[1].replace(".", "").replace(",", ".") and not von_hand(beleg, zeilen)
-    # Hat ein Mensch die Notiz gelöscht, leert nur ein ausdrücklicher Auftrag den Wert.
+    wert, vorher = betrag(WERT.match(notiz.note)), betrag(GELEERT.match(notiz.note))
+    steht = apps.lesbar(zeile) if zeile and zeile.value else None
+    eigener = (wert or vorher) and zeile and steht == wert and not von_hand(beleg, zeilen)
+    # Hat ein Mensch die Notiz gelöscht, ändert nur ein ausdrücklicher Auftrag den Wert.
     if notiz.deleted_at is not None and not (eigener and nummer in GENANNT):
-        return "Notiz gelöscht, der Wert steht noch da, bleibt" if eigener else "schon zurückgenommen, bleibt"
+        return "Notiz gelöscht, der Lohnanteil bleibt" if eigener else "schon zurückgenommen, bleibt"
     if geprueft:
         return "geprüft, bleibt"
     if eigener:
-        spalte = CustomFieldInstance.get_value_field_name(zeile.field.data_type)
-        setattr(zeile, spalte, None)
-        zeile.save(update_fields=[spalte])
+        setze(zeile, vorher and f"EUR{vorher}")
     loesche(nummer)
     beleg.save(update_fields=["modified"])
-    return "zurückgenommen" if eigener or not wert else "nur die Notiz zurückgenommen, der Lohnanteil ist seither geändert"
+    return "zurückgenommen" if eigener or not (wert or vorher) else "nur die Notiz zurückgenommen, der Lohnanteil ist seither geändert"
 
 
 def laufe():
@@ -153,12 +190,12 @@ def laufe():
     alle = notizen().values_list("document", flat=True) if zurueck else Document.objects.filter(root_document__isnull=True).values_list("pk", flat=True)
     try:
         for nummer in sorted(GENANNT or set(alle)):
-            gruppe = nimm_zurueck(nummer) if zurueck else trage_ein(nummer, gestoert)
+            gruppe = nimm_zurueck(nummer) if zurueck else leere(nummer) if MODUS == "leeren" else trage_ein(nummer, gestoert)
             gruppen[gruppe].append(nummer)
             if MODUS != "zeigen" and not gruppe.endswith("bleibt"):
                 # Der Lauf dauert, deshalb gleich.
                 print(f"Beleg {nummer}: {gruppe}", flush=True)
-            if gruppe.startswith(("eingetragen", "bleibt leer", "zurückgenommen", "nur die Notiz")):
+            if gruppe.startswith(("eingetragen", "bleibt leer", "zurückgenommen", "nur die Notiz", "geleert")):
                 apps.mache_sichtbar(nummer)
             if len(gestoert) == STOERUNGEN:
                 raise CommandError("Claude ist nicht erreichbar, angehalten. Ein neuer Aufruf macht dort weiter")
