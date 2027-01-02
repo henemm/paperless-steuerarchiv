@@ -41,10 +41,13 @@ DANEBEN = re.compile(
 VERBUNDEN = re.compile(r",(?!\s*(?:für jede\w* (?:volle\w* und )?angefangene|\d+ ?mal\b))|(?:\bund\b|\bu\.|[+&])(?!\s*(?:(?:an|ab)?fahrt|angefangene|innen|außen))", re.I)
 TEILE = r"(?:material|ersatzteil|kleinteil)"
 MIT_MATERIAL = re.compile(
-    rf"(?=.*{TEILE}).*(?:\b(?:inkl|incl|einschl|samt|nebst|mit|plus)\b|\b(?:inklusiv|inclusiv|einschließ|beinhalt|umfass|enth[aä]lt|inbegriffen|abgegolten|eingerechnet|einkalkuliert|einbezogen|berücksichtigt|teil de[rs]\b|deckt|abgedeckt|kostenlos|kostenfrei)|\bim \w*(?:preis|pauschale)\b|\b(?:nicht|ohne) (?:\w+ )?(?:berechn|aufpreis|mehrpreis))"
-    rf"|\b(?:arbeit|lohn|montage)\w*-?\s*(?:pauschale?\s*)?(?:und|u\.|&|\+|/)\s*\w*{TEILE}|{TEILE}\w*-?\s*(?:und|u\.|&|\+|/)\s*(?:\w+\s)?(?:arbeit|lohn|montage|einbau)", re.I)
-# So nennt ein Betreff Ware und Arbeit zusammen. Sperrt nur, wenn keine Position die Ware nennt.
-LIEFERUNG = re.compile(r"\bliefer(?:ung|n)\s*(?:und|u\.|&|\+|/|,)\s*(?!leistung)\w|\b(?:montage|montieren|einbau\w*|aufbau\w*|installation|verlegung|anschluss)\s*(?:und|u\.|&|\+|/|,)\s*(?:an)?liefer(?:ung|n)\b", re.I)
+    rf"(?=.*{TEILE}).*(?:\b(?:inkl|incl|einschl|samt|nebst|mit|plus)\b|\b(?:inklusiv|inclusiv|einschließ|beinhalt|umfass|enth[aä]lt|inbegriffen|abgegolten|eingerechnet|einkalkuliert|einbezogen|berücksichtigt)|\bim \w*(?:preis|pauschale)\b)"
+    rf"|\b(?:arbeit|lohn|montage)\w*-?\s*(?:pauschale?\s*)?(?:und|u\.|&|\+|/)\s*\w*{TEILE}", re.I)
+# Nennt der Beleg Ware, aber keine Position, steckt sie vielleicht in einer Pauschale. Was nach Lieferung klingt, aber keine nennt, ist die FLOSKEL, ebenso eine Zeile mit Telefon oder Mail.
+NENNT_WARE = re.compile(rf"{TEILE}|liefer", re.I)
+FLOSKEL = re.compile(
+    r"\bliefer(?:ung(?:en)?)?-?\s*(?:und|u\.|&|/)\s*(?:leistung|zahlung|rechnung|ausführung)\w*|\bliefer-?(?:datum|schein|nummer|nr|anschrift|adresse|zeit|termin|bedingung|monat|tag)\w*"
+    r"|\b(?:bei|nach|ab|vor) lieferung\b|\bliefern gern|\bgelieferte\w* (?:ware|gegenst)\w*|^.*(?:@|\b0\d{2,}\W?\d{3}).*", re.I)
 INKLUSIVE = re.compile(r"\b(?:(?:inkl|incl|einschl)\w*\.?|samt|nebst|mit|plus|und|u\.)$", re.I)
 # Ein Satz darüber, was im Preis steckt. Nennt er mehr als HARMLOS, kann es eine Ware sein.
 STECKT_DRIN = re.compile(
@@ -52,10 +55,8 @@ STECKT_DRIN = re.compile(
 HARMLOS = re.compile(
     rf"{NEUTRAL.pattern}|{lohn.WORTE.pattern}|(?:inkl|incl|einschl|inbegriffen|eingerechnet|einkalkuliert|einbezogen|berücksichtigt|abgegolten|beinhalt|umfass)\w*|samt|nebst|alle[rn]?|bereits|schon|jeweils|werden|wurden?"
     r"|\w*(?:preise?n?|pauschalen?|stunden?|zeit(?:en)?)|arbeits\w+|lohn\w*|montage\w*|verstehen|sich|sie|ihre[rn]?"
-    r"|im|in|ist|sind|de[rsmn]|die|das|es|eine[rn]?|von|unsere\w*|gesetzlich\w*|(?:rechnungs|gesamt|end)betrag|rechnung|leistung(?:en)?|enthalten\w*|gewährleistung|garantie|jahre?n?|gelten|agb|eigentumsvorbehalt|35a|a|estg|absetzbar", re.I)
-MIT_STEUER = re.compile(
-    rf"\b(?:inkl|incl|einschl|mit|enth[aä]lt|beinhaltet)\w*\.?\s*(?:(?:der|die|ges\w*\.?)\s)*(?:{lohn.GELD}\s*)?(?:\d+(?:,\d+)?\s*%\s*)?{lohn.STEUER}"
-    rf"|{lohn.STEUER}\.?\s*(?:(?:ist|bereits|schon|von \d+ ?%)\s)*(?:enthalten|inbegriffen|eingerechnet|berücksichtigt)", re.I)
+    r"|im|in|ist|sind|de[rsmn]|die|das|es|eine[rn]?|von|unsere\w*|gesetzlich\w*|(?:rechnungs|gesamt|end)betrag|rechnung|leistung(?:en)?|enth[aä]lt\w*|mwst|mw|st|ust|umsatzsteuer|mehrwertsteuer|eur|gewährleistung|garantie|jahre?n?|gelten|agb|eigentumsvorbehalt|35a|a|estg|absetzbar", re.I)
+MIT_STEUER = re.compile(rf"\b(?:inkl|incl|einschl|mit)\w*\.?\s*(?:der\s|ges\w*\.?\s)?(?:\d+(?:,\d+)?\s*%\s*)?{lohn.STEUER}", re.I)
 
 # Nennt die Rechnung den Lohnanteil doch selbst, muss er zu den Positionen passen. Was nur nach Lohn klingt, kann auch eine Position sein.
 GENANNT = re.compile(
@@ -281,8 +282,14 @@ def zweifel(zeilen, summen):
     ende = max((n for n, z in enumerate(zeilen) if summen & set(geld(z))), default=0)
     if any(re.search(TEILE, z, re.I) and not geld(z) for n, z in enumerate(zeilen[:ende]) if n >= anfang and n not in koepfe):
         return True
-    paare = [f"{a} {b}" for a, b in zip(saetze, saetze[1:]) if STECKT_DRIN.search(a) and not a.endswith(".") and not geld(b)]
+    paare = [f"{a} {b}" for a, b in zip(saetze, saetze[1:]) if STECKT_DRIN.search(a) and not re.search(r"(?<!st)\.$", a, re.I) and not geld(b)]
     return any(STECKT_DRIN.search(z) and not all(HARMLOS.fullmatch(w) for w in re.findall(r"\w+", lohn.BETRAG.sub(" ", z))) for z in saetze + paare)
+
+
+def ware_in_pauschale(teile, zeilen):
+    """Nennt der Beleg Ware, aber keine Position, und steht die Arbeit nicht nach Zeit oder Fahrt da?"""
+    pauschal = any(not any(m.match(p.name) for m in (ZEIT, WEG, KEHREN)) for p in teile)
+    return pauschal and all(p.art in ZAEHLT for p in teile) and any(NENNT_WARE.search(FLOSKEL.sub(" ", z)) for z in zeilen)
 
 
 def werte_aus(teile, summe, r):
@@ -332,7 +339,7 @@ def lies(text, teile=(), sicher=False):
         ergebnis = Ergebnis(grund=ERGIBT_NICHT)
     if ergebnis.wert and offen and not (einig and aus_claude.wert):
         ergebnis = Ergebnis(grund=IM_PREIS)
-    if ergebnis.wert and all(p.art in ZAEHLT for p in ergebnis.teile) and any(LIEFERUNG.search(z) for z in zeilen):
+    if ergebnis.wert and ware_in_pauschale(ergebnis.teile, zeilen):
         ergebnis = Ergebnis(grund=IM_PREIS)
     if (ergebnis.wert or ergebnis.grund) and mit_material(zeilen):
         return Ergebnis(grund=BEIDES)
