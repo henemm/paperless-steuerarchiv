@@ -354,6 +354,8 @@ Sichere vorher. Der Text jedes dieser Belege geht dafür noch einmal an Anthropi
 
 `sudo scripts/lohnanteil.sh zuruecknehmen` leert alles wieder, was der Lauf gefüllt hat, und löscht seine Notizen; mit Nummern dahinter nur an diesen Belegen. Was du seither geändert oder geprüft hast, bleibt. Zurückgenommenes trägt der Lauf nur wieder ein, wenn du die Nummer nennst.
 
+Steht an einer Übersicht oder an einem Beleg mit mehreren Rechnungen ein Lohnanteil, zählt er womöglich doppelt. `sudo scripts/lohnanteil.sh leeren 12` leert ihn, nur mit Nummern, und die Notiz nennt den alten Wert: „Nachtrag: Lohnanteil geleert, vorher 1.300,50 €: mehrere Rechnungen in einem Beleg.“ Einzelne Rechnungen, Geprüftes und von Hand Eingetragenes bleiben. `zuruecknehmen` trägt den alten Wert wieder ein.
+
 ### Hinweis an Claude
 
 Liegt ein Beleg falsch oder weißt du etwas, das nicht auf ihm steht, schreibst du es in eigenen Worten in das Feld „Hinweis an Claude“, im Browser oder in der App am Telefon. Zum Beispiel: „Das war die Reparatur in der vermieteten Wohnung“. Nach dem Speichern liest Claude den Beleg mit deinem Hinweis, trägt die Werte ein und schreibt in das Feld „Antwort von Claude“, was es geändert hat, was vorher da stand und warum. Das dauert meist unter einer Minute.

@@ -4,15 +4,17 @@
 # bleibt. Gibt nur Belegnummern aus, keine Beträge. Aufruf, wenn nötig mit sudo:
 #   lohnanteil.sh zeigen         zählt, was die Regeln finden und warum nicht, ohne Claude zu fragen
 #   lohnanteil.sh eintragen      trägt es ein, ein Beleg nach dem anderen; vorher sichern
-#   lohnanteil.sh zuruecknehmen  leert, was eintragen gefüllt hat, und löscht dessen Notizen
+#   lohnanteil.sh leeren 12 …    leert den Lohnanteil einer Übersicht oder mehrerer Rechnungen in einem Beleg, nur mit
+#                                Nummern; der alte Wert steht danach als Notiz am Beleg
+#   lohnanteil.sh zuruecknehmen  leert, was eintragen gefüllt hat, füllt, was leeren geleert hat, und löscht die Notizen
 # Dahinter dürfen Belegnummern stehen: Dann geht es nur um diese, auch wenn sie schon gelesen oder zurückgenommen wurden.
 # Ein abgebrochener Lauf macht beim nächsten Aufruf dort weiter, wo er aufgehört hat. Zwei zugleich gibt es nicht.
 #   ARCHIV_CONTAINER  Name des Paperless-Containers, wenn er vom üblichen abweicht
 set -euo pipefail
 
 fehler() { echo "LOHNANTEIL: $*" >&2; exit 1; }
-AUFRUF="Aufruf: lohnanteil.sh zeigen | eintragen | zuruecknehmen [Belegnummer …]"
-case "${1:-}" in zeigen|eintragen|zuruecknehmen) ;; *) fehler "$AUFRUF" ;; esac
+AUFRUF="Aufruf: lohnanteil.sh zeigen | eintragen | zuruecknehmen [Belegnummer …], leeren Belegnummer …"
+case "${1:-}" in zeigen|eintragen|zuruecknehmen) ;; leeren) [ $# -gt 1 ] || fehler "$AUFRUF" ;; *) fehler "$AUFRUF" ;; esac
 for nummer in "${@:2}"; do [[ $nummer =~ ^[0-9]+$ ]] || fehler "$AUFRUF"; done
 CONTAINER=${ARCHIV_CONTAINER:-steuerarchiv-webserver-1}
 
