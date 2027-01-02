@@ -443,20 +443,26 @@ for was, text, claude, soll in (
         "Lieferung und Leistung einer neuen Umwälzpumpe", "Nach Lieferung der neuen Pumpe erfolgte der Einbau.", "Gelieferte Ware: Umwälzpumpe", "Neue Pumpe laut Lieferschein Nr. 5",
         "Lieferung und Montage neue Pumpe, Rückfragen Tel. 0151 2345678")),
     *((f"eine Floskel bleibt eine: {z!r}", PAUSCHAL.replace("\nPos.", f"\n{z}\nPos.", 1), None, "357.00") for z in (
-        "Lieferantennummer: 4711", "Leistung/Lieferung: März 2031", "Lieferung und Leistung: 03.02.", "Der Zeitpunkt der Lieferung entspricht dem Rechnungsdatum.", "Fragen zur Lieferung: Tel. 0151 2345678")),
+        "Lieferantennummer: 4711")),
     *((f"auch nach Stunden abgerechnet sperrt jeder Satz zum Material: {z!r}", ANFAHRT + "\n" + z, None, None) for z in (
-        "Material im Stundenlohn.", "Das Material steckt im Stundenlohn.", "Material ist im Stundensatz schon drin.", "Das Material\nist Teil der Arbeitszeit.", "Material wird nicht\ngesondert berechnet.",
+        "Material im Stundenlohn.", "Das Material steckt im Stundenlohn.", "Material ist im Stundensatz schon drin.", "Das Material\nist Teil der Arbeitszeit.", "Material wird nicht\ngesondert berechnet.", "Ersatzteile können nur kostenlos im Rahmen der Arbeitszeit gestellt werden.",
         "Material berechnen wir nicht gesondert.", "Material wurde nicht in Rechnung gestellt.", "Für Material entstehen keine Mehrkosten.", "Die Stundensätze decken auch das Material.")),
     *((f"Ersatzteile im Kleingedruckten sperren nicht: {z!r}", ANFAHRT + "\n" + z, None, "178.50") for z in (
         "Ersatzteile 0555-12345 teile@example.org", "rsatzteile 0555-12345 ersatzteile@example.org", "Ersatzteile können nur in Ausnahmefällen zurückgenommen werden.", "Material Bezeichnung Menge Einzelpreis Gesamtpreis")),
     *((f"die Ware steht gleich hinter der Floskel: {z!r}", text, None, None) for z in (
         "Leistung und Lieferung einer Wärmepumpe", "Leistung und Lieferung Haustür Eiche", "Leistung und Lieferungen von drei Heizkörpern", "Leistung/Lieferung Markise 3 x 2 m", "Leistungen und Lieferung: 1 Haustür",
         "Leistungs- und Lieferung Umwälzpumpe", "Leistung u. Lieferung der Haustür", "Lieferung und Leistung:\nHaustür Eiche", "Lieferung und Leistung\nHaustür Eiche", "Lieferung und Leistung: 1 Haustür", "Lieferung und Leistung - Haustür Eiche",
-        "Lieferung und Leistung: Novoferm Garagentor", "Lieferung und Leistung: im Bad Waschtisch", "Lieferung und Leistung: 03.04.2031 Haustür Eiche", "Vor Lieferung der Haustür wurde ausgemessen.", "Lieferung Haustür Eiche, Tel. 0151 2345678")
+        "Lieferung und Leistung: Novoferm Garagentor", "Lieferung und Leistung: im Bad Waschtisch", "Lieferung und Leistung: 03.04.2031 Haustür Eiche", "Lieferung und Leistung am 03.04.2031\n1 Haustür Eiche", "Lieferung und Ausführung: 03.04.2031\nHaustür Eiche",
+        "Für die Lieferung und Ausführung stellen wir Ihnen in Rechnung: Haustür Eiche", "Für Lieferung und Leistung stellen wir Ihnen für die Haustür in Rechnung:", "Fragen zur Lieferung: Haustür Eiche", "Material Bezeichnung Wärmepumpe",
+        "Lieferdatum: 03.04.2031 Haustür Eiche", "Lieferschein Nr. 5 Haustür Eiche", "Vor Lieferung der Haustür wurde ausgemessen.", "Lieferung Haustür Eiche, Tel. 0151 2345678")
         for text in (PAUSCHAL.replace("\nPos.", f"\n{z}\nPos.", 1), PAUSCHAL + "\n" + z)),
-    *((f"Datum oder Geschäftsbedingung hinter der Floskel: {z!r}", PAUSCHAL.replace("\nPos.", f"\n{z}\nPos.", 1), None, "357.00") for z in (
-        "Leistung und Lieferung: 03.04.2031", "Lieferung und Ausführung: März 2031", "Lieferung und Leistung: KW 14", "Lieferung und Leistung vom 03.04. bis 05.04.2031", "Die Lieferung/Ausführung erfolgte am 03.04.2031.",
-        "Unsere Lieferungen/Leistungen stellen wir Ihnen wie folgt in Rechnung:", "Leistungs-/Lieferdatum: 03.04.2031")),
+    *((f"im Zweifel leer, auch wenn der Satz vielleicht nur eine Floskel ist: {z!r}", PAUSCHAL.replace("\nPos.", f"\n{z}\nPos.", 1), None, None) for z in (
+        "Leistung und Lieferung: 03.04.2031", "Leistung/Lieferung: März 2031", "Lieferung und Leistung: 03.02.", "Der Zeitpunkt der Lieferung entspricht dem Rechnungsdatum.", "Fragen zur Lieferung: Tel. 0151 2345678", "Lieferung und Leistung: Februar",
+        "Für Lieferungen und Leistungen gelten unsere AGB.", "Wir danken für Ihren Auftrag und liefern gern wieder.", "Zahlbar bei Lieferung, ohne Abzug.", "Die gelieferte Ware bleibt bis zur vollständigen Bezahlung unser Eigentum.", "Lieferanschrift: Musterweg 1",
+        "Lieferung und Ausführung: März 2031", "Lieferung und Leistung: KW 14", "Lieferung und Leistung vom 03.04. bis 05.04.2031", "Die Lieferung/Ausführung erfolgte am 03.04.2031.", "Unsere Lieferungen/Leistungen stellen wir Ihnen wie folgt in Rechnung:")),
+    *((f"die ganze Zeile ist eine bekannte Angabe ohne Ware: {z!r}", PAUSCHAL.replace("\nPos.", f"\n{z}\nPos.", 1), None, "357.00") for z in (
+        "Leistungs-/Lieferdatum: 03.04.2031", "Lieferdatum entspricht dem Rechnungsdatum", "Rechnungsdatum: 04.04.2031 Lieferdatum: 03.04.2031", "Lieferschein Nr. 5", "Ersatzteile 0555-12345 teile@example.org")),
+    *((f"keine bekannte Angabe: {z!r}", PAUSCHAL.replace("\nPos.", f"\n{z}\nPos.", 1), None, None) for z in ("Materialnummer: 4711", "Ersatzteile 0555-12345", "Ersatzteile 0555-12345 teile@example.org Haustür")),
     *((f"das Material steht getrennt: {z!r}", text, ja(("Arbeitszeit Monteur", "120.00", "arbeit"), ("Anfahrtpauschale", "30.00", "fahrt"), ("Material", "50.00", "material")), "178.50") for z in (
         "Für Material und Arbeitszeit berechnen wir:", "Für geliefertes Material und Arbeitszeit erlauben wir uns zu berechnen:", "Material und Lohn sind getrennt ausgewiesen.", "Anfahrt kostenlos ab dem zweiten Termin, Material separat.",
         "Die Anfahrt ist Teil der Arbeitszeit, Material extra.") for text in (GETRENNT + "\n" + z, GETRENNT.replace("\nPos.", f"\n{z}\nPos.", 1))),
@@ -464,8 +470,8 @@ for was, text, claude, soll in (
         "Der Rechnungsbetrag enthält 19 % MwSt.", "Der Rechnungsbetrag enthält 38,00 EUR Mehrwertsteuer.", "In unseren Preisen ist die gesetzliche Mehrwertsteuer enthalten.", "Im Rechnungsbetrag ist die Mehrwertsteuer bereits enthalten.",
         "Unsere Leistungen beinhalten eine Gewährleistung von 2 Jahren.", "Es gelten unsere AGB einschließlich Eigentumsvorbehalt.", "Der in der Rechnung enthaltene Lohnanteil ist nach § 35a EStG absetzbar.")),
     *((f"eine übliche Floskel zur Lieferung sperrt nicht: {z!r}", PAUSCHAL.replace("\nPos.", f"\n{z}\nPos.", 1), None, "357.00") for z in (
-        "Lieferung und Leistung: Februar", "Liefer- und Leistungsdatum: 03.02.", "Für Lieferungen und Leistungen gelten unsere AGB.", "Wir danken für Ihren Auftrag und liefern gern wieder.",
-        "Zahlbar bei Lieferung, ohne Abzug.", "Die gelieferte Ware bleibt bis zur vollständigen Bezahlung unser Eigentum.", "Es gelten unsere Liefer- und Zahlungsbedingungen.", "Lieferanschrift: Musterweg 1")),
+        "Liefer- und Leistungsdatum: 03.02.",
+        "Es gelten unsere Liefer- und Zahlungsbedingungen.")),
     ("der Betreff nennt die Lieferung, und das Material steht getrennt", GETRENNT.replace("\nPos.", "\nLieferung und Montage einer Umwälzpumpe\nPos.", 1), None, "178.50"),
     *((f"neben der Steuer steckt Ware im Preis: {z!r}", PAUSCHAL + "\n" + z, None, None) for z in ("Der Preis enthält die Pumpe und 19 % MwSt.", "Im Preis sind Pumpe und Mehrwertsteuer enthalten.", "Die Pauschale enthält eine Umwälzpumpe.",
         "Der Preis enthält 19 % MwSt sowie die neue Pumpe.", "Im Betrag sind die Pumpe und 19 % MwSt enthalten.", "Der Preis enthält die MwSt.\nund die neue Pumpe", "Der Preis enthält die MwSt\nund die neue Pumpe")),

@@ -43,16 +43,13 @@ TEILE = r"(?:material|ersatzteil|kleinteil)"
 MIT_MATERIAL = re.compile(
     rf"(?=.*{TEILE}).*(?:\b(?:inkl|incl|einschl|samt|nebst|mit|plus)\b|\b(?:inklusiv|inclusiv|einschließ|beinhalt|umfass|enth[aä]lt|inbegriffen|abgegolten|eingerechnet|einkalkuliert|einbezogen|berücksichtigt)|\bim \w*(?:preis|pauschale)\b)"
     rf"|\b(?:arbeit|lohn|montage)\w*-?\s*(?:pauschale?\s*)?(?:und|u\.|&|\+|/)\s*\w*{TEILE}", re.I)
-# Nennt der Beleg Ware, aber keine Position, steckt sie vielleicht im Preis. Nur was unter FLOSKEL steht, nennt keine.
+# Nennt der Beleg Ware, aber keine Position, steckt sie vielleicht im Preis. Ausgenommen sind nur Zeilen, die ganz aus einer der bekannten
+# Angaben bestehen: Datum und Nummer der Lieferung, Geschäftsbedingungen, Kontakt und Rücknahme für Ersatzteile, ein leerer Tabellenkopf.
 NENNT_WARE = re.compile(rf"{TEILE}|liefer", re.I)
-TAG = r"(?:\d{1,2}\.\s?\d{1,2}\.(?:\s?\d{2,4})?|(?:\d{1,2}\.\s?)?(?:jan(?:uar)?|feb(?:ruar)?|märz?|apr(?:il)?|mai|juni?|juli?|aug(?:ust)?|sept?(?:ember)?|okt(?:ober)?|nov(?:ember)?|dez(?:ember)?)\b\.?(?:\s?\d{4})?|kw\s?\d{1,2}(?:/\d{2,4})?)"
-# Hinter „Lieferung und Leistung“ darf nur ein Datum oder der Anfang eines Satzes zur Rechnung stehen, sonst folgt vielleicht die Ware.
-DANACH = rf"(?=\s*:?\s*(?:erfolgten?\s+)?(?:(?:am|vom|im|bis)\s+)?{TAG}(?:\s*(?:-|–|bis|und)\s*{TAG})?\W*$|\s+(?:gelten|stellen wir)\b)"
-FLOSKEL = re.compile(
-    rf"\bliefer(?:ung(?:en)?)?-?\s*(?:und|u\.|&|/)\s*(?:leistung|zahlung|ausführung)\w*{DANACH}|\bleistung(?:en|s-?)?\s*(?:und|u\.|&|/)\s*lieferung(?:en)?{DANACH}"
-    r"|\bliefer(?:anten)?-?(?:datum|schein|nummer|nr|anschrift|adresse|zeit|termin|bedingung|monat|tag)\w*|\b(?:bei|nach|ab|vor|zeitpunkt der) lieferung\b(?!\s+(?:de[rs]|eine[rs]|von)\b)|\bliefern gern|\bliefer(?:ungs)?-?\s*(?:und|u\.|&|/)\s*zahlungsbedingung\w*"
-    r"|\bgelieferte\w* (?:ware|gegenst)\w*|\bfragen zur lieferung\b|\S+@\S+|\w*teile\W+0\d{2,}\W?\d{3}|\bersatzteile k[öo]nnen nur\b|\bmaterial bezeichnung\b", re.I)
-KEINE_FLOSKEL = re.compile(r"montage|montier|einbau|eingebaut|\bneue|\bware:", re.I)
+OHNE_WARE = re.compile(
+    r"(?:(?:(?:leistungs|liefer)-?\s?(?:und|u\.|&|/)\s?)?-?(?:liefer|leistungs|rechnungs|kunden|auftrags)\w*[\s-]?(?:datum|nummer|nr\.?)\s*:?\s*(?:\d{1,2}\.\s?\d{1,2}\.(?:\s?\d{2,4})?|\d+|(?:=|entspricht|ist gleich)\s(?:dem )?rechnungsdatum)[\s,;.]*)+"
+    r"|es gelten unsere (?:ihnen bekannten )?liefer(?:ungs)?-? und zahlungsbedingungen\W*"
+    r"|e?rsatzteile\W+(?:tel\.?\s*)?0\d{2,}\W?\d{3,}\s+\S+@\S+|ersatzteile k[öo]nnen nur in aus.*|material bezeichnung menge einzelpreis(?: \w+)?", re.I)
 INKLUSIVE = re.compile(r"\b(?:(?:inkl|incl|einschl)\w*\.?|samt|nebst|mit|plus|und|u\.)$", re.I)
 # Ein Satz darüber, was im Preis steckt. Nennt er mehr als HARMLOS, kann es eine Ware sein.
 STECKT_DRIN = re.compile(
@@ -295,7 +292,7 @@ def ware_in_pauschale(teile, zeilen):
     """Nennt der Beleg Ware, aber keine Position? Steht die Arbeit nach Stunden da, zählt nur Material, keine Lieferung."""
     nach_zeit = lambda p: ZEIT.match(p.name) and re.search("stunde|zeit", p.name, re.I) and "pauschal" not in p.name.lower()  # noqa: E731
     ware = re.compile(TEILE, re.I) if all(nach_zeit(p) or WEG.match(p.name) or KEHREN.match(p.name) for p in teile) else NENNT_WARE
-    return all(p.art in ZAEHLT for p in teile) and any(ware.search(z if KEINE_FLOSKEL.search(z) else FLOSKEL.sub(" ", z)) for z in zeilen)
+    return all(p.art in ZAEHLT for p in teile) and any(ware.search(z) and not OHNE_WARE.fullmatch(z.strip()) for z in zeilen)
 
 
 def werte_aus(teile, summe, r):
