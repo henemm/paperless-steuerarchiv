@@ -51,6 +51,6 @@ else:
             jahr = re.search(r"Date of issue according to the archive: (\d{4})", text)
             VOLL |= {"Zahlungsdatum": None, "Steuerjahr": int(jahr[1]) if jahr else None}
         if kennwort in LOHN:
-            VOLL |= dict(zip(("Lohnanteil", "Lohnanteil netto"), LOHN[kennwort]))
+            VOLL |= dict(zip(("Lohnanteil", "Lohnanteil_netto"), LOHN[kennwort]))
         ergebnis["structured_output"] = {f: {"wert": (VOLL | UNSICHER | {"Person": PERSON.get(kennwort)}).get(f), "sicher": f not in UNSICHER} for f in felder}
 print(json.dumps(ergebnis))

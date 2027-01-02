@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 - <<'PY'
 import json
+import re
 import sys
 import tempfile
 from datetime import date
@@ -219,7 +220,7 @@ SUMMEN = "\nSumme netto 500,00 EUR\nzzgl. 19 % MwSt 95,00 EUR\nRechnungsbetrag 5
 NETTO, LEISTUNG, INKL = "Lohnkosten netto 200,00 EUR" + SUMMEN, "Arbeitsleistung netto 200,00 EUR" + SUMMEN, "Darin Arbeitsleistung inkl. MwSt 238,00 EUR" + SUMMEN
 ZWEI = "Rechnung Nr. 40118\nLohnanteil brutto 238,00 EUR\nRechnung Nr. 40204"
 GERECHNET = "Lohnanteil 238,00 € gerechnet aus 200,00 € netto und 19 % Mehrwertsteuer"
-b, n = (lambda wert, sicher=True: {"Lohnanteil": (wert, sicher)}), (lambda wert, sicher=True: {"Lohnanteil netto": (wert, sicher)})
+b, n = (lambda wert, sicher=True: {"Lohnanteil": (wert, sicher)}), (lambda wert, sicher=True: {"Lohnanteil_netto": (wert, sicher)})
 WERT = {"Lohnanteil": "238.00"}
 for was, text, claude, hand, geprueft, handwerk, soll in (
     ("netto genannt: gerechnet und erklärt", NETTO, n("200.00"), None, False, True, (WERT, [GERECHNET])),
@@ -248,9 +249,10 @@ for was, text, claude, hand, geprueft, handwerk, soll in (
     ist = pruefen.lohnanteil(text, claude, hand, geprueft, handwerk)
     pruefe(ist == soll, f"Lohnanteil, {was}" + ("" if ist == soll else f": {ist}"))
 felder = json.loads(json.dumps(pruefen.form(["Bar"], ["Spenden"])))
-pruefe("Lohnanteil netto" in felder["properties"] and "Lohnanteil netto" in felder["required"] and "- Lohnanteil netto:" in pruefen.AUFTRAG,
+pruefe("Lohnanteil_netto" in felder["properties"] and "Lohnanteil_netto" in felder["required"] and "- Lohnanteil_netto:" in pruefen.AUFTRAG,
        "Claude wird nach dem Lohnanteil mit und ohne Mehrwertsteuer gefragt")
-pruefe("Lohnanteil netto" not in pruefen.FELDER, "im Archiv gibt es dafür kein eigenes Feld")
+pruefe("Lohnanteil_netto" not in pruefen.FELDER, "im Archiv gibt es dafür kein eigenes Feld")
+pruefe(all(re.fullmatch("[a-zA-Z0-9_.-]{1,64}", name) for name in pruefen.form(["Bar"], ["Spenden"], {"Tom": []})["properties"]), "die Schnittstelle von Claude nimmt jeden Feldnamen an")
 
 fach_wahl = {"Steuerkategorie": {n: n for n in ("Arbeit", "Spenden", "Sonstiges oder unklar")}}
 for was, regel, claude, liste, hand, geprueft, soll in (
