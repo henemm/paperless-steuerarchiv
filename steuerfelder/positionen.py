@@ -122,7 +122,11 @@ def gruppen(zeilen, nummeriert):
 
 
 def spaltenkoepfe(zeilen):
-    return {n for n, z in enumerate(zeilen) if not lohn.betraege(z) and len({w.lower() for w in SPALTE.findall(z)}) > 1}
+    """Die Zeilen mit den Spaltennamen. Manche Texterkennung setzt jeden Namen in eine eigene kurze Zeile."""
+    namen = [set() if lohn.betraege(z) else {w.lower() for w in SPALTE.findall(z)} for z in zeilen]
+    kurz = [n if len(z.split()) <= 3 else set() for n, z in zip(namen, zeilen)]
+    paare = {n for n, (a, b) in enumerate(zip(kurz, kurz[1:])) if a and b and len(a | b) > 1}
+    return {n for n, w in enumerate(namen) if len(w) > 1} | paare | {n + 1 for n in paare}
 
 
 def geregelt(zeilen, summen):

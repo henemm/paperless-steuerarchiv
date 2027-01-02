@@ -321,6 +321,7 @@ for was, text, claude, wert, netto in (
     ("eine Position heißt Arbeitslohn", KOPF + "1 Arbeitslohn 120,00\n2 Material 30,00" + STEUER.format("150,00", "28,50", "178,50"), None, "142.80", "120.00"),
     ("der Hinweis auf § 35a nennt keinen Betrag", NUR_ARBEIT + "\nArbeitskosten sind nach § 35a EStG begünstigt.", None, "238.00", "200.00"),
     ("Porto im Briefkopf und Mengen mit Komma sind keine übrigen Beträge", "Porto 0,95\n" + TUER.replace("1 2 Std Arbeitszeit Monteur 60,00 120,00", "1 1,50 Std Arbeitszeit Monteur\n80,00 120,00"), GRIFF, "142.80", "120.00"),
+    ("Porto im Briefkopf, der Spaltenkopf steht Zeile für Zeile", "DV 10.26 0,95 Porto\n" + WIRR.replace("Leistungsbezeichnung Anz. Durchf. Betrag EUR", "Betrag EUR\nAnz. Durchf.\nLeistungsbezeichnung"), KEHR, "43.20", "36.30"),
     ("Werkstatt im Briefkopf, Claude liest sicher", "Werkstatt Muster\n" + TUER, GRIFF, "142.80", "120.00"),
     ("die Steuer ist auf zehn Cent gerundet", KOPF + "1 Arbeitszeit 1 Std 97,10\n2 Material 1,60" + STEUER.format("98,70", "18,80", "117,50"), None, "115.55", "97.10"),
 ):
@@ -341,6 +342,7 @@ for was, text, claude in (
     ("Claude nennt Material Arbeit", GETRENNT, ja(("Arbeitszeit", "120.00", "arbeit"), ("Anfahrt", "30.00", "fahrt"), ("Material", "50.00", "arbeit"))),
     ("Claude widerspricht den Regeln", GETRENNT, ja(("Arbeitszeit", "120.00", "werkstatt"), ("Anfahrt", "30.00", "fahrt"), ("Material", "50.00", "material"))),
     ("Claude hält für unklar, was die Regeln Arbeit nennen", PAUSCHAL, ja(("Montage pauschal", "300.00", "gemischt"))),
+    ("unter dem zeilenweisen Spaltenkopf bleibt ein Betrag übrig", WIRR.replace("Leistungsbezeichnung Anz. Durchf. Betrag EUR", "Betrag EUR\nAnz. Durchf.\nLeistungsbezeichnung\nBürste 12,40"), KEHR),
     ("die Positionen ergeben nicht die Summe", TUER, ja(("Arbeitszeit Monteur", "120.00", "arbeit"))),
     ("ein Betrag steht nicht im Beleg", TUER, ja(("Arbeitszeit", "110.00", "arbeit"), ("Türgriff", "60.00", "material"))),
     ("ein Lesefehler, und nicht alles ist Arbeit", TUER.replace(" 50,00 50,00", " 50,80"), ja(("Arbeitszeit Monteur", "120.00", "arbeit"), ("Türgriff", "50.80", "material"))),
