@@ -3,7 +3,9 @@
 import re
 from datetime import date
 
-BETRAG = re.compile(r"(?<![\d.,'])(\d{1,3}(?:[.' ]\d{3})+,\d{2}|\d{1,3}(?:[,']\d{3})+\.\d{2}|\d+[.,]\d{2})(?![\d.,]*\d|\s*(?:%|Cent|ct))")
+from . import lohn
+from .lohn import BETRAG, cent
+
 MONATE = ["jan", "feb", "mär", "apr", "mai", "jun", "jul", "aug", "sep", "okt", "nov", "dez"]
 TAG = re.compile(
     r"(?<![\d.])(?:(?P<j>20\d\d)-(?P<m>\d\d)-(?P<t>\d\d)|(?P<t2>\d{1,2})\.\s?(?:(?P<m2>\d{1,2})\.\s?|(?P<w>[A-Za-zä]{3,9})\.?\s)(?P<j2>20\d\d|\d\d))(?!\d)")
@@ -16,7 +18,6 @@ SUMMEN = [re.compile(muster, re.I) for muster in (
     r"^[\d.,]+ kWh [\d.,]+ ?€$",
 )]
 KEINE_SUMME = re.compile(r"netto|skonto|enthalten|zwischensumme|restbetrag|abschlag|summe der insgesamt|mwst|ust\b|mehrwertsteuer|lohnanteil|arbeitskosten|gegeben|rückgeld", re.I)
-LOHN = re.compile(r"lohnanteil|lohnkosten|arbeitskosten|lohn- (?:und|,)|arbeits- (?:und|,)|§\s?35a", re.I)
 GEZAHLT = re.compile(r"abgebucht|abbuchung|eingezogen|einzug|bezahlt|gezahlt|zahlung (?:vom|am|erhalten|erfolgt)|(?:geldspende|zuwendung) vom|tag der zuwendung|belastet|dankend erhalten|(?:buchen|ziehen) wir|\bpaid\b", re.I)
 ZEITRAUM = re.compile(r"zeitraum|\d\s*(?:-|–|bis)\s*\d{1,2}\.\s?\d{1,2}\.", re.I)
 KEINE_ZAHLUNG = re.compile(r"\bbis\b|spätestens|fällig|kündbar|kündigung|einspruch|zahlungsziel", re.I)
@@ -60,18 +61,13 @@ ZUWENDUNG = re.compile(r"betrag der zu(?:wendung|-)", re.I)
 VIELLEICHT_ENERGETISCH = re.compile(r"wärmedämm|energetische", re.I)
 VORSORGE = re.compile(r"rentenversicherung|krankenversicherung|krankenkasse|altersvorsorgebeitr", re.I)
 SONSTIGES = re.compile(r"steuerberatung|steuerliche beratung|lohnsteuerhilfe|einkommensteuer[- ]?hilfe|einkommensteuererkl[äa]rung|wallbox|ladestrom", re.I)
-LOHNHINWEIS = re.compile(r"lohnanteil|lohnkosten|arbeitskosten|§\s?35a", re.I)  # enger als LOHN: „Lohn- und Einkommensteuerhilfe“ ist Steuerberatung
+LOHNHINWEIS = re.compile(r"lohnanteil|lohnkosten|arbeitskosten|§\s?35a", re.I)  # „Lohn- und Einkommensteuerhilfe“ ist Steuerberatung
 STEUERHINWEIS = re.compile(r"\b(?:für ihre|bei ihrer|in (?:der|ihrer))\s+einkommensteuererkl[äa]rung", re.I)
 URKUNDE = re.compile(r"urkunde|\bnotar|\bamendment\b", re.I)
 KEIN_HANDWERK = re.compile(r"grundbesitzabgaben|stra(?:ß|ss|B)enreinigung|elektro- und elektronikger", re.I)
 HANDWERK = re.compile(
     r"lohnanteil|arbeitskosten|arbeitszeit|monteur|geselle|meisterbetrieb|schornstein|handwerk|wartung|haustechnik|sanitär|elektro\b|montage|maler|dachdeck"
     r"|garten|haushaltshilfe|(?<!ve)reinigung|§\s?35a", re.I)
-
-
-def cent(text):
-    ganz, rest = re.sub(r"[.,' ]", "", text[:-3]), text[-2:]
-    return f"{int(ganz)}.{rest}"
 
 
 def tage(zeile):
@@ -164,11 +160,6 @@ def art(text):
     return gefunden[0] if len(gefunden) == 1 else None
 
 
-def brutto_lohn(zeilen):
-    """„Darin sind 123,45 € Lohnkosten enthalten“: der Betrag unmittelbar vor dem Wort."""
-    return einziger(cent(t[1]) for z in zeilen for t in re.finditer(r"(\d[\d.]*,\d\d)\s*(?:€|EUR)?\s*(?:lohnkosten|lohnanteil|arbeitskosten)\s+enthalten", z, re.I))
-
-
 def ertrag(zeilen):
     """Steuerbescheinigung einer Bank: der erste Betrag in den vier Zeilen ab „Höhe der Kapitalerträge“."""
     for n, z in enumerate(zeilen):
@@ -198,7 +189,7 @@ def lies(text, ausgestellt=None, steuer=True):
     genau = ertrag(zeilen) or einziger(gespendet) or (arbeitslohn(zeilen) if len(summen) == 1 else None)
     werte = {
         "Betrag": None if genau == "0.00" else genau or next((b for muster in summen if (b := einziger(betraege(zeilen, muster, KEINE_SUMME)))), None),
-        "Lohnanteil": brutto_lohn(zeilen) or einziger(betraege(zeilen, LOHN, re.compile(r"netto|bruttoarbeitslohn", re.I))),
+        "Lohnanteil": str(anteil) if (anteil := lohn.lies(text).wert) else None,
         "Zahlungsdatum": gezahlt_am(zeilen),
         "Zahlungsart": art(text),
         "Frist": frist(zeilen),
