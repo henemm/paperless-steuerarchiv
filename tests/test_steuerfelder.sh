@@ -189,7 +189,7 @@ for unbrauchbar in ({}, {f: w for f, w in leer.items() if f != "Frist"}, []):
     sys.exit(f"FEHLT eine unvollständige Antwort ist ein Fehler: {unbrauchbar}")
 print("ok   eine unvollständige Antwort ist ein Fehler, nicht „nichts gefunden“")
 
-wahl = dict.fromkeys(pruefen.FELDER) | {"Zahlungsart": {"Bar": "id0"}, "Steuerkategorie": {"Spenden": "id0"}}
+wahl = {f: None for f in pruefen.FELDER if f != "Person"} | {"Zahlungsart": {"Bar": "id0"}, "Steuerkategorie": {"Spenden": "id0"}}
 for was, gelesen, werte, vorhanden, geprueft, soll in (
     ("Sicheres wird eingetragen", {}, {"Betrag": ("1143.00", True)}, {}, False, ({"Betrag": "1143.00"}, [])),
     ("ein falscher Regelwert wird sichtbar korrigiert", {"Betrag": "1000.00"}, {"Betrag": ("1143.00", True)}, {}, False,
@@ -279,7 +279,41 @@ with tempfile.TemporaryDirectory() as ordner:
         sys.exit(f"FEHLT ein Fehler in der Liste fällt auf: {kaputt}")
     print("ok   ein Fehler in der Liste fällt auf")
 
-# Person: erst die Liste, dann die Namen im Beleg. Falsch ist schlimmer als leer.
+# Person: Die Liste steht fest. Was Regeln und Claude verschieden lesen, bleibt offen.
+for was, regel, claude, liste, hand, geprueft, soll in (
+    ("lesen Regeln und Claude dasselbe, gilt es", "Tom", ("Tom", True), None, None, False, ({"Person": "Tom"}, [])),
+    ("liest Claude jemand anderen, bleibt sie offen", "Tom", ("Erika", True), None, None, False, ({}, ["Person offen, gelesen: Erika, die Regeln lesen Tom"])),
+    ("liest Claude niemanden, bleibt sie offen", "Tom", None, None, None, False, ({}, ["Person offen, nur die Regeln lesen Tom"])),
+    ("ist Claude unsicher, bleibt sie offen", "Tom", ("Tom", False), None, None, False, ({}, ["Person offen, unsicher gelesen: Tom"])),
+    ("finden die Regeln niemanden, gilt Claude", None, ("gemeinsam", True), None, None, False, ({"Person": "gemeinsam"}, [])),
+    ("wer nicht zur Wahl steht, wird nicht eingetragen", None, ("Anna", True), None, None, False, ({}, ["Person offen, unsicher gelesen: Anna"])),
+    ("weiß es niemand, steht es am Beleg", None, None, None, None, False, ({}, ["Person unklar"])),
+    ("die Liste gilt vor Claude", None, ("Tom", True), "Erika", None, False, ({"Person": "Erika"}, ["Person Erika laut Liste, Claude liest Tom"])),
+    ("die Liste gilt auch ohne Claude", None, None, "Erika", None, False, ({"Person": "Erika"}, [])),
+    ("von Hand Eingetragenes bleibt", "Tom", ("Tom", True), None, "Erika", False, ({}, ["Person bleibt Erika, Claude liest Tom"])),
+    ("auch gegenüber der Liste", None, None, "Tom", "Erika", False, ({}, ["Person bleibt Erika, die Liste nennt Tom"])),
+    ("an einem geprüften Beleg bleibt sie leer", "Tom", ("Tom", True), None, None, True, ({}, ["Person offen, gelesen: Tom"])),
+    ("ein geprüfter Beleg, zu dem es niemand weiß, bleibt ohne Notiz", None, None, None, None, True, ({}, [])),
+):
+    wem = {"Person": {n: n for n in ("Tom", "Erika", "gemeinsam")}}
+    ist = pruefen.vergleiche({"Person": regel}, {"Person": claude} if claude else {}, {"Person": hand} if hand else {}, wem, geprueft, liste, False)
+    pruefe(ist == soll, f"Person, {was}" + ("" if ist == soll else f": {ist}"))
+# Wer in der Einstellung steht, aber nicht zur Wahl: Claude sähe ihn nicht und läse womöglich den Empfänger.
+for was, liste, regel, hand, soll in (
+    ("laut Regeln", None, "Mia", None, ({}, ["„Mia“ fehlt in der Auswahl von „Person“"])),
+    ("laut Liste", "Mia", None, None, ({}, ["„Mia“ fehlt in der Auswahl von „Person“"])),
+    ("laut Liste, von Hand gewählt", "Mia", None, "Erika", ({}, ["„Mia“ fehlt in der Auswahl von „Person“"])),
+    ("niemand", None, None, None, ({"Person": "Tom"}, [])),
+):
+    ist = pruefen.wem(liste, regel, {"Person": ("Tom", True)}, hand, {"Tom": "1", "Erika": "2"}, False)
+    pruefe(ist == soll, f"Person fehlt in der Auswahl, {was}" + ("" if ist == soll else f": {ist}"))
+namen = {"Tom": ["Tom Beispiel", "T. Beispiel"], "gemeinsam": []}
+ohne, mit = (json.dumps(pruefen.form(["Bar"], ["Spenden"], p)) + pruefen.auftrag(["Bar"], ["Spenden"], p) for p in ({}, namen))
+pruefe("Person" not in ohne and "household" not in ohne, "ohne Personen fragt das Archiv Claude nicht danach")
+pruefe('{"enum": ["Tom", "gemeinsam", null]}' in mit and "Tom (Tom Beispiel, T. Beispiel); gemeinsam." in mit, "mit Personen kennt Claude Auswahl und Schreibweisen")
+pruefe(pruefen.lies(leer | {"Person": ja("Tom")}) == {} and pruefen.lies(leer | {"Person": ja("Tom")}, namen) == {"Person": ("Tom", True)}, "Claudes Person zählt nur, wenn danach gefragt war")
+
+# Die Liste vor den Namen im Beleg. Falsch ist schlimmer als leer.
 for teil, mindestens in (("ueben", 18), ("messen", 24), ("person", 13)):
     zahlen = vergleiche(*personen(teil), felder=["Person"])["Person"]
     daneben = zahlen["falsch"] + zahlen["zu viel"]

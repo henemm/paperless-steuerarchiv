@@ -8,6 +8,9 @@ geprüften Beleg ändert sich nichts mehr, er bekommt nur die Notiz.
 Beim Fach gelten eindeutige Regeln, dann die Zuordnungsliste des Archivs (zuordnung.py), dann Claude, zuletzt Regeln mit
 allgemeinen Wörtern. Finden die ersten beiden eines, ist es ein Steuerbeleg und bekommt auch das Schlagwort „Steuer“.
 
+„Person“ gibt es nur mit personen.json (person.py) und nur an Steuerbelegen: zuerst gilt die Liste darin, sonst
+Claude. Nennt der Beleg nach den Regeln jemand anderen als Claude, bleibt das Feld leer. Das und „unklar“ stehen am Beleg.
+
 Was noch offen ist, steht wie beim Einordnen am Beleg und nicht in der Warteschlange, die ein Absturz leeren kann: Er trägt
 die Notiz vom Einordnen, aber noch keine zu den Steuerfeldern. Solche Belege holt ein regelmäßiger Lauf nach.
 """
@@ -20,7 +23,7 @@ from string import ascii_uppercase
 from celery import shared_task
 from django.apps import AppConfig
 
-from . import pruefen, regeln, zuordnung
+from . import person, pruefen, regeln, zuordnung
 
 # Wie beim Einordnen: Sekunden zwischen zwei Läufen, die Offenes nachholen.
 WARTEN = int(os.environ.get("EINORDNEN_WARTEN", "900"))
@@ -31,12 +34,12 @@ EINGEORDNET, NOTIZ = "Claude: ", "Claude, Steuerfelder: "
 
 
 def felder_im_archiv():
-    """Wie beim Einrichten der Ordnung zählt Groß- und Kleinschreibung nicht."""
+    """Wie beim Einrichten der Ordnung zählt Groß- und Kleinschreibung nicht. Ohne personen.json ist „Person“ ein fremdes Feld."""
     from documents.models import CustomField
 
     typen = {name.lower(): (name, typ) for name, typ in pruefen.TYPEN.items()}
     treffer = [(*typen.get(f.name.lower(), (None, None)), f) for f in CustomField.objects.all()]
-    return {name: f for name, typ, f in treffer if name and f.data_type == typ}
+    return {name: f for name, typ, f in treffer if name and f.data_type == typ and (name != pruefen.PERSON or os.path.exists(person.DATEI))}
 
 
 def auswahl(feld):
@@ -68,9 +71,10 @@ def rufe(werkzeug, auftrag, text, form):
     return json.loads(antwort.json()["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
 
 
-def frage(text, ausgestellt, gelesen, arten, kategorien):
+def frage(text, ausgestellt, gelesen, *wahl):
+    """wahl: Zahlungsarten, Steuerkategorien und Personen, die das Archiv kennt."""
     return pruefen.lies(rufe(
-        "steuerfelder", pruefen.auftrag(arten, kategorien), pruefen.frage(text, ausgestellt, gelesen), pruefen.form(arten, kategorien)))
+        "steuerfelder", pruefen.auftrag(*wahl), pruefen.frage(text, ausgestellt, gelesen), pruefen.form(*wahl)), wahl[2])
 
 
 def geht_spaeter(fehler):
@@ -123,6 +127,22 @@ def aus_der_liste(beleg, kategorien):
     return fach, []
 
 
+def haushalt():
+    """Die Einstellung der Personen oder None, und ein Hinweis, falls an ihr etwas nicht stimmt. Auch sie hält das Lesen nie auf."""
+    try:
+        return person.lade(), []
+    except (OSError, ValueError) as fehler:
+        logging.getLogger("paperless.workflows.ai").warning("Einstellung der Personen nicht lesbar: %s", fehler)
+        return None, ["die Einstellung der Personen ist nicht lesbar"]
+
+
+def genannte(beleg, einstellung, fach):
+    """Die Person laut Liste und, wenn die Liste schweigt, laut den Namen im Beleg."""
+    wer, art = (getattr(angabe, "name", None) for angabe in (beleg.correspondent, beleg.document_type))
+    liste = person.aus_liste(einstellung, wer, art, fach)
+    return liste, None if liste else person.aus_namen(einstellung, fach, beleg.get_effective_content() or "")
+
+
 def ist_steuerbeleg(beleg, fach, geprueft):
     """Trägt das Schlagwort „Steuer“ oder bekommt es hier, weil ein Fach feststeht und kein Mensch die Schlagwörter geändert hat."""
     from documents.models import Tag
@@ -152,7 +172,7 @@ def felder_von_hand(beleg, zeilen):
     return nummern
 
 
-def trage_ein(nummer, gelesen, antwort, eindeutig):
+def trage_ein(nummer, gelesen, antwort, eindeutig, einstellung, hinweise_person):
     from django.db import transaction
     from documents.models import CustomFieldInstance, Document
 
@@ -171,8 +191,15 @@ def trage_ein(nummer, gelesen, antwort, eindeutig):
         fach, hinweise = aus_der_liste(beleg, wahl[pruefen.FACH]) if pruefen.FACH in wahl else (None, [])
         if not ist_steuerbeleg(beleg, eindeutig and gelesen.get(pruefen.FACH) or fach, geprueft):
             wahl = {name: w for name, w in wahl.items() if name not in pruefen.NUR_STEUER}
+        personen = wahl.pop(pruefen.PERSON, None)
         neu, notiz = pruefen.vergleiche(gelesen, antwort, vorhanden, wahl, geprueft, fach, eindeutig)
-        notiz += hinweise
+        # Die Person hängt auch vom Fach ab, das erst jetzt feststeht. Wer sie selbst geleert hat, will sie leer.
+        if personen and einstellung and (pruefen.PERSON in vorhanden or felder[pruefen.PERSON].pk not in felder_von_hand(beleg, zeilen)):
+            liste, regel = genannte(beleg, einstellung, vorhanden.get(pruefen.FACH) or neu.get(pruefen.FACH))
+            wahl[pruefen.PERSON] = personen
+            dazu, mehr = pruefen.wem(liste, regel, antwort, vorhanden.get(pruefen.PERSON), personen, geprueft)
+            neu, notiz = neu | dazu, notiz + mehr
+        notiz += hinweise + (hinweise_person if personen else [])
         leer = {z.field_id: z for z in zeilen}
         for name, wert in neu.items():
             feld = felder[name]
@@ -211,13 +238,16 @@ def lies_steuerfelder(nummer):
     if not AIConfig().ai_enabled or not text or not felder:
         return
     arten, kategorien = auswahl(felder.get("Zahlungsart")), auswahl(felder.get("Steuerkategorie"))
+    einstellung, hinweise = haushalt() if pruefen.PERSON in felder else (None, [])
+    schreibweisen = {e["person"]: e["namen"] for e in einstellung["personen"]} if einstellung else {}
+    personen = {wer: schreibweisen.get(wer, []) for wer in auswahl(felder[pruefen.PERSON])} if einstellung else {}
     # Ob es ein Steuerbeleg ist, entscheidet sich erst beim Eintragen. Was dann nicht dazugehört, fällt dort weg.
     gelesen = {f: w for f, w in regeln.lies(text, beleg.created).items() if f in felder}
     for feld, liste in (("Zahlungsart", arten), ("Steuerkategorie", kategorien)):
         if gelesen.get(feld) not in liste:
             gelesen.pop(feld, None)
     try:
-        antwort = frage(text, beleg.created, gelesen, arten, kategorien)
+        antwort = frage(text, beleg.created, gelesen, arten, kategorien, personen)
     except Exception as fehler:
         spaeter = geht_spaeter(fehler)
         if not spaeter or vergeblich(nummer, fehler):
@@ -225,7 +255,7 @@ def lies_steuerfelder(nummer):
             vermerke(beleg, f"nicht gelesen, Claude meldet seit {TAGE} Tagen Fehler" if spaeter else "nicht gelesen, Claude gab keine brauchbare Antwort")
             mache_sichtbar(nummer)
         raise
-    trage_ein(nummer, gelesen, antwort, regeln.kategorie(text)[1])
+    trage_ein(nummer, gelesen, antwort, regeln.kategorie(text)[1], einstellung, hinweise)
     mache_sichtbar(nummer)
 
 
