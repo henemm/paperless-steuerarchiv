@@ -44,10 +44,10 @@ einrichten >/dev/null || schlecht "Ordnung einrichten"
 [ "$(api tags/ | jq '.results[] | select(.name == "für Steuerberater") | .matching_algorithm')" = 0 ] ||
     schlecht "für Steuerberater wird nur von Hand vergeben"
 gut "Tags, Dokumenttypen und Felder sind angelegt"
-[ "$(namen saved_views)" = "Eingang – bitte prüfen,Fristen – nächste 60 Tage,Für den Steuerberater,Ohne Absender oder Art,Steuer 2026" ] ||
+[ "$(namen saved_views)" = "Eingang – bitte prüfen,Fristen – nächste 60 Tage,Für den Steuerberater,Handwerker ohne Lohnanteil,Ohne Absender oder Art,Steuer 2026" ] ||
     schlecht "Ansichten ($(namen saved_views))"
 [ "$(api 'saved_views/?page_size=100' | jq -c '[.results[].owner] | unique')" = "[null]" ] || schlecht "Ansichten gehören niemandem"
-gut "die fünf Ansichten sind angelegt, ohne Besitzer"
+gut "die sechs Ansichten sind angelegt, ohne Besitzer"
 
 # --- Eigenes bleibt ---
 sende POST tags/ '{"name":"Garten"}'

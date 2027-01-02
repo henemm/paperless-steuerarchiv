@@ -13,7 +13,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils.crypto import get_random_string
 
-from steuerarchiv_steuerfelder import person
+from steuerarchiv_steuerfelder import person, pruefen
 
 from documents.models import (
     CustomField, CustomFieldInstance, Document, DocumentType, SavedView, SavedViewFilterRule, Tag, Workflow, WorkflowAction, WorkflowTrigger,
@@ -138,6 +138,12 @@ def lege_ansichten_an(felder, tags):
     if ANTWORT.lower() in feld:
         antwort = ANTWORT.lower()
         inhalt[RUECKFRAGEN] = [feld_ist(feld[antwort], ("icontains", RUECKFRAGE))], ["created", "title", spalte[antwort]], "created", True
+    faecher = (feld["steuerkategorie"].extra_data or {}).get("select_options", [])
+    if handwerk := next((fach["id"] for fach in faecher if fach["label"] == pruefen.HANDWERK), None):
+        lohn = feld["lohnanteil"].pk
+        ohne = ["OR", [[lohn, "exists", False], [lohn, "isnull", True]]]
+        abfrage = json.dumps(["AND", [[feld["steuerkategorie"].pk, "exact", handwerk], ohne]])
+        inhalt[OHNE_LOHN] = [(FELDABFRAGE, abfrage)], ["created", "title", "correspondent", spalte["betrag"]], "created", True
     stelle_fristen_um(feld["frist"])
     for name in ANSICHTEN:
         if name not in inhalt or SavedView.objects.filter(name__iexact=name).exists():

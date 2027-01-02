@@ -198,7 +198,7 @@ sichtbar() {
         jq -rn --argjson n "$namen" '[inputs | $n[tostring]] | join(",")'
 }
 start="Fristen – nächste 60 Tage,Eingang – bitte prüfen"
-alle="$start,Steuer 2026,Für den Steuerberater,Ohne Absender oder Art"
+alle="$start,Steuer 2026,Für den Steuerberater,Ohne Absender oder Art,Handwerker ohne Lohnanteil"
 # anna hat ihre Einstellungen oben selbst gespeichert, sie bleiben dabei stehen.
 scripts/ordnung.sh einrichten >/dev/null || schlecht "Ordnung noch einmal"
 for person in anna bert; do
