@@ -126,7 +126,7 @@ Paperless takes the first valid date in the recognised text as the document date
 - **Excluded dates:** `ARCHIV_IGNORIERTE_DATEN`, for example birthdays that appear above the invoice date on many documents.
 - **Date in the file name:** `ARCHIV_DATEINAME_DATUM=YMD`, only if most names carry a date as YYYY-MM-DD. A name with `14.03.25` would then give the year 2014. `scripts/datum.sh namen <list>` counts the spellings in a list of file names, also on a Mac, names no file and says whether switching it on fits. `find <folder> -type f` produces such a list, for example.
 
-After the import, `scripts/datum.sh importtag` shows how many documents carry the day of import as their date.
+After the import, `scripts/datum.sh importtag` shows how many documents only carry the day of arrival as their date, and gives their numbers. That day never becomes a tax year. Enter the right date there yourself.
 
 ## Importing
 
@@ -272,7 +272,7 @@ After filing, Claude reads the document a second time and fills in the tax field
 - **Lohnanteil** (labour share): only if the document states it gross. Nothing is calculated.
 - **Zahlungsdatum** (payment date): only a day the document names as payment or debit, never the invoice date.
 - **Frist** (deadline): the latest day given as a date for cancelling, objecting or handing something in. A payment due date is not a deadline; it remains in the text of the document.
-- **Steuerjahr** (tax year): year of payment, otherwise the year the document is about, otherwise the year of issue.
+- **Steuerjahr** (tax year): year of payment, otherwise the year the document is about, otherwise the year of issue. Without a recognisable date it stays empty.
 - **Steuerkategorie** (tax category): if a clear-cut rule or the list finds one, the document also gets the tag "Steuer" if it is missing. This does not apply if you changed its tags yourself. Without "Steuer", tax year and tax category stay empty. Claude does not fill in "Sonstiges oder unklar" (other or unclear), that only appears in the note.
 
 **Assignment list:** Some things the document itself does not say, for example that you use a program for work. Write them into `/srv/archiv/konfiguration/steuerfach/zuordnung.json`. The list applies from the next document on, without a restart, and is part of the backup. An entry names sender (`absender`), document type (`art`) and tax category (`fach`) exactly as they are called in the archive. With `produkte` (products) it only applies if one of these texts is on the document:

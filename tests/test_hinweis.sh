@@ -133,10 +133,18 @@ erwarte KENNWORTVIEL "Geändert: Titel „Beitrag“, vorher „Titel KENNWORTVI
 gut "auch der Verwalter gibt Hinweise; Titel, Datum, Absender, Art, Schlagwörter und leere Felder folgen ihnen"
 
 # --- Steuerjahr und Fach brauchen das Schlagwort „Steuer“ ---
-innen <<< 'from documents.models import Document, Tag; Document.objects.get(content__contains="KENNWORTJAHR").tags.remove(Tag.objects.get(name="Steuer"))'
+# Am Beleg steht dabei nur der Ankunftstag, den darf Claude nicht für sein Datum halten.
+innen <<'PY' || schlecht "Schlagwort und Datum wegnehmen"
+from django.utils import timezone
+from documents.models import Document, Tag
+beleg = Document.objects.get(content__contains="KENNWORTJAHR")
+beleg.tags.remove(Tag.objects.get(name="Steuer"))
+Document.objects.filter(pk=beleg.pk).update(created=timezone.localdate(beleg.added))
+PY
 hinweis KENNWORTJAHR '{"Steuerjahr": 2024}'
 erwarte KENNWORTJAHR "Nichts geändert. Passt so nicht ins Archiv: Steuerjahr 2024, weil das Schlagwort „Steuer“ fehlt. Lesung 1." "ein Steuerjahr allein macht keinen Steuerbeleg"
 [ "$(beleg KENNWORTJAHR | jq -c .tags)" = "[]" ] || schlecht "das Schlagwort „Steuer“ kommt nicht durch ein Jahr dazu"
+grep -q '^Date of issue according to the archive: unknown' <<< "$(jq -r .text "$P/KENNWORTJAHR")" || schlecht "der Ankunftstag geht nicht als Belegdatum an Claude"
 hinweis KENNWORTJAHR '{"Steuerjahr": 2024, "Steuerkategorie": "Kinder"}'
 erwarte KENNWORTJAHR "Geändert: Steuerkategorie Kinder, vorher $HANDWERK; Steuerjahr 2024, vorher 2025; Schlagwort „Steuer“ ergänzt. Lesung 2." "Fach und Jahr zusammen machen einen Steuerbeleg"
 [ "$(beleg KENNWORTJAHR | jq '.tags | length') $(wert KENNWORTJAHR Steuerjahr)" = "1 2024" ] || schlecht "Schlagwort und Jahr stehen am Beleg"

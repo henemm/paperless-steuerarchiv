@@ -27,7 +27,7 @@ ergebnis = {"type": "result", "subtype": "success", "is_error": False, "result":
 if '"Steuerjahr"' not in " ".join(sys.argv):
     tags = [] if kennwort.startswith(("KENNWORTPRIVAT", "KENNWORTOHNE")) else ["Steuer"]
     nummern = {name: int(nummer) for nummer, name in re.findall(r'\{"id": (\d+), "name": "([^"]+)"\}', text)}
-    ergebnis["structured_output"] = {"title": f"Titel {kennwort}", "dates": ["2025-03-14"], "storage_paths": []}
+    ergebnis["structured_output"] = {"title": f"Titel {kennwort}", "dates": [] if kennwort == "KENNWORTDATUMSLOS" else ["2025-03-14"], "storage_paths": []}
     for ziel, einzahl, liste in (("correspondents", "correspondent", ["Musterfirma Dachbau"]), ("document_types", "document_type", ["Rechnung"]), ("tags", "tag", tags)):
         bekannt = [name for name in liste if name in nummern]
         ergebnis["structured_output"] |= {ziel: liste, f"matched_{ziel}": bekannt, f"{einzahl}_ids": [nummern[name] for name in bekannt]}
@@ -45,5 +45,8 @@ else:
         ergebnis |= {"is_error": True, "result": "Kontingent aufgebraucht", "api_error_status": 429}
     elif kennwort not in ("KENNWORTKAPUTT", "KENNWORTSTUMM"):
         felder = json.loads(sys.argv[sys.argv.index("--json-schema") + 1])["properties"]
+        if kennwort == "KENNWORTDATUMSLOS":
+            jahr = re.search(r"Date of issue according to the archive: (\d{4})", text)
+            VOLL |= {"Zahlungsdatum": None, "Steuerjahr": int(jahr[1]) if jahr else None}
         ergebnis["structured_output"] = {f: {"wert": (VOLL | UNSICHER | {"Person": PERSON.get(kennwort)}).get(f), "sicher": f not in UNSICHER} for f in felder}
 print(json.dumps(ergebnis))

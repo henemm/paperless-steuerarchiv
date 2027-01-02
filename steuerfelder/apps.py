@@ -170,6 +170,29 @@ def ist_steuerbeleg(beleg, fach, geprueft):
     return True
 
 
+def belegdatum(beleg):
+    """Das Datum des Belegs oder None, wenn dort nur der Ankunftstag steht: Den nimmt Paperless, wenn es im Text keines findet.
+
+    Er ist der Zeitstempel der Datei. Der Tag des Einlesens kann wegen Mitternacht ein anderer sein und zählt ebenso.
+    """
+    from contextlib import suppress
+    from datetime import datetime
+
+    from django.utils import timezone
+    from documents.plugins.date_parsing import get_date_parser
+    from steuerarchiv_einordnen.apps import von_hand_geaendert
+
+    tage = {timezone.localdate(beleg.added)}
+    with suppress(OSError):
+        tage.add(datetime.fromtimestamp(beleg.source_path.stat().st_mtime, timezone.get_current_timezone()).date())
+    if beleg.created not in tage or "created" in von_hand_geaendert(beleg):
+        return beleg.created
+    with get_date_parser() as leser:
+        # Ein anderes Datum im Text zählt nicht, etwa „Kunde seit“ oder eines, das bei der Ankunft in der Zukunft lag.
+        gefunden = any(tag.date() == beleg.created for tag in leser.parse(beleg.original_filename or "", beleg.get_effective_content() or ""))
+    return beleg.created if gefunden else None
+
+
 def felder_von_hand(beleg, zeilen):
     """Nummern der eigenen Felder, die laut Verlauf ein Mensch gefüllt, geändert, geleert oder entfernt hat."""
     from auditlog.models import LogEntry
@@ -251,9 +274,10 @@ def lies_steuerfelder(nummer):
     if not AIConfig().ai_enabled or not text or not felder:
         return
     einstellung, hinweise = haushalt() if pruefen.PERSON in felder else (None, [])
-    gelesen, wahl = vorbereitet(text, beleg.created, felder, einstellung)
+    ausgestellt = belegdatum(beleg)
+    gelesen, wahl = vorbereitet(text, ausgestellt, felder, einstellung)
     try:
-        antwort = frage(text, beleg.created, gelesen, *wahl)
+        antwort = frage(text, ausgestellt, gelesen, *wahl)
     except Exception as fehler:
         spaeter = geht_spaeter(fehler)
         if not spaeter or vergeblich(nummer, fehler):

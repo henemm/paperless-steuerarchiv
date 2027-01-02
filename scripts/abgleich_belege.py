@@ -6,6 +6,7 @@ import sys
 from django.utils import timezone
 
 from documents.models import CustomFieldInstance, Document
+from steuerarchiv_steuerfelder.apps import belegdatum
 
 # Ohne den Wortlaut, denn der könnte aus einem Beleg stammen.
 sys.excepthook = lambda art, *_: print(f"ABGLEICH: Die Belege sind nicht lesbar ({art.__name__})", file=sys.stderr)
@@ -21,9 +22,8 @@ def feld(beleg, name):
 
 belege = []
 for beleg in Document.objects.filter(root_document__isnull=True).select_related("correspondent", "document_type").order_by("pk"):
-    # Fand Paperless kein Datum, steht dort der Tag des Einlesens, und der sagt nichts über die Zahlung.
-    gelesen = timezone.localdate(beleg.added)
-    tag = None if beleg.created == gelesen else beleg.created.isoformat()
+    gelesen, datum = timezone.localdate(beleg.added), belegdatum(beleg)
+    tag = datum.isoformat() if datum else None
     belege.append({"nummer": beleg.pk, "tag": tag, "gelesen": gelesen.isoformat(), "betrag": feld(beleg, "Betrag"), "fach": feld(beleg, "Steuerkategorie"),
                    "absender": getattr(beleg.correspondent, "name", None), "art": getattr(beleg.document_type, "name", None),
                    "text": beleg.get_effective_content() or ""})

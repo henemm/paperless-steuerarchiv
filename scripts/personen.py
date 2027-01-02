@@ -79,10 +79,11 @@ def trage_ein(nummer, felder, einstellung, antwort):
 
 def lies(beleg, text, felder, einstellung, gestoert):
     """Claudes Antwort, oder die Gruppe, falls keine kam. Nur wenn Claude antwortet, endet eine Reihe von Störungen."""
-    gelesen, wahl = apps.vorbereitet(text, beleg.created, felder, einstellung)
+    ausgestellt = apps.belegdatum(beleg)
+    gelesen, wahl = apps.vorbereitet(text, ausgestellt, felder, einstellung)
     antwort = gruppe = None
     try:
-        antwort = apps.frage(text, beleg.created, gelesen, *wahl)
+        antwort = apps.frage(text, ausgestellt, gelesen, *wahl)
     except Exception as fehler:
         if apps.geht_spaeter(fehler):
             gestoert.append(beleg.pk)

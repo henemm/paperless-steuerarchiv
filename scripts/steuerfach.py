@@ -11,7 +11,6 @@ from collections import Counter
 
 from django.core.management.base import CommandError
 from django.db import transaction
-from django.utils import timezone
 
 from documents.models import CustomFieldInstance, Document, Note, Tag
 from steuerarchiv_einordnen.apps import von_hand_geaendert
@@ -28,18 +27,13 @@ def laesst_offen(beleg):
     return bool(notizen) and not any(ANDERES_FACH.search(n) for n in notizen)
 
 
-def belegdatum(beleg):
-    """Das Datum des Belegs. Fand Paperless keines, steht dort der Tag des Einlesens, und der sagt nichts über das Steuerjahr."""
-    return None if beleg.created == timezone.localdate(beleg.added) else beleg.created
-
-
 def trage_nach(nummer, felder, liste):
     """Was mit dem Beleg geschieht: die Gruppe für die Zählung und bei einer Änderung ihr Text."""
     beleg = Document.objects.select_for_update(of=("self",)).get(pk=nummer)
     zeilen = list(CustomFieldInstance.objects.select_for_update(of=("self",)).select_related("field").filter(document=beleg))
     werte = {z.field_id: apps.lesbar(z) for z in zeilen if z.value not in (None, "")}
     text = beleg.get_effective_content() or ""
-    gelesen = regeln.lies(text, belegdatum(beleg))
+    gelesen = regeln.lies(text, apps.belegdatum(beleg))
     wer, art = (getattr(angabe, "name", None) for angabe in (beleg.correspondent, beleg.document_type))
     hat_steuer = beleg.tags.filter(name__iexact="Steuer").exists()
     (regel, eindeutig), alt = regeln.kategorie(text), werte.get(felder[FACH].pk)

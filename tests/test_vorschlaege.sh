@@ -334,6 +334,13 @@ gut "Sicheres wird eingetragen, Unsicheres bleibt leer, Abweichungen von den Reg
 erwarte KENNWORTPRIVAT "EUR1143.00|EUR803.25|2025-03-20|Überweisung|-|-|-|false" "ohne „Steuer“ weder Steuerjahr noch Kategorie"
 gut "ohne das Schlagwort „Steuer“ bleiben Steuerjahr und Steuerkategorie leer"
 
+# Ohne Datum kennt das Archiv nur den Ankunftstag. Claude nähme hier das Jahr, das die Frage als Ausstellung nennt.
+lege_ab datumslos <<< $'KENNWORTDATUMSLOS Dachrinne erneuert\nRechnungsbetrag 1.143,00 EUR'
+erwarte KENNWORTDATUMSLOS "EUR1143.00|EUR803.25|-|Überweisung|-|-|Handwerker und Haushaltshilfe|false" "ohne Datum am Beleg bleibt das Steuerjahr leer"
+jq -r .text "$ARBEIT/protokoll/KENNWORTDATUMSLOS" | grep -qxF "Date of issue according to the archive: unknown" || schlecht "Claude erfährt, dass das Archiv kein Datum kennt"
+! jq -r .text "$ARBEIT/protokoll/KENNWORTDATUMSLOS" | grep -qF '"Steuerjahr"' || schlecht "auch die Regeln lesen kein Steuerjahr"
+gut "aus dem Ankunftstag eines neuen Belegs wird kein Steuerjahr"
+
 # --- Regeln und Zuordnungsliste vor Claude, das immer „Handwerker und Haushaltshilfe“ liest und hier kein „Steuer“ vergibt ---
 LISTE=$DATEN/konfiguration/steuerfach/zuordnung.json
 (umask 077; cat > "$LISTE") <<< '[{"absender": "Musterfirma Dachbau", "art": "Rechnung", "fach": "Arbeit", "produkte": ["Musterprogramm Plus"]}]'
@@ -426,10 +433,19 @@ for wort in KENNWORTUNGELESEN KENNWORTUNSICHER; do
 done
 api "documents/$(beleg KENNWORTUNSICHER | jq .id)/notes/" -H 'Content-Type: application/json' \
     -d '{"note": "Claude, Steuerfelder: Steuerkategorie offen, unsicher gelesen: Spenden, die Regeln lesen Handwerker und Haushaltshilfe."}' >/dev/null || schlecht "Notiz anlegen"
-# Zwei Belege, deren Steuerjahr nicht feststeht: Einer trägt kein Datum, beim anderen ließ Claude das Jahr offen.
+# Belege, deren Steuerjahr nicht feststeht: Zwei tragen kein Datum, beim dritten ließ Claude das Jahr offen.
 lege_ab ohnedatum <<< $'KENNWORTOHNEDATUM Zuwendungsbestätigung\nRechnungsbetrag 1.143,00 EUR'
+lege_ab mitternacht <<< $'KENNWORTOHNEMITTERNACHT Zuwendungsbestätigung\nRechnungsbetrag 1.143,00 EUR'
 lege_ab ohnejahr <<< $'KENNWORTOHNEJAHR Zuwendungsbestätigung vom 14.03.2025\nRechnungsbetrag 1.143,00 EUR'
-for wort in KENNWORTOHNEDATUM KENNWORTOHNEJAHR; do finde "$wort" || schlecht "ohne Vermittler kommen Belege ins Archiv"; done
+for wort in KENNWORTOHNEDATUM KENNWORTOHNEMITTERNACHT KENNWORTOHNEJAHR; do finde "$wort" || schlecht "ohne Vermittler kommen Belege ins Archiv"; done
+# Vor Mitternacht angekommen, danach eingelesen.
+# shellcheck disable=SC2016
+archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py shell' >/dev/null <<ENDE || schlecht "Einlesen auf den nächsten Tag legen"
+from datetime import timedelta
+from django.db.models import F
+from documents.models import Document
+Document.objects.filter(pk=$(nr KENNWORTOHNEMITTERNACHT)).update(added=F("added") + timedelta(days=1))
+ENDE
 api "documents/$(beleg KENNWORTOHNEJAHR | jq .id)/notes/" -H 'Content-Type: application/json' \
     -d '{"note": "Claude, Steuerfelder: Steuerjahr offen, unsicher gelesen: 2024, die Regeln lesen 2025."}' >/dev/null || schlecht "Notiz anlegen"
 vorher=$(stand)
@@ -453,7 +469,7 @@ grep -qxF "Beleg $(nr KENNWORTSTUMM): Steuerkategorie Handwerker und Haushaltshi
 for wort in KENNWORTUNGELESEN KENNWORTUNSICHER; do
     ! grep -q "^Beleg $(nr "$wort"):" <<< "$liste" || schlecht "$wort: Ein allgemeines Wort kommt Claude nicht zuvor und widerspricht ihm nicht"
 done
-for wort in KENNWORTOHNEDATUM KENNWORTOHNEJAHR; do
+for wort in KENNWORTOHNEDATUM KENNWORTOHNEMITTERNACHT KENNWORTOHNEJAHR; do
     grep -qxF "Beleg $(nr "$wort"): Steuerkategorie Spenden, vorher leer; Schlagwort „Steuer“ ergänzt" <<< "$liste" || schlecht "$wort: Ein Steuerjahr, das nicht feststeht, bleibt leer ($liste)"
 done
 ! grep -qi "musterfirma\|titel" <<< "$liste" || schlecht "die Ausgabe nennt keine Namen"

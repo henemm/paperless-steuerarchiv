@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Zählt, was für das Belegdatum wichtig ist. Gibt nur Zahlen aus, nie Namen.
+# Zählt, was für das Belegdatum wichtig ist. Gibt nur Zahlen und Belegnummern aus, nie Namen.
 #   datum.sh namen [Liste]         Schreibweisen des Datums in Dateinamen, eine Datei je Zeile, ohne Liste aus der
 #                                  Standardeingabe. Vor der Übernahme, läuft auch auf einem Mac.
-#   datum.sh importtag [Container] nach der Übernahme auf dem Server: Belege, deren Datum der Tag des Einlesens ist,
-#                                  bei denen also meist kein Datum gefunden wurde.
+#   datum.sh importtag [Container] nach der Übernahme auf dem Server: Belege, bei denen Paperless kein Datum fand
+#                                  und deshalb der Tag der Ankunft steht, mit ihren Nummern.
 set -euo pipefail
 export LC_ALL=C
 
@@ -34,11 +34,12 @@ namen)
     ;;
 importtag)
     docker exec "${2:-steuerarchiv-webserver-1}" bash -lc 'cd /usr/src/paperless/src && s6-setuidgid paperless python3 manage.py shell -c "
-from django.utils import timezone
 from documents.models import Document
-belege = Document.objects.filter(root_document__isnull=True)
-treffer = sum(b.created == timezone.localtime(b.added).date() for b in belege)
-print(f\"Belege mit dem Importtag als Datum: {treffer} von {len(belege)}\")
+from steuerarchiv_steuerfelder.apps import belegdatum
+belege = Document.objects.filter(root_document__isnull=True).order_by(\"pk\")
+treffer = [str(b.pk) for b in belege if belegdatum(b) is None]
+nummern = \" (Beleg \" + \", \".join(treffer) + \")\" if treffer else \"\"
+print(f\"Belege mit dem Importtag als Datum: {len(treffer)} von {len(belege)}{nummern}\")
 "' | grep '^Belege mit'
     ;;
 *)
