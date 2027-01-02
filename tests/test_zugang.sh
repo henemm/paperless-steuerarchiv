@@ -285,7 +285,13 @@ absender=$(api correspondents/ --json '{"name":"Dachdeckerei Probe"}' | jq .id)
 api "documents/$D/" -X PATCH --json "{\"correspondent\":$absender}" >/dev/null || schlecht "Absender eintragen"
 # Ohne lesbares Datum trägt Paperless den Tag des Einlesens ein.
 V=$(api 'documents/?title__icontains=Stromvertrag' | jq '.results[0].id')
-api "documents/$V/" -X PATCH --json "$(api "documents/$V/" | jq '{created: .added[:10]}')" >/dev/null || schlecht "Tag des Einlesens eintragen"
+# shellcheck disable=SC2016
+archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py shell' >/dev/null <<ENDE || schlecht "Tag des Einlesens eintragen"
+from django.utils import timezone
+from documents.models import Document
+beleg = Document.objects.get(pk=$V)
+Document.objects.filter(pk=$V).update(content="Ökostrom ohne Datum", created=timezone.localdate(beleg.added))
+ENDE
 fuer_abgleich > "$ARBEIT/abgleich" || schlecht "das Archiv gibt die Belege für den Abgleich heraus"
 jq -e --argjson d "$D" --argjson v "$V" --arg heute "$(api "documents/$D/" | jq -r '.added[:10]')" 'length == 10
     and (.[] | select(.nummer == $d) | del(.text, .gelesen) == {nummer: $d, tag: "2025-09-18", betrag: "EUR1190.00", fach: "Handwerker und Haushaltshilfe", absender: "Dachdeckerei Probe", art: "Rechnung"}

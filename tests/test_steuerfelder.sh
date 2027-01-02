@@ -453,5 +453,6 @@ with tempfile.TemporaryDirectory() as ordner:
 
 lang = pruefen.frage("ANFANG" + "x" * 100_000 + "ENDE", date(2025, 1, 2))
 pruefe(len(lang) < 41_000 and "ANFANG" in lang and lang.endswith("ENDE"), "von sehr langen Belegen gehen Anfang und Ende an Claude")
+pruefe(pruefen.frage("Text", None).startswith("Date of issue according to the archive: unknown\n"), "ohne Belegdatum nennt die Frage keines")
 PY
 echo "Alle Prüfungen bestanden."
