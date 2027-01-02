@@ -61,7 +61,8 @@ text gestern.txt "Gesternwort, Rechnung vom $gestern"
 text heute.txt "Heutewort, Rechnung vom $(date -d "$heute" +%d.%m.%Y)"
 text gueltig.txt "Gueltigwort, gültig bis $gestern"
 text hand.txt "Handwort"
-for wort in Mitternachtswort Gesternwort Heutewort Gueltigwort Handwort; do finde "$wort" || schlecht "angekommen: $wort"; done
+text kunde.txt "Kundenwort, Kunde seit 01.01.2019"
+for wort in Mitternachtswort Gesternwort Heutewort Gueltigwort Handwort Kundenwort; do finde "$wort" || schlecht "angekommen: $wort"; done
 datiere Handwort 2025-01-02
 datiere Handwort "$heute"
 innen <<ENDE || schlecht "Zeiten der Belege verschieben"
@@ -77,9 +78,11 @@ beleg = Document.objects.get(pk=$(nr Gueltigwort))
 damals = beleg.added - timedelta(days=3)
 os.utime(beleg.source_path, (damals.timestamp(), damals.timestamp()))
 Document.objects.filter(pk=beleg.pk).update(added=damals, created=beleg.created - timedelta(days=2))
+# Im Text steht nur ein altes Datum, am Beleg der Tag der Ankunft.
+Document.objects.filter(pk=$(nr Kundenwort)).update(created="$heute")
 ENDE
 gezaehlt=$(scripts/datum.sh importtag "$PROJEKT-webserver-1")
-[ "$gezaehlt" = "Belege mit dem Importtag als Datum: 3 von 10 (Beleg $(nr Datumsloswort), $(nr Mitternachtswort), $(nr Gueltigwort))" ] ||
+[ "$gezaehlt" = "Belege mit dem Importtag als Datum: 4 von 11 (Beleg $(nr Datumsloswort), $(nr Mitternachtswort), $(nr Gueltigwort), $(nr Kundenwort))" ] ||
     schlecht "gezählt werden genau die Belege, deren Datum nur der Ankunftstag ist ($gezaehlt)"
 gut "der Ankunftstag gilt auch über Mitternacht nicht als Belegdatum, ein echtes oder von Hand gewähltes Datum schon"
 # shellcheck disable=SC2016
