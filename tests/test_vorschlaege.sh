@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Steuerfelder neuer Belege im Wegwerf-Archiv: Die Regeln lesen, Claude prüft und ergänzt. Statt claude antwortet ein Ersatzprogramm.
-# Zwei unabhängige Teile:
-#   test_vorschlaege.sh          alle Felder außer „Person“, dazu Nachtrag des Steuerfachs und Zahlungsziele
-#   test_vorschlaege.sh person   das Feld „Person“
+# Drei unabhängige Teile:
+#   test_vorschlaege.sh             alle Felder außer „Person“, dazu Nachtrag des Steuerfachs und Zahlungsziele
+#   test_vorschlaege.sh person      das Feld „Person“
+#   test_vorschlaege.sh lohnanteil  der Lohnanteil, auch an vorhandenen Rechnungen
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -10,7 +11,8 @@ TEIL=${1:-}
 case "$TEIL" in
     '') ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18777} ;;
     person) ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18809} ;;
-    *) echo "Aufruf: test_vorschlaege.sh [person]" >&2; exit 1 ;;
+    lohnanteil) ARCHIV_TESTPORT=${ARCHIV_TESTPORT:-18813} ;;
+    *) echo "Aufruf: test_vorschlaege.sh [person | lohnanteil]" >&2; exit 1 ;;
 esac
 # shellcheck source=tests/helfer.sh
 . tests/helfer.sh
@@ -53,6 +55,11 @@ erwarte_notiz() {
 }
 nr() { beleg "$1" | jq .id; }
 kennung() { api 'custom_fields/?page_size=100' | jq --arg name "$1" '.results[] | select(.name == $name) | .id'; }
+# option <Wert> [<Feld>, sonst Person]: seine Kennung in der Auswahl, als JSON
+option() { api 'custom_fields/?page_size=100' | jq --arg name "$1" --arg feld "${2:-Person}" '.results[] | select(.name == $feld) | .extra_data.select_options[] | select(.label == $name) | .id'; }
+alle_fragen() { find "$ARBEIT/protokoll" -name 'KENNWORT*' ! -name KENNWORTSTUMM -exec cat {} + | wc -l; }
+# steht_unter <Gruppe> <Kennwort>, in der Ausgabe eines Nachtrags ($liste)
+steht_unter() { grep -qE "^$1: [0-9]+ \(Beleg (.*, )?$(nr "$2")[,)]" <<< "$liste" || schlecht "$2 steht unter „$1“ ($liste)"; }
 # von_hand <Kennwort> <Feld> <Wert als JSON>
 von_hand() {
     finde "$1" || schlecht "ohne Vermittler kommen Belege ins Archiv"
@@ -110,8 +117,6 @@ wem() {
     beleg "$1" | jq -r --argjson f "$(api 'custom_fields/?page_size=100' | jq '.results[] | select(.name == "Person")')" \
         '[.custom_fields[] | select(.field == $f.id) | .value as $w | $f.extra_data.select_options[] | select(.id == $w) | .label] | first // "-"'
 }
-# option <Wert> [<Feld>, sonst Person]: seine Kennung in der Auswahl, als JSON
-option() { api 'custom_fields/?page_size=100' | jq --arg name "$1" --arg feld "${2:-Person}" '.results[] | select(.name == $feld) | .extra_data.select_options[] | select(.label == $name) | .id'; }
 # erwarte_person <Kennwort> <Person> <Notiz ab der Person, leer für keine> <Prüfung>
 erwarte_person() {
     local anfang="Claude, Steuerfelder: Frist offen, unsicher gelesen: 28.03.2025"
@@ -157,7 +162,6 @@ bricht_ab() {
 # Person und Notiz des Nachtrags
 nachgelesen() { echo "$(wem "$1")|$(beleg "$1" | jq -r '[.notes[].note | select(startswith("Nachtrag: "))] | join(" / ")')"; }
 fragen() { wc -l < "$ARBEIT/protokoll/$1"; }
-alle_fragen() { find "$ARBEIT/protokoll" -name 'KENNWORT*' ! -name KENNWORTSTUMM -exec cat {} + | wc -l; }
 # Alles an den Belegen außer „Person“ und den Notizen
 uebriges() {
     api 'documents/?page_size=1000' | jq -S --argjson person "$(kennung Person)" '[.results[]
@@ -192,8 +196,6 @@ gut "mit einer fehlenden, kaputten oder unvollständigen Einstellung trägt der 
 gefragt=$(alle_fragen)
 liste=$(personen zeigen) || { tail -n 5 "$ARBEIT/personenlauf" >&2; schlecht "Personen zeigen"; }
 [ "$(stand)|$(alle_fragen)" = "$vorher|$gefragt" ] || schlecht "zeigen ändert nichts und fragt Claude nicht"
-# steht_unter <Gruppe> <Kennwort>
-steht_unter() { grep -qE "^$1: [0-9]+ \(Beleg (.*, )?$(nr "$2")[,)]" <<< "$liste" || schlecht "$2 steht unter „$1“ ($liste)"; }
 steht_unter "würde eingetragen, laut Liste" KENNWORTNACHSPENDE
 steht_unter "Claude würde gefragt, die Regeln finden jemanden" KENNWORTNACHEINIG
 steht_unter "Claude würde gefragt, die Regeln finden niemanden" KENNWORTALLES
@@ -323,6 +325,124 @@ echo "Alle Prüfungen bestanden."
 exit
 fi
 
+if [ "$TEIL" = lohnanteil ]; then
+# --- Lohnanteil: Die Regeln gelten, Claude liest nur nach, was sie nicht finden. Gerechnet wird im Programm. ---
+MIT_STEUER=$'Summe netto 960,50 EUR\nzzgl. 19 % MwSt 182,50 EUR\nRechnungsbetrag 1.143,00 EUR'
+TEXTE=([NETTO]=$'Wartung der Heizung\nLohnkosten netto 675,00 EUR\n'"$MIT_STEUER" [NACHGELESEN]=$'Wartung der Heizung\nArbeitsleistung netto 675,00 EUR\n'"$MIT_STEUER"
+    [UNEINIG]=$'Wartung der Heizung\nLohnkosten netto 675,00 EUR\n'"$MIT_STEUER" [MEHRERE]=$'Rechnung Nr. 47110\nWartung der Heizung\nRechnung Nr. 47220\nRechnungsbetrag 1.143,00 EUR'
+    [LOHNOFFEN]=$'Wartung der Heizung\nArbeitsleistung 675,00 EUR\n'"$MIT_STEUER")
+for wort in LOHNHAND LOHNGEPRUEFT LOHNVOLL; do TEXTE[$wort]=${TEXTE[NETTO]}; done
+# Nicht im Fach für Handwerker, und einer, auf den Claude unbrauchbar antwortet.
+TEXTE[LOHNFREMD]=$'Zuwendungsbestätigung\nRechnungsbetrag 1.143,00 EUR' TEXTE[STUMM]=$'Wartung der Heizung\nRechnungsbetrag 1.143,00 EUR'
+LOHNZEILE='' lege_viele_ab "${!TEXTE[@]}"
+# erwarte_lohn <Kennwort> <Lohnanteil> <Notiz zum Lohnanteil> <Prüfung>
+erwarte_lohn() {
+    erwarte_notiz "$1" "Claude, Steuerfelder: Frist offen, unsicher gelesen: 28.03.2025; Lohnanteil $3." "$4"
+    [ "$(felder "$1")" = "${VOLL/EUR803.25/$2}" ] || schlecht "$4 ($(felder "$1"))"
+}
+GERECHNET="803,25 € gerechnet aus 675,00 € netto und 19 % Mehrwertsteuer"
+WIDERSPRUCH="offen, die Regeln lesen 803,25 €, Claude liest 300,00 €"
+SAMMELBELEG="offen, mehrere Rechnungen in einem Beleg, Claude liest 803,25 €"
+UNGEWISS="offen, ohne Angabe, ob mit oder ohne Mehrwertsteuer, Claude liest 675,00 € netto"
+erwarte_lohn KENNWORTNETTO EUR803.25 "$GERECHNET" "aus dem Nettobetrag der Regeln wird brutto"
+erwarte_lohn KENNWORTNACHGELESEN EUR803.25 "$GERECHNET" "auch aus dem Nettobetrag, den nur Claude findet"
+erwarte_lohn KENNWORTUNEINIG - "$WIDERSPRUCH" "bei einem Widerspruch bleibt der Lohnanteil leer"
+erwarte_lohn KENNWORTMEHRERE - "$SAMMELBELEG" "mehrere Rechnungen in einem Beleg ergeben keinen Lohnanteil"
+erwarte_lohn KENNWORTLOHNOFFEN - "$UNGEWISS" "ohne „netto“ im Beleg rechnet niemand"
+for wort in LOHNHAND LOHNGEPRUEFT LOHNVOLL; do erwarte_lohn "KENNWORT$wort" EUR803.25 "$GERECHNET" "Vorbedingung für den Nachtrag"; done
+erwarte KENNWORTLOHNFREMD "EUR1143.00|-|2025-03-20|Überweisung|-|2025|Spenden|false" "Vorbedingung: nicht im Fach für Handwerker"
+erwarte_notiz KENNWORTSTUMM "Claude, Steuerfelder: nicht gelesen, Claude gab keine brauchbare Antwort." "Vorbedingung: eine unbrauchbare Antwort"
+gut "der Lohnanteil kommt aus den Regeln oder wörtlich aus dem Beleg, sonst bleibt er leer und der Grund steht am Beleg"
+
+# --- Lohnanteil an vorhandenen Rechnungen nachtragen und zurücknehmen ---
+lohnlauf() { ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/lohnanteil.sh "$@" 2>"$ARBEIT/lohnlauf"; }
+# ist <Kennwort> <Lohnanteil> <Notiz des Nachtrags> <Prüfung>
+ist() {
+    local gefunden
+    gefunden=$(beleg "$1" | jq -r --argjson feld "$(kennung Lohnanteil)" '(.custom_fields[] | select(.field == $feld) | .value // "-")
+        + "|" + ([.notes[].note | select(startswith("Nachtrag: "))] | join(" / "))')
+    [ "$gefunden" = "$2|${3:+Nachtrag: Lohnanteil $3.}" ] || schlecht "$4 ($1: $gefunden)"
+}
+# Der Stand ohne den Lohnanteil und die Notizen des Nachtrags
+uebriges() {
+    stand | jq -S --argjson feld "$(kennung Lohnanteil)" 'map(.custom_fields |= map(select(.field != $feld)) | .notes |= map(select(startswith("Nachtrag: ") | not)))'
+}
+# Diese Belege stehen für solche, die schon vor dem Lohnanteil im Archiv lagen: leer, ohne dass ein Mensch sie geleert hat.
+archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py shell --no-imports' >/dev/null <<'PY' || schlecht "Lohnanteil leeren"
+from documents.models import CustomFieldInstance
+for zeile in CustomFieldInstance.objects.filter(field__name="Lohnanteil", document__content__regex="KENNWORT(NETTO|NACHGELESEN|LOHNGEPRUEFT)"):
+    zeile.value_monetary = None
+    zeile.save(update_fields=["value_monetary"])
+PY
+von_hand KENNWORTLOHNHAND Lohnanteil null
+von_hand KENNWORTLOHNGEPRUEFT geprüft true
+von_hand KENNWORTSTUMM Steuerkategorie "$(option "Handwerker und Haushaltshilfe" Steuerkategorie)"
+UNBERUEHRT="KENNWORTLOHNHAND KENNWORTLOHNGEPRUEFT KENNWORTLOHNFREMD KENNWORTSTUMM"
+vorher=$(stand)
+sonst=$(uebriges)
+gefragt=$(alle_fragen)
+
+liste=$(lohnlauf zeigen) || { tail -n 5 "$ARBEIT/lohnlauf" >&2; schlecht "Lohnanteil zeigen"; }
+[ "$(stand)|$(alle_fragen)" = "$vorher|$gefragt" ] || schlecht "zeigen ändert nichts und fragt Claude nicht"
+steht_unter "die Regeln finden einen Lohnanteil" KENNWORTNETTO
+steht_unter "die Regeln finden einen Lohnanteil" KENNWORTUNEINIG
+steht_unter "die Regeln finden keinen: kein Lohnanteil genannt" KENNWORTNACHGELESEN
+steht_unter "die Regeln finden keinen: mehrere Rechnungen in einem Beleg" KENNWORTMEHRERE
+steht_unter "hat schon einen Lohnanteil, bleibt" KENNWORTLOHNVOLL
+steht_unter "von Hand geleert, bleibt" KENNWORTLOHNHAND
+steht_unter "geprüft, bleibt" KENNWORTLOHNGEPRUEFT
+steht_unter "nicht im Fach „Handwerker und Haushaltshilfe“, bleibt" KENNWORTLOHNFREMD
+! grep -qE "[0-9],[0-9]{2}|Musterfirma|Titel" <<< "$liste" || schlecht "die Ausgabe nennt keine Beträge und Namen ($liste)"
+if lohnlauf eintragen "$(nr KENNWORTNETTO)x" >/dev/null; then schlecht "nur Belegnummern sind erlaubt"; fi
+gut "zeigen zählt, was die Regeln finden und was warum bleibt, ändert nichts und fragt Claude nicht"
+
+abfrage=$(api 'saved_views/?page_size=100' | jq -r '.results[] | select(.name == "Handwerker ohne Lohnanteil") | .filter_rules[] | select(.rule_type == 42) | .value')
+in_ansicht() { api documents/ -G --data-urlencode "custom_field_query=$abfrage" --data-urlencode page_size=100 | jq -c '[.results[].id] | sort'; }
+nummern() { for wort; do nr "KENNWORT$wort"; done | jq -sc sort; }
+[ "$(in_ansicht)" = "$(nummern NETTO NACHGELESEN UNEINIG MEHRERE LOHNOFFEN LOHNHAND LOHNGEPRUEFT STUMM)" ] || schlecht "die Ansicht zeigt genau die Rechnungen ohne Lohnanteil ($(in_ansicht))"
+
+archiv stop vermittler 2>/dev/null
+if lohnlauf eintragen >/dev/null; then schlecht "ohne Claude endet der Lauf mit einem Fehler"; fi
+grep -q "Claude ist nicht erreichbar, angehalten" "$ARBEIT/lohnlauf" || schlecht "der Lauf sagt, warum er anhält ($(tail -n 3 "$ARBEIT/lohnlauf"))"
+[ "$(stand)" = "$vorher" ] || schlecht "ohne Claude ändert sich nichts"
+archiv up -d --no-build --no-deps --wait --wait-timeout 60 vermittler 2>/dev/null || schlecht "der Vermittler startet"
+gut "ist Claude nicht erreichbar, hält der Lauf an und ändert nichts"
+
+getan=$(lohnlauf eintragen) || { tail -n 5 "$ARBEIT/lohnlauf" >&2; schlecht "Lohnanteil eintragen"; }
+! grep -qE "[0-9],[0-9]{2}|Musterfirma|Titel" <<< "$getan" || schlecht "die Ausgabe nennt keine Beträge und Namen ($getan)"
+ist KENNWORTNETTO EUR803.25 "$GERECHNET" "aus dem Nettobetrag der Regeln wird brutto"
+ist KENNWORTNACHGELESEN EUR803.25 "$GERECHNET" "was die Regeln nicht finden, liest Claude"
+ist KENNWORTUNEINIG - "$WIDERSPRUCH" "bei einem Widerspruch bleibt der Lohnanteil leer"
+ist KENNWORTMEHRERE - "$SAMMELBELEG" "mehrere Rechnungen in einem Beleg ergeben keinen Lohnanteil"
+ist KENNWORTLOHNOFFEN - "$UNGEWISS" "ohne „netto“ im Beleg rechnet niemand"
+ist KENNWORTLOHNVOLL EUR803.25 "" "Vorhandenes bleibt"
+for wort in $UNBERUEHRT; do ist "$wort" - "" "bleibt, wie es war"; done
+[ "$(uebriges)" = "$sonst" ] || schlecht "sonst ändert sich nichts"
+[ "$(in_ansicht)" = "$(nummern UNEINIG MEHRERE LOHNOFFEN LOHNHAND LOHNGEPRUEFT STUMM)" ] || schlecht "Eingetragenes verlässt die Ansicht ($(in_ansicht))"
+gut "eintragen füllt den Lohnanteil nach denselben Regeln wie bei neuen Belegen; Vorhandenes, Geprüftes und von Hand Geleertes bleibt"
+
+nachher=$(stand)
+gefragt=$(alle_fragen)
+lohnlauf eintragen >/dev/null || schlecht "zweiter Lauf"
+[ "$(stand)|$(alle_fragen)" = "$nachher|$gefragt" ] || schlecht "ein zweiter Lauf ändert nichts und fragt nicht noch einmal"
+gut "ein zweiter Lauf ändert nichts mehr"
+
+von_hand KENNWORTNACHGELESEN Lohnanteil '"EUR5.00"'
+lohnlauf zuruecknehmen >/dev/null || { tail -n 5 "$ARBEIT/lohnlauf" >&2; schlecht "Lohnanteil zurücknehmen"; }
+ist KENNWORTNACHGELESEN EUR5.00 "" "von Hand Geändertes bleibt beim Zurücknehmen"
+ohne_geaenderten() { jq --argjson nummer "$(nr KENNWORTNACHGELESEN)" 'map(select(.id != $nummer))'; }
+[ "$(stand | ohne_geaenderten)" = "$(ohne_geaenderten <<< "$vorher")" ] || schlecht "nach dem Zurücknehmen ist alles wie vor dem Nachtrag"
+nachher=$(stand)
+lohnlauf eintragen >/dev/null || schlecht "Lauf nach dem Zurücknehmen"
+[ "$(stand)" = "$nachher" ] || schlecht "Zurückgenommenes kommt nicht von selbst wieder"
+lohnlauf eintragen "$(nr KENNWORTNETTO)" >/dev/null || schlecht "eintragen mit Nummer"
+ist KENNWORTNETTO EUR803.25 "$GERECHNET" "mit Nummer wird Zurückgenommenes wieder eingetragen"
+ist KENNWORTUNEINIG - "" "andere bleiben dabei, wie sie sind"
+gut "zuruecknehmen stellt den Stand vor dem Nachtrag her, von Hand Geändertes bleibt"
+echo "Alle Prüfungen bestanden."
+exit
+fi
+
 # --- Vorschlagen ---
 lege_ab alles <<< $'KENNWORTALLES Dachrinne erneuert\nRechnungsbetrag 1.000,00 EUR'
 lege_ab privat <<< $'KENNWORTPRIVAT Dachrinne erneuert\nRechnungsbetrag 1.143,00 EUR'
@@ -344,25 +464,6 @@ erwarte KENNWORTDATUMSLOS "EUR1143.00|EUR803.25|-|Überweisung|-|-|Handwerker un
 jq -r .text "$ARBEIT/protokoll/KENNWORTDATUMSLOS" | grep -qxF "Date of issue according to the archive: unknown" || schlecht "Claude erfährt, dass das Archiv kein Datum kennt"
 ! jq -r .text "$ARBEIT/protokoll/KENNWORTDATUMSLOS" | grep -qF '"Steuerjahr"' || schlecht "auch die Regeln lesen kein Steuerjahr"
 gut "aus dem Ankunftstag eines neuen Belegs wird kein Steuerjahr"
-
-# --- Lohnanteil: Die Regeln gelten, Claude liest nur nach, was sie nicht finden. Gerechnet wird im Programm. ---
-MIT_STEUER=$'Summe netto 960,50 EUR\nzzgl. 19 % MwSt 182,50 EUR\nRechnungsbetrag 1.143,00 EUR'
-TEXTE=([NETTO]=$'Wartung der Heizung\nLohnkosten netto 675,00 EUR\n'"$MIT_STEUER" [NACHGELESEN]=$'Wartung der Heizung\nArbeitsleistung netto 675,00 EUR\n'"$MIT_STEUER"
-    [UNEINIG]=$'Wartung der Heizung\nLohnkosten netto 675,00 EUR\n'"$MIT_STEUER" [MEHRERE]=$'Rechnung Nr. 47110\nWartung der Heizung\nRechnung Nr. 47220\nRechnungsbetrag 1.143,00 EUR'
-    [LOHNOFFEN]=$'Wartung der Heizung\nArbeitsleistung 675,00 EUR\n'"$MIT_STEUER")
-LOHNZEILE='' lege_viele_ab "${!TEXTE[@]}"
-# erwarte_lohn <Kennwort> <Lohnanteil> <Notiz zum Lohnanteil> <Prüfung>
-erwarte_lohn() {
-    erwarte_notiz "$1" "Claude, Steuerfelder: Frist offen, unsicher gelesen: 28.03.2025; Lohnanteil $3." "$4"
-    [ "$(felder "$1")" = "${VOLL/EUR803.25/$2}" ] || schlecht "$4 ($(felder "$1"))"
-}
-GERECHNET="803,25 € gerechnet aus 675,00 € netto und 19 % Mehrwertsteuer"
-erwarte_lohn KENNWORTNETTO EUR803.25 "$GERECHNET" "aus dem Nettobetrag der Regeln wird brutto"
-erwarte_lohn KENNWORTNACHGELESEN EUR803.25 "$GERECHNET" "auch aus dem Nettobetrag, den nur Claude findet"
-erwarte_lohn KENNWORTUNEINIG - "offen, die Regeln lesen 803,25 €, Claude liest 300,00 €" "bei einem Widerspruch bleibt der Lohnanteil leer"
-erwarte_lohn KENNWORTMEHRERE - "offen, mehrere Rechnungen in einem Beleg, Claude liest 803,25 €" "mehrere Rechnungen in einem Beleg ergeben keinen Lohnanteil"
-erwarte_lohn KENNWORTLOHNOFFEN - "offen, ohne Angabe, ob mit oder ohne Mehrwertsteuer, Claude liest 675,00 € netto" "ohne „netto“ im Beleg rechnet niemand"
-gut "der Lohnanteil kommt aus den Regeln oder wörtlich aus dem Beleg, sonst bleibt er leer und der Grund steht am Beleg"
 
 # --- Regeln und Zuordnungsliste vor Claude, das immer „Handwerker und Haushaltshilfe“ liest und hier kein „Steuer“ vergibt ---
 LISTE=$DATEN/konfiguration/steuerfach/zuordnung.json
