@@ -244,6 +244,36 @@ for was, text in (
     pruefe(f"200.000 Zeichen {was}: leer", lohn.lies(text).wert, None)
     pruefe(f"200.000 Zeichen {was}: in wenigen Sekunden", time.process_time() - beginn < 5, True)
 
+# Was Claude nachliest, gilt nur, wo die Regeln nichts finden und der Beleg den Betrag selbst brutto oder netto nennt.
+D = Decimal
+for was, text, grund, brutto, netto, soll in (
+    ("brutto genannt", "Darin Arbeitsleistung inkl. MwSt 238,00 EUR" + BRUTTO, lohn.FEHLT, D("238.00"), None, (D("238.00"), None)),
+    ("netto genannt: gerechnet", "Arbeitsleistung netto 200,00 EUR" + NETTO, lohn.FEHLT, None, D("200.00"), (D("238.00"), None)),
+    ("beides genannt", "Arbeitsleistung netto 200,00 EUR, brutto 238,00 EUR" + NETTO, lohn.FEHLT, D("238.00"), D("200.00"), (D("238.00"), None)),
+    ("beides passt nicht zusammen", "Arbeitsleistung netto 200,00 EUR, brutto 250,00 EUR" + NETTO, lohn.FEHLT, D("250.00"), D("200.00"), (None, lohn.VERSCHIEDEN)),
+    ("weder brutto noch netto", "Arbeitsleistung 200,00 EUR" + NETTO, lohn.FEHLT, None, D("200.00"), (None, lohn.UNGEWISS)),
+    ("netto genannt, brutto gelesen", "Arbeitsleistung netto 200,00 EUR" + NETTO, lohn.FEHLT, D("200.00"), None, (None, lohn.UNGEWISS)),
+    ("der Betrag steht nicht da", "Arbeitsleistung netto 200,00 EUR" + NETTO, lohn.FEHLT, None, D("201.00"), (None, lohn.NICHT_DA)),
+    ("der Betrag steht nur in einer Stundenzeile", "Monteur 4 Std. netto 200,00 EUR" + NETTO, lohn.FEHLT, None, D("200.00"), (None, lohn.NICHT_DA)),
+    ("netto ohne Steuersatz", "Arbeitsleistung netto 200,00 EUR" + BRUTTO, lohn.FEHLT, None, D("200.00"), (None, lohn.OHNE_SATZ)),
+    ("mehr als die Rechnung", "Arbeitsleistung brutto 695,00 EUR" + BRUTTO, lohn.FEHLT, D("695.00"), None, (None, lohn.STIMMT_NICHT)),
+    ("der eigene Anteil einer Abrechnung", "Hausmeister 1.200,00 120,00", lohn.ANTEIL, D("120.00"), None, (D("120.00"), None)),
+    ("der eigene Anteil, nur netto gelesen", "Hausmeister 1.200,00 120,00", lohn.ANTEIL, None, D("120.00"), (None, lohn.UNGEWISS)),
+    ("beides gelesen, aber nicht so genannt", "Arbeitsleistung 200,00 EUR\nAnzahlung 238,00 EUR" + NETTO, lohn.FEHLT, D("238.00"), D("200.00"), (None, lohn.UNGEWISS)),
+    ("die Summen der Rechnung", "Summe netto 500,00 EUR\n19 % MwSt 95,00 EUR\nGesamtbetrag brutto 595,00 EUR", lohn.FEHLT, D("595.00"), D("500.00"), (None, lohn.STIMMT_NICHT)),
+    ("die Nettosumme der Rechnung", "Dachrinne erneuert" + NETTO, lohn.FEHLT, None, D("500.00"), (None, lohn.STIMMT_NICHT)),
+    ("das Material", "Materialkosten netto 200,00 EUR" + NETTO, lohn.FEHLT, None, D("200.00"), (None, lohn.NICHT_DA)),
+    ("das Material dahinter stört nicht", "Arbeitsleistung netto 200,00 EUR, Material netto 300,00 EUR" + NETTO, lohn.FEHLT, None, D("200.00"), (D("238.00"), None)),
+    ("Arbeitsstunden mit Menge", "Arbeitsstunden 4,00 x 50,00 netto 200,00" + NETTO, lohn.FEHLT, None, D("200.00"), (None, lohn.NICHT_DA)),
+    ("der eigene Anteil, den der Beleg netto nennt", "Arbeitsleistung netto 200,00 EUR" + NETTO, lohn.ANTEIL, D("200.00"), None, (None, lohn.UNGEWISS)),
+    ("nichts gelesen", "Guten Tag", lohn.FEHLT, None, None, (None, lohn.FEHLT)),
+    *((f"bei „{grund}“ zählt Claude nicht", "Arbeitsleistung brutto 238,00 EUR" + BRUTTO, grund, D("238.00"), None, (None, grund))
+      for grund in (lohn.MEHRERE, lohn.UEBERSICHT, lohn.KEINE, lohn.ABSCHLAG, lohn.VERSCHIEDEN, lohn.STIMMT_NICHT, lohn.OHNE_SATZ, lohn.UNKLAR)),
+):
+    ist = lohn.nachgelesen(text, grund, brutto, netto)
+    pruefe(f"nachgelesen, {was}", (ist.wert, ist.grund), soll)
+
+pruefe("eine Abschlagsrechnung mit Umlage bleibt eine", lohn.lies("1. Abschlagsrechnung\nUmlage Gerüst\nIhr Anteil\nLohnkosten brutto 119,00 EUR" + BRUTTO).grund, lohn.ABSCHLAG)
 pruefe("die Steuerfelder nennen den gerechneten Wert", regeln.lies("Lohnkosten netto 200,00 EUR" + NETTO).get("Lohnanteil"), "238.00")
 pruefe("bei mehreren Rechnungen nennen sie keinen", regeln.lies("Rechnung Nr. 40118\nLohnanteil brutto 238,00 EUR\nRechnung Nr. 40204").get("Lohnanteil"), None)
 sys.exit(f"{fehler} Prüfungen schlagen fehl" if fehler else 0)

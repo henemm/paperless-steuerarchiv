@@ -16,6 +16,7 @@ FEHLT, UNGEWISS = "kein Lohnanteil genannt", "ohne Angabe, ob mit oder ohne Mehr
 OHNE_SATZ, STIMMT_NICHT = "nur netto genannt, ohne eindeutigen Steuersatz", "passt nicht zu den Summen der Rechnung"
 VERSCHIEDEN, UNKLAR = "verschiedene Lohnanteile genannt", "Lohnangabe nicht eindeutig zu lesen"
 ABSCHLAG, ANTEIL = "eine Abschlagsrechnung, es zählt die Schlussrechnung", "eine Abrechnung, von der nur ein Anteil gilt"
+NICHT_DA = "der gelesene Betrag steht so nicht im Beleg"
 ZEILE, STELLEN, ANGABEN = 300, 7, 40  # längere Zeilen, größere Beträge und mehr Lohnzeilen liest niemand mehr eindeutig
 
 STEUER = r"(?:mw\.?\s?-?st|ust|umsatzsteuer|mehrwertsteuer)\b"
@@ -24,7 +25,7 @@ BENANNT = re.compile(
     r"lohn(?:anteil|kosten|summe|wert)|(?:montage|arbeits)lohn|arbeits(?:kosten|anteil)|(?:\blohn|\barbeits)-\s?(?:und|u\.|,|/)"
     r"|\blohn (?:und|u\.|&|\+) (?:an)?fahrt", re.I)
 KEIN_LOHN = re.compile(r"einkommensteuer|bruttoarbeitslohn", re.I)
-STUNDEN = re.compile(r"\d\s*(?:std|stunden?|h|aw)\b|\b(?:std|stunden?)\b\.?.*\d", re.I)
+STUNDEN = re.compile(r"\d\s*(?:std|stunden?|h|aw)\b|(?:std|stunden?)\b\.?.*\d", re.I)
 MATERIAL = re.compile(r"material", re.I)
 PROZENT = r"(?:\d{1,2}(?:[.,]\d{1,2})?\s*%\s*)?(?:(?:der|ges\w*)\.?\s*)*"
 DAZU = re.compile(rf"(?:zzgl|zuzüglich|exkl|ohne|plus)\b.{{0,30}}?{STEUER}|\+\s*{PROZENT}{STEUER}", re.I)
@@ -136,15 +137,20 @@ def ausschluss(zeilen):
     if (erste[ZURUECK] is not None and (erste[TITEL] is None or erste[ZURUECK] <= erste[TITEL]) or erste[ANDERES] is not None and erste[TITEL] is None
             or any(UNGUELTIG.search(z) for z in zeilen)):
         return KEINE
-    if any(EIGENER_ANTEIL.search(z) for z in zeilen):
-        return ANTEIL
-    return ABSCHLAG if any(TEIL.search(z) and not ABZUG.search(z) for z in zeilen) and not any(SCHLUSS.search(z) for z in zeilen) else None
+    if any(TEIL.search(z) and not ABZUG.search(z) for z in zeilen) and not any(SCHLUSS.search(z) for z in zeilen):
+        return ABSCHLAG
+    return ANTEIL if any(EIGENER_ANTEIL.search(z) for z in zeilen) else None
 
 
 def summen(zeilen, muster, nicht):
     """Der Betrag gleich hinter jedem Wort, das eine Summe der ganzen Rechnung nennt. Nur zur Kontrolle des Lohnanteils."""
     stellen = [(z, t.end(), BETRAG.search(z, t.end())) for z in zeilen if not KEINE_SUMME.search(z) for t in muster.finditer(z)]
     return {b for z, ende, betrag in stellen if betrag and not re.search(nicht, z[ende:betrag.start()], re.I) for b in betraege(betrag[1])}
+
+
+def kontrollsummen(zeilen):
+    """Die Summen der Rechnung ohne und mit Mehrwertsteuer."""
+    return summen(zeilen, NETTOSUMME, "brutto"), summen(zeilen, BRUTTOSUMME, "netto|zzgl|zuzüglich")
 
 
 def angaben(zeilen):
@@ -256,10 +262,40 @@ def doppelt(werte, summe):
     return any(werte.count(w) > 1 and (not summe or 2 * w <= max(summe)) for w in set(werte))
 
 
-def lies(text):
+def aufgeteilt(text):
+    """Die Zeilen ohne überflüssigen Leerraum, „Lohn-“ und „kosten“ wieder in einer."""
     zeilen = [re.sub(r"(?<=\d),[-–—]{1,2}(?!\w)", ",00", " ".join(z.split())) for z in text.splitlines()]
     zeilen = [z for z in zeilen if 0 < len(z) <= ZEILE]
-    zeilen = re.sub(r"\b(lohn|arbeits|montage)-\n(?=(?:kosten|anteil|lohn))", r"\1", "\n".join(zeilen), flags=re.I).splitlines()
+    return re.sub(r"\b(lohn|arbeits|montage)-\n(?=(?:kosten|anteil|lohn))", r"\1", "\n".join(zeilen), flags=re.I).splitlines()
+
+
+def nachgelesen(text, grund, brutto, netto):
+    """Was Claude sicher liest, wo die Regeln aus diesem Grund nichts finden.
+
+    Es gilt nur, wenn jeder Betrag so im Beleg steht, seine Zeile selbst „brutto“ oder „netto“ sagt und er keine Summe der Rechnung ist.
+    Gerechnet wird wie bei den Regeln.
+    """
+    if grund not in (FEHLT, UNGEWISS, ANTEIL) or not (brutto or netto):
+        return Lohn(grund=grund)
+    zeilen = aufgeteilt(text)
+    orte = {b: [z for z in zeilen if b in betraege(MATERIAL.split(z)[0]) and not STUNDEN.search(z)] for b in (brutto, netto) if b}
+    if not all(orte.values()):
+        return Lohn(grund=NICHT_DA)
+    for wert, art, andere in ((brutto, BRUTTO, NETTO), (netto, NETTO, BRUTTO)):
+        # Eine Abrechnung der Hausverwaltung nennt den Anteil in Spalten, ihre Beträge sind immer mit Mehrwertsteuer.
+        spalten = grund == ANTEIL and art is BRUTTO and wert and not any(NETTO.search(z) for z in orte[wert])
+        if wert and not spalten and not any(art.search(z) and (brutto and netto or not andere.search(z)) for z in orte[wert]):
+            return Lohn(grund=UNGEWISS)
+    if brutto and netto and not zusammen(netto, brutto):
+        return Lohn(grund=VERSCHIEDEN)
+    ohne, mit = kontrollsummen(zeilen)
+    ergebnis = Lohn(brutto) if brutto else rechne(zeilen, ohne, mit, netto, [z for z in orte[netto] if NETTO.search(z) and not BRUTTO.search(z)])
+    summe = {brutto, netto, ergebnis.wert} & (ohne | mit)
+    return Lohn(grund=STIMMT_NICHT) if summe or ergebnis.wert and mit and ergebnis.wert > max(mit) else ergebnis
+
+
+def lies(text):
+    zeilen = aufgeteilt(text)
     if grund := ausschluss(zeilen):
         return Lohn(grund=grund)
     geld = [betraege(z) for z in zeilen]
@@ -272,7 +308,7 @@ def lies(text):
     besteuert = saetze(zeilen) or any(b for z, g in zip(zeilen, geld) if g and re.search(STEUER, z, re.I) for b in g)
     if not besteuert and any(OHNE_STEUER.search(z) for z in zeilen):
         gelesen = [((wert, "brutto"), a) for (wert, _), a in gelesen]
-    ohne, mit = summen(zeilen, NETTOSUMME, "brutto"), summen(zeilen, BRUTTOSUMME, "netto|zzgl|zuzüglich")
+    ohne, mit = kontrollsummen(zeilen)
     brutto, netto, offen = ([wert for (wert, art), _ in gelesen if art == gesucht] for gesucht in ("brutto", "netto", None))
     if doppelt(brutto, mit) or doppelt(netto, ohne or mit) or doppelt(offen, mit):
         return Lohn(grund=VERSCHIEDEN)

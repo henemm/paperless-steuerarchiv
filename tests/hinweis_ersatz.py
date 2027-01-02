@@ -36,7 +36,7 @@ if "rueckfrage" in form:
         nichts = {name: [] if art.get("type") == "array" else None for name, art in form.items()}
         ergebnis["structured_output"] = nichts | {"begruendung": f"Lesung {lesung}."} | werte
 elif "Steuerjahr" in form:
-    ergebnis["structured_output"] = {feld: {"wert": VOLL[feld], "sicher": True} for feld in form}
+    ergebnis["structured_output"] = {feld: {"wert": VOLL.get(feld), "sicher": True} for feld in form}
 else:
     nummern = {name: int(nummer) for nummer, name in re.findall(r'\{"id": (\d+), "name": "([^"]+)"\}', text)}
     ergebnis["structured_output"] = {"title": f"Titel {kennwort}", "dates": ["2025-03-14"], "storage_paths": []}

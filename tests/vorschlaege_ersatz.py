@@ -15,6 +15,8 @@ VOLL = {
     "Betrag": "1143.00", "Lohnanteil": "803.25", "Zahlungsdatum": "2025-03-20", "Zahlungsart": "Überweisung",
     "Steuerjahr": 2025, "Steuerkategorie": "Handwerker und Haushaltshilfe"}
 UNSICHER = {"Frist": "2025-03-28"}
+# Was Claude als Lohnanteil brutto und netto liest, auf allen anderen Belegen das aus VOLL und keinen Nettobetrag.
+LOHN = dict.fromkeys(("KENNWORTNETTO", "KENNWORTNACHGELESEN", "KENNWORTLOHNOFFEN"), (None, "675.00")) | {"KENNWORTUNEINIG": ("300.00", None)}
 # Wen Claude auf diesen Belegen liest, auf allen anderen niemanden.
 PERSON = dict.fromkeys((f"KENNWORT{wort}" for wort in ("STREIT", "NACHSTREIT", "VIELESTREIT", "VIELECLAUDE")), "Erika") | dict.fromkeys((f"KENNWORT{wort}" for wort in (
     "EINIG", "SPENDE", "OHNEWEN", "GEWAEHLT", "GELEERT", "BRUCH", "NEULING",
@@ -48,5 +50,7 @@ else:
         if kennwort == "KENNWORTDATUMSLOS":
             jahr = re.search(r"Date of issue according to the archive: (\d{4})", text)
             VOLL |= {"Zahlungsdatum": None, "Steuerjahr": int(jahr[1]) if jahr else None}
+        if kennwort in LOHN:
+            VOLL |= dict(zip(("Lohnanteil", "Lohnanteil_netto"), LOHN[kennwort]))
         ergebnis["structured_output"] = {f: {"wert": (VOLL | UNSICHER | {"Person": PERSON.get(kennwort)}).get(f), "sicher": f not in UNSICHER} for f in felder}
 print(json.dumps(ergebnis))
