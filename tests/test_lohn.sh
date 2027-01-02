@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 - <<'PY'
 import sys
+import time
 from decimal import Decimal
 
 sys.path[:0] = ["."]
@@ -44,6 +45,12 @@ for was, text, wert in (
     ("eine bezahlte Abschlagsrechnung macht daraus keine zweite Rechnung",
      "Schlussrechnung Nr. 2031-118\nabzüglich Abschlagsrechnung Nr. 2031-090 100,00 EUR\nLohnanteil brutto 238,00 EUR" + NETTO, "238.00"),
     ("dieselbe Nummer auf jeder Seite ist eine Rechnung", "Rechnung Nr. 2031-118\nLohnanteil brutto 238,00 EUR\nRechnung Nr. 2031-118 Seite 2" + NETTO, "238.00"),
+    ("„238,- €“ ist ein voller Betrag", "Im Rechnungsbetrag von 595,- € sind Lohnkosten von 238,- € enthalten, MwSt 38,00 €" + NETTO, "238.00"),
+    ("der Rechnungsbetrag steht dahinter in derselben Zeile", "Lohnkosten 238,00 EUR (inkl. MwSt) Rechnungsbetrag 595,00 EUR", "238.00"),
+    ("netto, brutto und Steuer in beliebiger Folge", "§ 35a: Lohnanteil netto 200,00 brutto 238,00 MwSt 38,00" + NETTO, "238.00"),
+    ("Lohn-, Maschinen- und Fahrtkosten gehören zusammen", "Lohn-, Maschinen- und Fahrtkosten brutto: 238,00 EUR" + NETTO, "238.00"),
+    ("der nächste Satz gehört nicht dazu", "Lohnanteil brutto 238,00 EUR. Zahlbar in 14 Tagen." + NETTO, "238.00"),
+    ("Leerzeichen als Tausendertrenner hinter dem Doppelpunkt", "Lohnanteil brutto: 1 190,00 EUR\nRechnungsbetrag 2 380,00 EUR", "1190.00"),
     ("das Angebot dahinter macht aus der Rechnung kein Angebot", "Rechnung Nr. 2031-118\nAngebot vom 03.03.2031\nLohnanteil brutto 238,00 EUR" + NETTO, "238.00"),
 ):
     pruefe(was, lohn.lies(text), lohn.Lohn(Decimal(wert)))
@@ -73,7 +80,7 @@ for was, text, grund in (
     ("die Summe darunter gilt nicht als Lohnanteil", "Der Lohnanteil nach § 35a EStG ist gesondert zu erfragen" + BRUTTO, lohn.FEHLT),
     ("ohne Angabe, ob mit oder ohne Mehrwertsteuer", "Lohnanteil 200,00 EUR" + NETTO, lohn.UNGEWISS),
     ("„inkl. Anfahrt“ sagt nichts über die Mehrwertsteuer", "Lohnanteil inkl. Anfahrt 200,00 EUR" + NETTO, lohn.UNGEWISS),
-    ("der Rechenweg in Klammern geht nicht auf", "Im Bruttobetrag sind 238,00 € Lohnkosten enthalten (200,00 € zzgl. 48,00 € Mehrwertsteuer)" + NETTO, lohn.FEHLT),
+    ("der Rechenweg in Klammern geht nicht auf", "Im Bruttobetrag sind 238,00 € Lohnkosten enthalten (200,00 € zzgl. 48,00 € Mehrwertsteuer)" + NETTO, lohn.UNKLAR),
     ("eine Lohnzeile darüber mit eigenem Betrag ist keine Überschrift", "Lohnkosten brutto 238,00 EUR\nLohnkosten 150,00 EUR" + NETTO, lohn.VERSCHIEDEN),
     ("netto ohne Satz auf dem Beleg", "Lohnkosten netto 200,00 EUR\nNettobetrag 500,00 EUR", lohn.OHNE_SATZ),
     ("netto mit zwei Sätzen", "Lohnkosten netto 200,00 EUR\n7 % MwSt 14,00 EUR\n19 % MwSt 38,00 EUR", lohn.OHNE_SATZ),
@@ -83,6 +90,7 @@ for was, text, grund in (
     ("netto und brutto passen nicht zusammen", "Lohnkosten netto 200,00 EUR\nLohnkosten brutto 300,00 EUR" + NETTO, lohn.VERSCHIEDEN),
     ("mehrere Rechnungen in einem Beleg", "Rechnung Nr. 2031-118\nLohnanteil brutto 238,00 EUR" + NETTO + "\nRechnung Nr. 2031-204\nRechnungsbetrag 80,00 EUR", lohn.MEHRERE),
     ("auch mit „Rechnungsnummer“", "Rechnungsnummer: 40118\nLohnanteil brutto 238,00 EUR\nRechnungsnummer: 40204", lohn.MEHRERE),
+    ("eine Proforma-Rechnung", "Proforma-Rechnung\nLohnanteil brutto 238,00 EUR" + NETTO, lohn.KEINE),
     ("eine Übersicht über Rechnungen", "Firma Datum Betrag Lohnanteil\nMusterbau 03.03.2031 595,00 238,00\nLohnanteil brutto 238,00", lohn.UEBERSICHT),
     ("ein Angebot", "Angebot Nr. 77\nLohnanteil brutto 238,00 EUR" + NETTO, lohn.KEINE),
     ("ein Kostenvoranschlag", "Kostenvoranschlag\nLohnanteil brutto 238,00 EUR" + NETTO, lohn.KEINE),
@@ -91,6 +99,57 @@ for was, text, grund in (
     ("eine Lohnsteuerbescheinigung", "Ausdruck der elektronischen Lohnsteuerbescheinigung für 2031\nArbeitslohn brutto 48.000,00", lohn.KEINE),
 ):
     pruefe(was, lohn.lies(text), lohn.Lohn(grund=grund))
+
+# Steht beim Lohn etwas, das den Betrag zu etwas anderem machen kann, bleibt der Wert leer, gleich aus welchem Grund.
+GROSS = "\nNettobetrag 2.000,00\n19 % MwSt 380,00\nRechnungsbetrag 2.380,00"
+for was, text in (
+    ("gleicher Betrag für zwei Arbeiten", "Lohnkosten Bad brutto 238,00 EUR\nLohnkosten Küche brutto 238,00 EUR"),
+    ("gleicher Nettobetrag für zwei Arbeiten", "Lohnanteil Heizung netto 200,00\nLohnanteil Dach netto 200,00"),
+    ("ein Datum", "Lohnkosten brutto, Leistungsdatum 12.03."),
+    ("ein Datum ohne Bezeichnung", "Lohnkosten brutto 12.03."),
+    ("ein Datum mit „bis“", "Lohnkosten inkl. MwSt bis 31.03. berechnet"),
+    ("eine Länge", "Montagelohn für 12,50 m Rohrleitung inkl. MwSt"),
+    ("eine Zahl von Leuten", "Lohnkosten brutto für 2,00 Monteure"),
+    ("eine Fläche", "Arbeitslohn 15,00 m² Fliesen verlegen brutto"),
+    ("eine Positionsnummer vor dem Betrag", "Montagelohn Pos 1 250,00 € inkl. MwSt"),
+    ("eine Menge vor dem Betrag", "Montagelohn 1 250,00 € inkl. MwSt"),
+    ("eine Positionsnummer mit Punkt", "Lohnanteil aus Pos. 2 119,00 EUR brutto"),
+    ("Prozent von einem Betrag", "Lohnanteil: 60 % von 2.000,00 EUR"),
+    ("eine zweite Spalte für etwas anderes", "Lohnkosten 200,00 € Maschinenkosten 238,00 €"),
+    ("eine zweite Spalte, die wie Steuer aussieht", "Lohnkosten 500,00 € Fahrtkosten 95,00 €"),
+    ("zwei Spalten ohne Bezeichnung", "Lohnkosten 500,00 € 95,00 €"),
+    ("ein Abzug", "abzüglich Lohnanteil aus 1. Abschlagsrechnung brutto -357,00 EUR"),
+    ("ein Abzug mit eigenem Lohnanteil daneben", "Lohnanteil brutto 714,00 EUR\nabzüglich Lohnanteil aus 1. Abschlagsrechnung brutto 357,00 EUR"),
+    ("ein Minusbetrag", "Lohnanteil brutto -357,00 EUR"),
+    ("ein Minus hinter dem Betrag", "Lohnanteil brutto 357,00- EUR"),
+    ("der Lohnanteil einer Abschlagsrechnung", "Schlussrechnung\nLohnanteil der Abschlagsrechnung brutto 357,00 EUR"),
+    ("der Lohnanteil einer Abschlagszahlung", "abzgl. erhaltene Abschlagszahlung, darin Lohnanteil brutto 119,00 EUR"),
+    ("§ 35a als Hinweis zum Aufbewahren", "Für Ihre Steuer (§ 35a EStG) bewahren Sie diese Rechnung über 595,00 EUR auf."),
+    ("§ 35a neben dem Zahlbetrag", "Zahlbetrag brutto gemäß § 35a EStG unbar: 595,00 EUR"),
+    ("„siehe unten“ und dann etwas anderes", "Arbeitskosten lt. § 35a: siehe unten\nGerüstmiete 238,00 EUR inkl. MwSt"),
+    ("nicht begünstigte Lieferung", "Nicht nach § 35a EStG begünstigt: Lieferung brutto 357,00 EUR"),
+    ("nicht begünstigte Arbeitskosten", "Nicht begünstigte Arbeitskosten (Neubau) brutto 238,00 EUR"),
+    ("keine Lohnkosten enthalten", "Im Rechnungsbetrag sind keine Lohnkosten enthalten. Lieferung 595,00 EUR inkl. MwSt"),
+    ("die nächste Zeile nennt Fahrtkosten", "Alle Preise inkl. MwSt\nLohnanteil nach § 35a EStG:\nFahrtkosten brutto 35,00 EUR"),
+    ("die nächste Zeile nennt das Konto", "Lohnanteil inkl. MwSt:\n\nBankverbindung Konto 12,00"),
+    ("ein Betrag davor für etwas anderes", "Fahrtkosten 35,00 EUR Lohnanteil brutto siehe unten"),
+    ("ein Mindestbetrag", "Lohnanteil mindestens 100,00 EUR brutto"),
+    ("ein Betrag je Termin", "Lohnanteil 35,70 EUR inkl. MwSt je Termin, 4 Termine"),
+    ("„brutto“, aber die Steuer kommt dazu", "Lohnkosten brutto 200,00 EUR, MwSt 38,00 EUR"),
+    ("eine Zahl mit 29 Stellen", "Lohnkosten netto " + "9" * 27 + ",00"),
+    ("eine Zahl mit 5000 Stellen", "Lohnkosten netto " + "9" * 5000 + ",00"),
+):
+    for summe in (GROSS, "\nRechnungsbetrag 1.190,00 EUR"):
+        pruefe(f"leer: {was}", lohn.lies(text + summe).wert, None)
+
+# Auch ein kaputter Text hält den Ablauf nicht auf.
+for was, text in (
+    ("Leerzeichen", "Rechnung" + " " * 200_000 + "x"), ("Lohnzeilen", "Lohnkosten 1,00\n" * 20_000), ("Stunden", "Lohnkosten " + "std " * 50_000),
+    ("Sätze", "im gesamtbetrag " * 12_000), ("Abstände", "Lohnkosten gesamtbetrag von" + " " * 200_000), ("kurze Zeilen", "1\n" * 100_000),
+):
+    beginn = time.process_time()
+    pruefe(f"200.000 Zeichen {was}: leer", lohn.lies(text).wert, None)
+    pruefe(f"200.000 Zeichen {was}: in wenigen Sekunden", time.process_time() - beginn < 5, True)
 
 pruefe("die Steuerfelder nennen den gerechneten Wert", regeln.lies("Lohnkosten netto 200,00 EUR" + NETTO).get("Lohnanteil"), "238.00")
 pruefe("bei mehreren Rechnungen nennen sie keinen", regeln.lies("Rechnung Nr. 40118\nLohnanteil brutto 238,00 EUR\nRechnung Nr. 40204").get("Lohnanteil"), None)
