@@ -303,7 +303,7 @@ for was, text, claude, wert, netto in (
     ("Kehrarbeiten mit Grundgebühr", KEHREN, None, "43.20", "36.30"),
     ("Reinigung", GLAS, None, "178.50", "150.00"),
     ("der Betrag steht erst Zeilen später", KOPF + "001 1.25 St Facharbeiterstunden für folgende Arbeiten:\nGriff neu befestigt, mit Holzdübel\nNach Aufwand: 60,00 €/Stunde\nzuzüglich Fahrtkosten 60,00 75,00\n002 1 St Helferstunden wie vor 25,00 25,00"
-     + STEUER.format("100,00", "19,00", "119,00"), None, "119.00", "100.00"),
+     + STEUER.format("100,00", "19,00", "119,00"), ja(("Facharbeiterstunden", "75.00", "arbeit"), ("Helferstunden", "25.00", "arbeit")), "119.00", "100.00"),
     ("der Übertrag zählt nicht mit", KOPF + "1 1 Std Arbeitszeit 60,00 60,00\n2 1 Stück Einsatzpauschale Fahrzeug\nÜbertrag: 60,00\nRechnung : 40118 Seite 2 von 2\nPos. Menge : Bezeichnung Gesamtpreis\nÜbertrag: 60,00\n40,00 40,00"
      + STEUER.format("100,00", "19,00", "119,00"), None, "119.00", "100.00"),
     ("eine Zwischensumme gleich der Nettosumme", "Belegnummer 40118\nMaterial Bezeichnung Menge Einzelpreis\n99991 Einsatzpauschale 1 ST 100,00 EUR 100,00\n10099 Arbeitszeit 1,5 H 60,00 EUR 90,00\nSumme Dienstleistung 190,00"
@@ -323,6 +323,10 @@ for was, text, claude, wert, netto in (
     ("Porto im Briefkopf und Mengen mit Komma sind keine übrigen Beträge", "Porto 0,95\n" + TUER.replace("1 2 Std Arbeitszeit Monteur 60,00 120,00", "1 1,50 Std Arbeitszeit Monteur\n80,00 120,00"), GRIFF, "142.80", "120.00"),
     ("Porto im Briefkopf, der Spaltenkopf steht Zeile für Zeile", "DV 10.26 0,95 Porto\n" + WIRR.replace("Leistungsbezeichnung Anz. Durchf. Betrag EUR", "Betrag EUR\nAnz. Durchf.\nLeistungsbezeichnung"), KEHR, "43.20", "36.30"),
     ("Werkstatt im Briefkopf, Claude liest sicher", "Werkstatt Muster\n" + TUER, GRIFF, "142.80", "120.00"),
+    ("der übliche Hinweis auf 20 % und den Höchstbetrag", NUR_ARBEIT + "\n20 % der Lohnkosten, höchstens 1.200 €, können Sie nach § 35a EStG absetzen.", None, "238.00", "200.00"),
+    ("der genannte Lohnanteil in vollen Euro passt", NUR_ARBEIT + "\nLohnanteil: 238 €", None, "238.00", "200.00"),
+    ("Material mit Mehrwertsteuer steckt nicht in der Arbeit", GETRENNT.replace("3 Material", "3 Material inkl. MwSt"), None, "178.50", "150.00"),
+    ("unter der Arbeit steht Ware, Claude liest sicher nur Arbeit", PAUSCHAL.replace("300,00 300,00", "300,00 300,00\nvorhandene Leuchte wieder angebracht"), ja(("Montage pauschal", "300.00", "arbeit")), "357.00", "300.00"),
     ("die Steuer ist auf zehn Cent gerundet", KOPF + "1 Arbeitszeit 1 Std 97,10\n2 Material 1,60" + STEUER.format("98,70", "18,80", "117,50"), None, "115.55", "97.10"),
 ):
     ist = positionen.lies(text, *(claude or ((), False)))
@@ -375,9 +379,22 @@ for was, text, claude in (
     ("Claude zählt eine Position dreimal", KOPF + "1 Arbeitszeit 1 Std 50,00\n2 Türgriff 100,00" + STEUER.format("150,00", "28,50", "178,50"), ja(*[("Arbeitszeit", "50.00", "arbeit")] * 3)),
     ("Claude zählt eine Position dreimal, die andere ist verlesen", KOPF + "1 Arbeitszeit 1 Std 50,00\n2 Türgriff 1OO,OO" + STEUER.format("150,00", "28,50", "178,50"), ja(*[("Arbeitszeit", "50.00", "arbeit")] * 3)),
     ("Claude lässt Material weg, und es sieht nach einem Lesefehler aus", KOPF + "1 2 Std Arbeitszeit Monteur 60,00 120,00\n2 Dichtung 4,00 4,00\n3 Eckventil 6,00 6,00" + STEUER.format("130,00", "24,70", "154,70"), ja(("Arbeitszeit Monteur", "120.00", "arbeit"))),
+    *((f"die Zeile unter oder über der Arbeit nennt Ware: {z!r}", KOPF + z + EINS, None) for z in (
+        "1 Montage 1 300,00 300,00\nLeistung: Lieferung Pumpe\nMenge: 1", "1 Montage 1 300,00 300,00\nLeistung mit Material\nEinheit: psch", "1 Montage 1 300,00 300,00\nBeschreibung: Ersatzteil Ventil\nAnzahl 1",
+        "1 Montage 1 300,00 300,00\nLeistung: Gerätemiete\nAnzahl: 1", "1 Montage 1 300,00 300,00\nPos. Leistung Lieferung und Material Anzahl", "1 Montage 1 300,00 300,00\nWaschtisch Keramik weiss mit Armatur",
+        "1 Reparatur pauschal wie beschrieben 300,00\nAustausch Pumpe, neue Dichtungen", "Heizungspumpe Muster 25\n1 Montage 1 Stk 300,00 300,00")),
+    ("unter der Arbeit steht Ware, und Claude ist unsicher", KOPF + "1 Montage 1 300,00 300,00\nWaschtisch Keramik weiss" + EINS, ([("Montage", D("300.00"), "arbeit")], False)),
+    *((f"Material steckt im Preis: {z}", KOPF + "1 Montage pauschal 300,00" + EINS + "\n" + z, ja(("Montage pauschal", "300.00", "arbeit"))) for z in (
+        "Die Pauschale beinhaltet sämtliches Material.", "Material im Preis.", "Alle Preise samt Material.", "Die Pauschale beinhaltet\nsämtliches Material.", "Ersatzteile sind enthalten.")),
+    *((f"Claude übergeht {z}", KOPF + "1 Arbeitszeit 1 Std 60,00\n2 Anfahrt " + b + "\n" + z + STEUER.format(*summe), ja(("Arbeitszeit", "60.00", "arbeit"), ("Anfahrt", f"{b[:2]}.00", "fahrt"))) for z, b, summe in (
+        ("3 Dichtung 10 EUR", "60,00", ("130,00", "24,70", "154,70")), ("3 Dichtung 1O,OO", "60,00", ("130,00", "24,70", "154,70")), ("3 Dichtung 10 EUR", "50,00", ("120,00", "22,80", "142,80")),
+        ("3 Dichtung 1O,OO", "50,00", ("120,00", "22,80", "142,80")))),
     *((f"die Rechnung nennt es anders: {z}", NUR_ARBEIT + "\n" + z, None) for z in (
         "Lohnanteil gem. § 35a EStG: 100,00 €", "Lohnanteil: 100,00 EUR", "Enthaltene Lohnkosten 100,00 EUR", "Lohnanteil 2 Std: 100,00 EUR brutto", "Nach § 35a EStG begünstigter Betrag: 100,00 EUR",
-        "Begünstigte Arbeitsleistung brutto 100,00 EUR", "Lohnanteil: 0,00 EUR", "Lohnanteil gem. § 35a EStG:\n100,00 €", "Im Rechnungsbetrag von 238,00 € sind 100,00 € Lohnkosten enthalten", "Lohnanteil: 120,00 EUR")),
+        "Begünstigte Arbeitsleistung brutto 100,00 EUR", "Lohnanteil: 0,00 EUR", "Lohnanteil gem. § 35a EStG:\n100,00 €", "Im Rechnungsbetrag von 238,00 € sind 100,00 € Lohnkosten enthalten", "Lohnanteil: 120,00 EUR",
+        "Lohnanteil: 119 €", "Lohnanteil: EUR 119", "Lohnanteil: 119 EUR", "Arbeitskosten gemäß § 35a EStG: 119 Euro", "Lohn- und Fahrtkosten 100 €", "Anteil Arbeit: 100,00 EUR", "Lohnaufwand 100,00 EUR", "Arbeitswert 100,00 EUR",
+        "Lohnleistungen 100,00 EUR", "Montageanteil brutto 100,00 EUR", "Haushaltsnahe Dienstleistungen: 100,00 EUR", "Haushaltsnahe Dienstleistungen:\n100,00 EUR", "Steuerlich absetzbar: 100,00 EUR", "100,00 EUR\nLohnanteil",
+        "Lohnanteil Materialanteil\n119,00 EUR 119,00 EUR", "Der Lohnanteil beträgt 80 % der Gebühr.", "Lohnanteil 20 %")),
 ):
     pruefe(f"Positionen, leer: {was}", positionen.lies(text, *(claude or ((), False))).wert, None)
 
