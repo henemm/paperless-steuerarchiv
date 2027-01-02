@@ -10,6 +10,7 @@ import re
 import sys
 from collections import defaultdict
 
+from auditlog.models import LogEntry
 from django.core.management.base import CommandError
 from django.db import transaction
 
@@ -25,6 +26,9 @@ GENANNT = {int(nummer) for nummer in os.environ.get("LOHNANTEIL_BELEGE", "").spl
 LOHN, FACH = pruefen.LOHN, pruefen.FACH
 ANFANG = f"Nachtrag: {LOHN} "
 WERT = re.compile(rf"{ANFANG}([\d.]+,\d\d) €")
+# So viele Störungen hintereinander liegen nicht mehr am einzelnen Beleg.
+STOERUNGEN = 3
+GESTOERT = "offen, Claude war nicht erreichbar"
 
 
 def notizen(**filter):
@@ -33,42 +37,69 @@ def notizen(**filter):
 
 
 def sieh_an(nummer):
-    """Sperrt erst den Beleg, dann seine Felder, wie überall im Archiv. Dazu das Feld „Lohnanteil“, ob es ein Mensch angefasst hat, und „geprüft“."""
+    """Sperrt erst den Beleg, dann seine Felder, wie überall im Archiv. Dazu das Feld „Lohnanteil“ und ob der Beleg geprüft ist."""
     beleg = Document.objects.select_for_update(of=("self",)).filter(pk=nummer, root_document__isnull=True).first()
     zeilen = list(CustomFieldInstance.objects.select_for_update(of=("self",)).select_related("field").filter(document=beleg)) if beleg else []
     zeile = next((z for z in zeilen if z.field_id == FELDER[LOHN].pk), None)
-    von_hand = beleg and FELDER[LOHN].pk in apps.felder_von_hand(beleg, zeilen)
-    return beleg, zeilen, zeile, von_hand, any(z.value is True and z.field.name.lower() == "geprüft" for z in zeilen)
+    return beleg, zeilen, zeile, any(z.value is True and z.field.name.lower() == "geprüft" for z in zeilen)
+
+
+def von_hand(beleg, zeilen):
+    return FELDER[LOHN].pk in apps.felder_von_hand(beleg, zeilen)
+
+
+def geleert(zeile):
+    """Ob hier schon einmal ein Wert stand. Leert ihn Claude auf einen Hinweis hin, steht im Verlauf kein Mensch."""
+    spalte = CustomFieldInstance.get_value_field_name(zeile.field.data_type)
+    verlauf = LogEntry.objects.get_for_object(zeile).filter(action=LogEntry.Action.UPDATE).values_list("changes", flat=True)
+    return any((angaben or {}).get(spalte, [None])[-1] == "None" for angaben in verlauf)
 
 
 def offen(nummer):
     """Der Beleg mit seinen Feldern, und der Grund, falls er bleibt, wie er ist."""
-    beleg, zeilen, zeile, von_hand, geprueft = sieh_an(nummer)
-    fach = next((apps.lesbar(z) for z in zeilen if z.field_id == FELDER[FACH].pk and z.value), None)
-    gruende = {
-        "nicht im Archiv": beleg is None,
-        f"nicht im Fach „{pruefen.HANDWERK}“, bleibt": fach != pruefen.HANDWERK,
-        "hat schon einen Lohnanteil, bleibt": zeile and zeile.value,
-        "geprüft, bleibt": geprueft,
-        "von Hand geleert, bleibt": von_hand,
-        "schon gelesen oder zurückgenommen, bleibt": nummer not in GENANNT and notizen(document=nummer).exists(),
-        "ohne Text, bleibt": beleg and not (beleg.get_effective_content() or "").strip(),
-    }
-    return beleg, zeilen, next((grund for grund, gilt in gruende.items() if gilt), None)
+    beleg, zeilen, zeile, geprueft = sieh_an(nummer)
+    grund = None
+    if beleg is None:
+        grund = "nicht im Archiv"
+    elif next((apps.lesbar(z) for z in zeilen if z.field_id == FELDER[FACH].pk and z.value), None) != pruefen.HANDWERK:
+        grund = f"nicht im Fach „{pruefen.HANDWERK}“, bleibt"
+    elif zeile and zeile.value:
+        grund = "hat schon einen Lohnanteil, bleibt"
+    elif geprueft:
+        grund = "geprüft, bleibt"
+    elif nummer not in GENANNT and notizen(document=nummer).exists():
+        grund = "schon gelesen oder zurückgenommen, bleibt"
+    elif von_hand(beleg, zeilen):
+        grund = "von Hand geleert, bleibt"
+    elif nummer not in GENANNT and zeile and geleert(zeile):
+        grund = "früher geleert, bleibt"
+    elif not (beleg.get_effective_content() or "").strip():
+        grund = "ohne Text, bleibt"
+    return beleg, zeilen, grund
 
 
-def lies(beleg):
+def lies(beleg, gestoert):
+    """Claudes Antwort, oder die Gruppe, falls keine kam. Nur wenn Claude antwortet, endet eine Reihe von Störungen."""
     text, ausgestellt = beleg.get_effective_content().strip(), apps.belegdatum(beleg)
     gelesen, wahl = apps.vorbereitet(text, ausgestellt, FELDER, None)
+    antwort = gruppe = None
     try:
-        return apps.frage(text, ausgestellt, gelesen, *wahl)
+        antwort = apps.frage(text, ausgestellt, gelesen, *wahl)
     except Exception as fehler:
         if apps.geht_spaeter(fehler):
-            raise CommandError("Claude ist nicht erreichbar, angehalten. Ein neuer Aufruf macht dort weiter") from None
-        return None
+            gestoert.append(beleg.pk)
+            return None, GESTOERT
+        gruppe = f"offen, keine brauchbare Antwort ({type(fehler).__name__})"
+    gestoert.clear()
+    return antwort, gruppe
 
 
-def trage_ein(nummer):
+def loesche(nummer):
+    for notiz in notizen(document=nummer, deleted_at__isnull=True):
+        notiz.delete()
+
+
+def trage_ein(nummer, gestoert):
     with transaction.atomic():
         beleg, _, grund = offen(nummer)
     if grund:
@@ -76,9 +107,9 @@ def trage_ein(nummer):
     if MODUS == "zeigen":
         regel = lohn.lies(beleg.get_effective_content())
         return "die Regeln finden einen Lohnanteil" if regel.wert else f"die Regeln finden keinen: {regel.grund}"
-    antwort = lies(beleg)
-    if antwort is None:
-        return "offen, keine brauchbare Antwort"
+    antwort, gruppe = lies(beleg, gestoert)
+    if gruppe:
+        return gruppe
     with transaction.atomic():
         # Während Claude las, kann ein Mensch etwas geändert haben.
         beleg, zeilen, grund = offen(nummer)
@@ -88,6 +119,7 @@ def trage_ein(nummer):
         if wert := neu.get(LOHN):
             apps.schreibe(beleg, FELDER[LOHN], zeilen, wert)
             notiz = notiz or [f"{LOHN} {pruefen.zeige(LOHN, wert)}"]
+        loesche(nummer)
         Note.objects.create(document=beleg, note=f"Nachtrag: {'; '.join(notiz)}.")
         beleg.save(update_fields=["modified"])
     return "eingetragen" if wert else "bleibt leer, der Grund steht als Notiz am Beleg"
@@ -95,12 +127,12 @@ def trage_ein(nummer):
 
 @transaction.atomic
 def nimm_zurueck(nummer):
-    beleg, _, zeile, von_hand, geprueft = sieh_an(nummer)
+    beleg, zeilen, zeile, geprueft = sieh_an(nummer)
     notiz = notizen(document=nummer).first() if beleg else None
     if notiz is None:
         return "nichts nachgetragen, bleibt" if beleg else "nicht im Archiv"
     wert = WERT.match(notiz.note)
-    eigener = wert and zeile and zeile.value and not von_hand and apps.lesbar(zeile) == wert[1].replace(".", "").replace(",", ".")
+    eigener = wert and zeile and zeile.value and apps.lesbar(zeile) == wert[1].replace(".", "").replace(",", ".") and not von_hand(beleg, zeilen)
     # Hat ein Mensch die Notiz gelöscht, leert nur ein ausdrücklicher Auftrag den Wert.
     if notiz.deleted_at is not None and not (eigener and nummer in GENANNT):
         return "Notiz gelöscht, der Wert steht noch da, bleibt" if eigener else "schon zurückgenommen, bleibt"
@@ -110,27 +142,31 @@ def nimm_zurueck(nummer):
         spalte = CustomFieldInstance.get_value_field_name(zeile.field.data_type)
         setattr(zeile, spalte, None)
         zeile.save(update_fields=[spalte])
-    if notiz.deleted_at is None:
-        notiz.delete()
+    loesche(nummer)
     beleg.save(update_fields=["modified"])
     return "zurückgenommen" if eigener or not wert else "nur die Notiz zurückgenommen, der Lohnanteil ist seither geändert"
 
 
 def laufe():
-    gruppen = defaultdict(list)
+    gruppen, gestoert = defaultdict(list), []
     zurueck = MODUS == "zuruecknehmen"
     alle = notizen().values_list("document", flat=True) if zurueck else Document.objects.filter(root_document__isnull=True).values_list("pk", flat=True)
     try:
         for nummer in sorted(GENANNT or set(alle)):
-            gruppe = nimm_zurueck(nummer) if zurueck else trage_ein(nummer)
+            gruppe = nimm_zurueck(nummer) if zurueck else trage_ein(nummer, gestoert)
             gruppen[gruppe].append(nummer)
             if MODUS != "zeigen" and not gruppe.endswith("bleibt"):
                 # Der Lauf dauert, deshalb gleich.
                 print(f"Beleg {nummer}: {gruppe}", flush=True)
+            if gruppe.startswith(("eingetragen", "bleibt leer", "zurückgenommen", "nur die Notiz")):
                 apps.mache_sichtbar(nummer)
+            if len(gestoert) == STOERUNGEN:
+                raise CommandError("Claude ist nicht erreichbar, angehalten. Ein neuer Aufruf macht dort weiter")
     finally:
         for gruppe, nummern in sorted(gruppen.items()):
             print(f"{gruppe}: {len(nummern)} (Beleg {', '.join(map(str, nummern))})", flush=True)
+    if GESTOERT in gruppen:
+        raise CommandError("Claude war nicht bei jedem Beleg erreichbar. Ein neuer Aufruf holt die offenen nach")
 
 
 FELDER = apps.felder_im_archiv()

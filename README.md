@@ -350,7 +350,7 @@ sudo scripts/lohnanteil.sh eintragen 12 34
 sudo scripts/lohnanteil.sh eintragen
 ```
 
-Sichere vorher. Der Text jedes dieser Belege geht dafür noch einmal an Anthropic. Gefüllt wird nur ein leerer Lohnanteil, andere Felder ändern sich nicht. Geprüfte Belege und was du selbst geleert hast, bleiben. Das Ergebnis steht als Notiz am Beleg, etwa „Nachtrag: Lohnanteil 238,00 € gerechnet aus 200,00 € netto und 19 % Mehrwertsteuer.“ oder „Nachtrag: Lohnanteil offen, kein Lohnanteil genannt.“ Was leer blieb, zeigt die Ansicht „Handwerker ohne Lohnanteil“. Ist Claude nicht erreichbar, hält der Lauf an, und der nächste Aufruf macht dort weiter. Die Ausgabe nennt nur Belegnummern, keine Beträge.
+Sichere vorher. Der Text jedes dieser Belege geht dafür noch einmal an Anthropic. Gefüllt wird nur ein leerer Lohnanteil, andere Felder ändern sich nicht. Geprüfte Belege und was du selbst oder Claude nach deinem Hinweis geleert hat, bleiben. Das Ergebnis steht als Notiz am Beleg, etwa „Nachtrag: Lohnanteil 238,00 € gerechnet aus 200,00 € netto und 19 % Mehrwertsteuer.“ oder „Nachtrag: Lohnanteil offen, kein Lohnanteil genannt.“ Was leer blieb, zeigt die Ansicht „Handwerker ohne Lohnanteil“. Ist Claude dreimal hintereinander nicht erreichbar, hält der Lauf an, und der nächste Aufruf macht dort weiter; hält er immer wieder an derselben Stelle, nenne die Nummern der Belege dahinter. Die Ausgabe nennt nur Belegnummern, keine Beträge.
 
 `sudo scripts/lohnanteil.sh zuruecknehmen` leert alles wieder, was der Lauf gefüllt hat, und löscht seine Notizen; mit Nummern dahinter nur an diesen Belegen. Was du seither geändert oder geprüft hast, bleibt. Zurückgenommenes trägt der Lauf nur wieder ein, wenn du die Nummer nennst.
 

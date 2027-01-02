@@ -16,7 +16,8 @@ VOLL = {
     "Steuerjahr": 2025, "Steuerkategorie": "Handwerker und Haushaltshilfe"}
 UNSICHER = {"Frist": "2025-03-28"}
 # Was Claude als Lohnanteil brutto und netto liest, auf allen anderen Belegen das aus VOLL und keinen Nettobetrag.
-LOHN = dict.fromkeys(("KENNWORTNETTO", "KENNWORTNACHGELESEN", "KENNWORTLOHNOFFEN"), (None, "675.00")) | {"KENNWORTUNEINIG": ("300.00", None)}
+LOHN = dict.fromkeys(("KENNWORTNETTO", "KENNWORTNACHGELESEN", "KENNWORTLOHNOFFEN"), (None, "675.00")) | {
+    "KENNWORTUNEINIG": ("300.00", None), "KENNWORTLOHNGROSS": (None, "900.00")}
 # Wen Claude auf diesen Belegen liest, auf allen anderen niemanden.
 PERSON = dict.fromkeys((f"KENNWORT{wort}" for wort in ("STREIT", "NACHSTREIT", "VIELESTREIT", "VIELECLAUDE")), "Erika") | dict.fromkeys((f"KENNWORT{wort}" for wort in (
     "EINIG", "SPENDE", "OHNEWEN", "GEWAEHLT", "GELEERT", "BRUCH", "NEULING",
