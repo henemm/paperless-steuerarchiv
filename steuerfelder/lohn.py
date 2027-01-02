@@ -15,6 +15,7 @@ MEHRERE, UEBERSICHT, KEINE = "mehrere Rechnungen in einem Beleg", "eine Übersic
 FEHLT, UNGEWISS = "kein Lohnanteil genannt", "ohne Angabe, ob mit oder ohne Mehrwertsteuer"
 OHNE_SATZ, STIMMT_NICHT = "nur netto genannt, ohne eindeutigen Steuersatz", "passt nicht zu den Summen der Rechnung"
 VERSCHIEDEN, UNKLAR = "verschiedene Lohnanteile genannt", "Lohnangabe nicht eindeutig zu lesen"
+ABSCHLAG, ANTEIL = "eine Abschlagsrechnung, es zählt die Schlussrechnung", "eine Abrechnung, von der nur ein Anteil gilt"
 ZEILE, STELLEN, ANGABEN = 300, 7, 40  # längere Zeilen, größere Beträge und mehr Lohnzeilen liest niemand mehr eindeutig
 
 STEUER = r"(?:mw\.?\s?-?st|ust|umsatzsteuer|mehrwertsteuer)\b"
@@ -27,7 +28,7 @@ STUNDEN = re.compile(r"\d\s*(?:std|stunden?|h|aw)\b|\b(?:std|stunden?)\b\.?.*\d"
 MATERIAL = re.compile(r"material", re.I)
 NETTO = re.compile(rf"netto|(?:zzgl|zuzüglich|exkl|ohne)\b.{{0,30}}?{STEUER}", re.I)
 BRUTTO = re.compile(rf"brutto|(?:inkl|incl|einschl|inklusive|einschließlich|mit)\b.{{0,40}}?{STEUER}", re.I)
-ENTHALTEN = re.compile(r"\bim (?:rechnungs|gesamt|end)(?:betrag|summe)\b.*(?:enthalten|lohn|arbeits)", re.I)
+ENTHALTEN = re.compile(r"\bim (?:(?:brutto)?rechnungs|gesamt|end)(?:betrag|summe)\b.*(?:enthalten|lohn|arbeits)", re.I)
 DARIN = re.compile(r"^\W*(?:darin|davon|hierin|hiervon|darunter)\b", re.I)
 # Hier beginnt etwas Neues; der Betrag darin gehört nicht mehr zur Bezeichnung in der Zeile davor.
 NEUES = re.compile(
@@ -39,24 +40,29 @@ PARAGRAF = re.compile(r"(?:§\s?)?\b35\s?a\b(?:\s*,?\s*(?:abs(?:atz|\.)?|satz|s\
 NEBENHER = re.compile(r"(?:(?<=-),|\bund\b|\bu\.|[&+/]|\b(?:inkl|einschl)(?:\.|\w+)?)\s*(?:der\s)?(?:(?:an|ab)?fahrt?s?|maschinen|geräte)(?:-?kosten\b|-|\b)|\bmaterial(?:kosten)?-? und\b", re.I)
 WORTE = re.compile(
     r"(?:(?:netto|brutto|gesamt)?(?:lohn(?:anteile?s?|kosten(?:anteil)?|summe|wert)?|(?:montage|arbeits)(?:lohn|kosten(?:anteil)?)?)|und|u|in|im|i|ist|sind|der|die|das|den|dem|des"
-    r"|eine?[nmrs]?|diese[mrs]?|von|vom|nach|gemäß|gem|lt|laut|sinne|s|d|estg|(?:steuer)?begünstigte?[rsn]?|hinweis|höhe|betr(?:ag|ägt|agen)|enthalten(?:e[rnms]?)?"
-    r"|ausgewiesene?[rn]?|darin|davon|hierin|hiervon|darunter|rechnung|(?:rechnungs|gesamt|end|netto|brutto)(?:betrag|summe)|netto|brutto|inkl|incl|inklusive|einschl"
+    r"|eine?[nmrs]?|diese[mrs]?|von|vom|nach|gemäß|gem|lt|laut|sinne|s|d|estg|steuerlich|(?:steuer)?begünstigte?[rsn]?|leistung(?:en)?|summe|belaufen|sich|auf|hinweis|höhe|betr(?:ag|ägt|agen)|enthalten(?:e[rnms]?)?"
+    r"|ausgewiesene?[rn]?|darin|davon|hierin|hiervon|darunter|rechnung|(?:bruttorechnungs|rechnungs|gesamt|end|netto|brutto)(?:betrag|summe)|netto|brutto|inkl|incl|inklusive|einschl"
     r"|einschließlich|mit|zzgl|zuzüglich|exkl|ohne|mwst|mw|st|ust|umsatzsteuer|mehrwertsteuer|gesetzl|gesetzliche[rn]?|gesamt|insgesamt|reine?[rn]?|eur|euro)", re.I)
+# Zeilen gleich über oder unter dem Lohnanteil, die ihn zu etwas anderem machen.
+DARUEBER = re.compile(r"\b(?:nicht|keine?[rn]?|abz(?:üglich|ügl|gl)|abschl(?:ag|äge)\w*|anzahlung\w*)\b(?!.*\.$)", re.I)
+DARUNTER = re.compile(r"^\W*(?:nicht|je|pro|monatlich|jährlich|x\s?\d+|abz(?:üglich|ügl|gl))\b", re.I)
 NACHSATZ = re.compile(r"^\W*(?:inkl|incl|einschl|brutto|netto|zzgl|zuzüglich)\b", re.I)
 NEBENBEI = re.compile(rf"((?:rechnungs|gesamt|end|netto|brutto)(?:betrag|summe)) (?:von|über|in höhe von)\s*(?:€|EUR)?\s*{BETRAG.pattern}", re.I)
 NETTOSUMME = re.compile(r"netto(?:summe|betrag|gesamt)|(?:summe|gesamt|leistung) netto|^\W*netto\b|^\W*zwischensumme", re.I)
-BRUTTOSUMME = re.compile(r"(?:rechnungs|gesamt|end|brutto)(?:betrag|summe)|(?:summe|gesamt) brutto|zu zahlen", re.I)
+BRUTTOSUMME = re.compile(r"(?:rechnungs|gesamt|end|brutto)(?:betrag|summe)|(?:summe|gesamt) brutto|zu zahlen|zahlbetrag", re.I)
 KEINE_SUMME = re.compile(r"abschlag|skonto|restbetrag|lohn|material|arbeits", re.I)
 OHNE_STEUER = re.compile(r"§\s?19\b.{0,20}ustg|kleinunternehme|keine (?:umsatz|mehrwert)steuer", re.I)
 SATZ = re.compile(
     rf"(?P<p>\d{{1,2}}(?:[.,]\d{{1,2}})?)\s*%\s*(?:ige\w*\s+)?(?:(?:gesetzl|ges)\w*\.?\s+|der\s+)?{STEUER}|{STEUER}\.?\W*(?:satz)?\W*(?:(?:von|in höhe von)\s+)?(?P<q>\d{{1,2}}(?:[.,]\d{{1,2}})?)\s*%", re.I)
 SATZ_VON = re.compile(rf"(\d{{1,2}}(?:[.,]\d{{1,2}})?)\s*%\s*(?:von|aus|auf)\s*(?:€|EUR)?\s*{BETRAG.pattern}\s*(?:€|EUR)?\s*=?\s*(?:€|EUR)?\s*{BETRAG.pattern}", re.I)
 
-NUMMER = re.compile(r"(?<![\w-])(?i:rechnung|beleg)(?i:s?-?\s?(?:nr|nummer|no)\b\.?)?(?:/\w+)?\s*(?i:(?:nr|nummer|no)\b\.?)?\s*[:#]?\s*(?!EUR)((?:[A-Z]{1,4}[-/ ]?)?\d[\w/.-]*)")
+NUMMER = re.compile(r"(?<![\w-])(?i:rechnung|beleg|(?:re|rg|rech|rechn)\b\.?(?=[\s-]*(?:nr|nummer|no)\b))(?i:s?-?\s?(?:nr|nummer|no)\b\.?)?(?:/\w+)?\s*(?i:(?:nr|nummer|no)\b\.?)?\s*[:#]?\s*(?!EUR)((?:[A-Z]{1,4}[-/ ]?)?\d[\w/.-]*)")
 TITEL = re.compile(r"^\W*(?:\w+-?)?rechnung\b", re.I)
-PROFORMA = re.compile(r"^\W*pro-?\s?forma", re.I)
-ANDERES = re.compile(r"^\W*(?:angebot|kostenvoranschlag|auftragsbestätigung|regiebericht|arbeitsbericht)\b", re.I)
-ZURUECK = re.compile(r"^\W*(?:gutschrift|storno|stornorechnung|rechnungskorrektur)\b", re.I)
+ANDERES = re.compile(r"^\W*(?:(?:unser|ihr|das)\s)?(?:\w*angebot|a n g e b o t|kosten(?:voranschlag|schätzung)|auftragsbestätigung|(?:regie|arbeits)-?bericht)\b", re.I)
+ZURUECK = re.compile(r"^\W*(?:gutschrift|storno|stornorechnung|rechnungs-?korrektur|korrektur-?rechnung)\b", re.I)
+UNGUELTIG = re.compile(r"lohnsteuerbescheinigung|(?:ist|dies) keine rechnung|^\W*pro-?\s?forma|^\W*storniert\b", re.I)
+TEIL = re.compile(r"^\W*(?:\d+\.\s*)?(?:abschlag|anzahlung|akonto|teil-?rechnung)", re.I)
+EIGENER_ANTEIL = re.compile(r"\b(?:ihr|eigener) (?:kosten)?anteil\b|miteigentum|verteil(?:er|ungs)schlüssel|(?:neben|betriebs|heiz)kostenabrechnung|haus-?geld|wohngeld|gesamtobjekt", re.I)
 
 
 class Lohn(NamedTuple):
@@ -72,7 +78,7 @@ def cent(text):
 
 
 def betraege(text):
-    return [Decimal(cent(b)) for b in BETRAG.findall(text)]
+    return [Decimal(cent(b)) for b in BETRAG.findall(text) if len(re.sub(r"\D", "", b)) <= STELLEN + 2]
 
 
 def runde(wert):
@@ -90,7 +96,8 @@ def zusammen(netto, brutto):
 
 def ausschluss(zeilen):
     """Warum der Beleg als Ganzes keinen Lohnanteil haben kann, oder None."""
-    nummern = {t[1].rstrip("./-") for z in zeilen for t in NUMMER.finditer(z) if not re.match(r",\d", z[t.end():])}
+    darunter = [f"{a} {b}" for a, b in zip(zeilen, zeilen[1:]) if re.search(r"(?:nr|nummer|no)\b\W*$", a, re.I)]
+    nummern = {t[1].rstrip("./-") for z in zeilen + darunter for t in NUMMER.finditer(z) if not re.match(r",\d", z[t.end():])}
     nummern = {n for n in nummern if len(re.findall(r"\d", n)) >= 3 and not re.fullmatch(r"20\d\d|\d{1,2}\.\d{1,2}\.\d{2,4}|20\d\d-\d\d-\d\d", n)}
     if len(nummern) > 1:
         return MEHRERE
@@ -98,14 +105,16 @@ def ausschluss(zeilen):
         return UEBERSICHT
     erste = {art: next((n for n, z in enumerate(zeilen) if art.search(z)), None) for art in (TITEL, ANDERES, ZURUECK)}
     if (erste[ZURUECK] is not None and (erste[TITEL] is None or erste[ZURUECK] <= erste[TITEL]) or erste[ANDERES] is not None and erste[TITEL] is None
-            or any(PROFORMA.search(z) or re.search("lohnsteuerbescheinigung|(?:ist|dies) keine rechnung", z, re.I) for z in zeilen)):
+            or any(UNGUELTIG.search(z) for z in zeilen)):
         return KEINE
-    return None
+    if any(EIGENER_ANTEIL.search(z) for z in zeilen):
+        return ANTEIL
+    return ABSCHLAG if any(TEIL.search(z) for z in zeilen) and not any(re.search("schluss-?rechnung", z, re.I) for z in zeilen) else None
 
 
 def summen(zeilen, muster, ausser):
     """Der letzte Betrag jeder Zeile, die eine Summe der ganzen Rechnung nennt."""
-    return {betraege(z)[-1] for z in zeilen if muster.search(z) and not KEINE_SUMME.search(z) and not (ausser and ausser.search(z)) and BETRAG.search(z)}
+    return {betraege(z)[-1] for z in zeilen if muster.search(z) and not KEINE_SUMME.search(z) and not (ausser and ausser.search(z)) and betraege(z)}
 
 
 def angaben(zeilen):
@@ -116,7 +125,9 @@ def angaben(zeilen):
             continue
         davor, danach, ende = zeile[:wort.start()], zeile[wort.start():], n + 1
         while not BETRAG.search(zeile + danach) and ende < min(n + 3, len(zeilen)) and not re.search(r"[.!]$", danach):
-            if NEUES.search(zeilen[ende]) or STUNDEN.search(zeilen[ende]) or BENANNT.search(zeilen[ende]) or not klar(f"{danach} {MATERIAL.split(zeilen[ende])[0]}"):
+            if NEUES.search(zeilen[ende]) or STUNDEN.search(zeilen[ende]) or BENANNT.search(zeilen[ende]):
+                break
+            if not re.match(GELD, zeilen[ende], re.I) and not klar(f"{danach} {MATERIAL.split(zeilen[ende])[0]}"):
                 break
             danach, ende = f"{danach} {zeilen[ende]}", ende + 1
         if ende < len(zeilen) and NACHSATZ.search(zeilen[ende]) and not BETRAG.search(zeilen[ende]):
@@ -138,11 +149,11 @@ def klar(text):
     return all(WORTE.fullmatch(w) for w in re.findall(r"\w+|%", rest))
 
 
-def bezug(zeilen, n):
+def bezug(zeilen, summe, n):
     """„Darin“, „davon“: Meint die Zeile eine Summe mit oder ohne Mehrwertsteuer?"""
     for zeile in reversed(zeilen[max(n - 3, 0):n]):
         if BETRAG.search(zeile) and not re.search(rf"^\W*(?:[\d.,]+\s*%|zzgl|darin|davon|{STEUER})", zeile, re.I):
-            return "netto" if NETTOSUMME.search(zeile) else "brutto" if BRUTTOSUMME.search(zeile) else None
+            return "netto" if NETTOSUMME.search(zeile) or summe.netto & set(betraege(zeile)) - summe.brutto else "brutto" if BRUTTOSUMME.search(zeile) else None
     return None
 
 
@@ -160,7 +171,8 @@ def lesart(zeilen, summe, n, davor, danach):
         return None
     netto, brutto = bool(NETTO.search(text)), bool(BRUTTO.search(text))
     werte = sorted(hinten + [Decimal(cent(vorn[1]))] if vorn else hinten)
-    if not klar(text) or len(werte) > 3 or vorn and len(werte) == 2:
+    darueber = zeilen[max(n - 3, 0):n] if DARIN.search(text) else [z for z in zeilen[max(n - 1, 0):n] if not BETRAG.search(z)]
+    if not klar(text) or len(werte) > 3 or any(DARUEBER.search(z) for z in darueber) or any(DARUNTER.search(z) for z in zeilen[n + 1:n + 2]):
         return None, UNKLAR
     if len(werte) == 3:
         return (werte[2], "brutto") if werte[0] + werte[1] == werte[2] and zusammen(werte[1], werte[2]) else (None, UNKLAR)
@@ -172,18 +184,20 @@ def lesart(zeilen, summe, n, davor, danach):
         stimmig = len(arten) == 1 and genannt and not (netto != brutto and arten == {"netto" if brutto else "brutto"})
         return (wert, arten.pop()) if stimmig else (None, UNKLAR)
     wert = werte[0]
-    brutto = brutto or not netto and bool(ENTHALTEN.search(text))
+    if not netto and not brutto and ENTHALTEN.search(text):
+        return wert, None if summe.doppeldeutig else "brutto"
     if netto or brutto:
         return wert, None if netto and brutto else "netto" if netto else "brutto"
     if n and ueberschrift(zeilen[n - 1]):
         return wert, "brutto"
-    return wert, bezug(zeilen, n) if DARIN.search(davor) or DARIN.search(danach) else aus_summen(summe, wert)
+    return wert, bezug(zeilen, summe, n) if DARIN.search(davor) or DARIN.search(danach) else aus_summen(summe, wert)
 
 
 class Summen(NamedTuple):
     netto: set
     brutto: set
     material: set
+    doppeldeutig: bool  # auf einen „Gesamtbetrag“ kommt noch Steuer
 
 
 def aus_summen(summe, wert):
@@ -220,8 +234,11 @@ def lies(text):
     zeilen = [z for z in zeilen if 0 < len(z) <= ZEILE]
     if grund := ausschluss(zeilen):
         return Lohn(grund=grund)
-    material = {betraege(z)[-1] for z in zeilen if MATERIAL.search(z) and not BENANNT.search(z) and BETRAG.search(z)}
-    summe = Summen(summen(zeilen, NETTOSUMME, None), summen(zeilen, BRUTTOSUMME, NETTO), material)
+    material = {betraege(z)[-1] for z in zeilen if MATERIAL.search(z) and not BENANNT.search(z) and betraege(z)}
+    netto, brutto = summen(zeilen, NETTOSUMME, None), summen(zeilen, BRUTTOSUMME, NETTO)
+    steuer = {b for z in zeilen if re.search(STEUER, z, re.I) for b in betraege(z)}
+    ohne = {b for b in brutto if any(zusammen(b, b + t) for t in steuer) or any(zusammen(b, anderer) for anderer in brutto)}
+    summe = Summen(netto | ohne, brutto - ohne, material, bool(ohne))
     genannt = list(islice(angaben(zeilen), ANGABEN + 1))
     gelesen = [(g, a) for a in genannt if (g := lesart(zeilen, summe, *a)) and g[0] != 0]
     if not gelesen:
