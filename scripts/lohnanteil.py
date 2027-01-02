@@ -1,7 +1,7 @@
 """Trägt den Lohnanteil an vorhandenen Handwerkerrechnungen nach und nimmt ihn auf Wunsch zurück. Läuft in Paperless, aufgerufen von lohnanteil.sh.
 
-Es gilt dasselbe wie bei neuen Belegen (pruefen.lohnanteil): erst die Regeln, Claude liest nach, was sie nicht finden, und ein Widerspruch lässt das
-Feld leer. Claude bekommt dieselbe Frage wie dort, verwendet wird nur der Lohnanteil. Die Notiz hält das Ergebnis fest: Daran erkennt der nächste
+Es gilt dasselbe wie bei neuen Belegen (pruefen.lohnanteil): erst die Regeln, auch für die Positionen der Rechnung, Claude liest nach, was sie nicht
+finden, und ein Widerspruch lässt das Feld leer. Claude bekommt dieselbe Frage wie dort, verwendet wird nur, was den Lohnanteil betrifft. Die Notiz hält das Ergebnis fest: Daran erkennt der nächste
 Lauf, was schon gelesen ist, und die Rücknahme, was sie leeren darf.
 """
 
@@ -16,7 +16,7 @@ from django.db import transaction
 
 from documents.models import CustomFieldInstance, Document, Note
 from paperless.config import AIConfig
-from steuerarchiv_steuerfelder import apps, lohn, pruefen
+from steuerarchiv_steuerfelder import apps, pruefen
 
 # Ohne den Wortlaut, denn der könnte aus einem Beleg stammen. Eigene Meldungen gibt Paperless vorher aus.
 sys.excepthook = lambda art, *_: print(f"LOHNANTEIL: Gescheitert ({art.__name__})", file=sys.stderr)
@@ -105,8 +105,8 @@ def trage_ein(nummer, gestoert):
     if grund:
         return grund
     if MODUS == "zeigen":
-        regel = lohn.lies(beleg.get_effective_content())
-        return "die Regeln finden einen Lohnanteil" if regel.wert else f"die Regeln finden keinen: {regel.grund}"
+        neu, notiz = pruefen.lohnanteil(beleg.get_effective_content(), {}, None, False, True)
+        return "die Regeln finden einen Lohnanteil" if neu else f"die Regeln finden keinen: {notiz[0].removeprefix(f'{LOHN} offen, ')}"
     antwort, gruppe = lies(beleg, gestoert)
     if gruppe:
         return gruppe

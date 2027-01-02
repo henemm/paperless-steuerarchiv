@@ -8,6 +8,7 @@ import re
 import sys
 import tempfile
 from datetime import date
+from decimal import Decimal
 
 sys.path[:0] = [".", "tests"]
 from messen_steuerfelder import haushalt, personen, vergleiche
@@ -182,6 +183,16 @@ antwort = pruefen.lies(leer | {
 pruefe(antwort == {"Betrag": ("1.143,00", False), "Lohnanteil": ("803.25", True), "Zahlungsdatum": ("2025-02-30", False),
                    "Frist": ("2025-03-28", False), "Steuerjahr": (3025, False)},
        "was nicht ins Archiv passt, gilt als unsicher und geht nicht verloren; „geprüft“ kommt nie durch")
+liste = lambda *p, sicher=True: {"Positionen": {"liste": [dict(zip(("bezeichnung", "betrag", "art"), e)) for e in p], "sicher": sicher}}  # noqa: E731
+for was, dazu, soll in (
+    ("mit Betrag und Art", liste(("Arbeitszeit  Monteur", "120.00", "arbeit")), {"Positionen": ([("Arbeitszeit Monteur", Decimal("120.00"), "arbeit")], True)}),
+    ("ohne eine einzige", liste(), {}),
+    ("eine unbekannte Art", liste(("Arbeitszeit", "120.00", "arbeit"), ("Griff", "5.00", "geschenkt")), {}),
+    ("ein Betrag in fremder Form", liste(("Arbeitszeit", "1.120,00", "arbeit")), {}),
+    ("nur ein Wort statt der Liste", {"Positionen": "keine"}, {}),
+):
+    ist = pruefen.lies(leer | dazu)
+    pruefe(ist == soll, f"Positionen einer Rechnung, {was}" + ("" if ist == soll else f": {ist}"))
 for unbrauchbar in ({}, {f: w for f, w in leer.items() if f != "Frist"}, []):
     try:
         pruefen.lies(unbrauchbar)
@@ -251,6 +262,9 @@ for was, text, claude, hand, geprueft, handwerk, soll in (
 felder = json.loads(json.dumps(pruefen.form(["Bar"], ["Spenden"])))
 pruefe("Lohnanteil_netto" in felder["properties"] and "Lohnanteil_netto" in felder["required"] and "- Lohnanteil_netto:" in pruefen.AUFTRAG,
        "Claude wird nach dem Lohnanteil mit und ohne Mehrwertsteuer gefragt")
+art = felder["properties"]["Positionen"]["properties"]["liste"]["items"]["properties"]["art"]["enum"]
+pruefe("Positionen" in felder["required"] and "- Positionen:" in pruefen.AUFTRAG and all(f"{a} (" in pruefen.AUFTRAG for a in art), "Claude wird nach den Positionen gefragt, und der Auftrag erklärt jede Art")
+pruefe("Positionen" not in pruefen.FELDER, "auch dafür gibt es im Archiv kein eigenes Feld")
 pruefe("Lohnanteil_netto" not in pruefen.FELDER, "im Archiv gibt es dafür kein eigenes Feld")
 pruefe(all(re.fullmatch("[a-zA-Z0-9_.-]{1,64}", name) for name in pruefen.form(["Bar"], ["Spenden"], {"Tom": []})["properties"]), "die Schnittstelle von Claude nimmt jeden Feldnamen an")
 

@@ -326,13 +326,16 @@ exit
 fi
 
 if [ "$TEIL" = lohnanteil ]; then
-# --- Lohnanteil: Die Regeln gelten, Claude liest nur nach, was sie nicht finden. Gerechnet wird im Programm. ---
+# --- Lohnanteil: Die Regeln gelten, Claude liest nur nach, was sie nicht finden. Gerechnet wird im Programm, auch aus Positionen. ---
 MIT_STEUER=$'Summe netto 960,50 EUR\nzzgl. 19 % MwSt 182,50 EUR\nRechnungsbetrag 1.143,00 EUR'
 TEXTE=([NETTO]=$'Wartung der Heizung\nLohnkosten netto 675,00 EUR\n'"$MIT_STEUER" [NACHGELESEN]=$'Wartung der Heizung\nArbeitsleistung netto 675,00 EUR\n'"$MIT_STEUER"
     [UNEINIG]=$'Wartung der Heizung\nLohnkosten netto 675,00 EUR\n'"$MIT_STEUER" [MEHRERE]=$'Rechnung Nr. 47110\nWartung der Heizung\nRechnung Nr. 47220\nRechnungsbetrag 1.143,00 EUR'
     [LOHNOFFEN]=$'Wartung der Heizung\nArbeitsleistung 675,00 EUR\n'"$MIT_STEUER")
 for wort in LOHNHAND LOHNGEPRUEFT LOHNVOLL LOHNGELEERT; do TEXTE[$wort]=${TEXTE[NETTO]}; done
 TEXTE[LOHNGROSS]=${TEXTE[NETTO]/675,00/900,00}
+# Ohne Lohnanteil, aber mit Positionen: „Material“ kennen die Regeln, die Pumpe ordnet Claude zu.
+TEXTE[LOHNSTUNDEN]=$'Wartung der Heizung\nPos. Bezeichnung Menge Gesamtpreis\n1 Arbeitszeit 9 Std 675,00\n2 Material 285,50\n'"$MIT_STEUER"
+for wort in LOHNWARE LOHNUNKLAR; do TEXTE[$wort]=${TEXTE[LOHNSTUNDEN]/Material/Umwälzpumpe}; done
 # Nicht im Fach für Handwerker, und einer, auf den Claude unbrauchbar antwortet.
 TEXTE[LOHNFREMD]=$'Zuwendungsbestätigung\nRechnungsbetrag 1.143,00 EUR' TEXTE[STUMM]=$'Wartung der Heizung\nRechnungsbetrag 1.143,00 EUR'
 LOHNZEILE='' lege_viele_ab "${!TEXTE[@]}"
@@ -346,11 +349,17 @@ TAUSENDER="1.071,00 € gerechnet aus 900,00 € netto und 19 % Mehrwertsteuer"
 WIDERSPRUCH="offen, die Regeln lesen 803,25 €, Claude liest 300,00 €"
 SAMMELBELEG="offen, mehrere Rechnungen in einem Beleg, Claude liest 803,25 €"
 UNGEWISS="offen, ohne Angabe, ob mit oder ohne Mehrwertsteuer, Claude liest 675,00 € netto"
+AUSZEILEN="803,25 € aus den Positionen für Arbeit: Arbeitszeit 675,00 €; gerechnet aus 675,00 € netto und 19 % Mehrwertsteuer; nicht gezählt: %s 285,50 € (Material)"
+REGELZEILEN=${AUSZEILEN/\%s/Material} CLAUDEZEILEN=${AUSZEILEN/\%s/Umwälzpumpe}
+UNKLAREZEILE="offen, unklare Position: Umwälzpumpe 285,50 €"
 erwarte_lohn KENNWORTNETTO EUR803.25 "$GERECHNET" "aus dem Nettobetrag der Regeln wird brutto"
 erwarte_lohn KENNWORTNACHGELESEN EUR803.25 "$GERECHNET" "auch aus dem Nettobetrag, den nur Claude findet"
 erwarte_lohn KENNWORTUNEINIG - "$WIDERSPRUCH" "bei einem Widerspruch bleibt der Lohnanteil leer"
 erwarte_lohn KENNWORTMEHRERE - "$SAMMELBELEG" "mehrere Rechnungen in einem Beleg ergeben keinen Lohnanteil"
 erwarte_lohn KENNWORTLOHNOFFEN - "$UNGEWISS" "ohne „netto“ im Beleg rechnet niemand"
+erwarte_lohn KENNWORTLOHNSTUNDEN EUR803.25 "$REGELZEILEN" "aus den Arbeitszeilen, die die Regeln kennen"
+erwarte_lohn KENNWORTLOHNWARE EUR803.25 "$CLAUDEZEILEN" "auch wenn Claude die Ware zuordnet"
+erwarte_lohn KENNWORTLOHNUNKLAR - "$UNKLAREZEILE" "mit einer unklaren Position bleibt der Lohnanteil leer"
 for wort in LOHNHAND LOHNGEPRUEFT LOHNVOLL LOHNGELEERT; do erwarte_lohn "KENNWORT$wort" EUR803.25 "$GERECHNET" "Vorbedingung für den Nachtrag"; done
 erwarte_lohn KENNWORTLOHNGROSS EUR1071.00 "$TAUSENDER" "auch ein Betrag über tausend Euro"
 erwarte KENNWORTLOHNFREMD "EUR1143.00|-|2025-03-20|Überweisung|-|2025|Spenden|false" "Vorbedingung: nicht im Fach für Handwerker"
@@ -375,7 +384,7 @@ uebriges() {
 archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && exec s6-setuidgid paperless python3 manage.py shell --no-imports' >/dev/null <<'PY' || schlecht "Lohnanteil leeren"
 from documents.models import CustomFieldInstance
 zeilen = CustomFieldInstance.objects.filter(field__name="Lohnanteil")
-zeilen.filter(document__content__regex="KENNWORT(NETTO|NACHGELESEN|LOHNGEPRUEFT|LOHNGROSS)").update(value_monetary=None)
+zeilen.filter(document__content__regex="KENNWORT(NETTO|NACHGELESEN|LOHNGEPRUEFT|LOHNGROSS|LOHNSTUNDEN|LOHNWARE)").update(value_monetary=None)
 zeile = zeilen.get(document__content__contains="KENNWORTLOHNGELEERT")
 zeile.value_monetary = None
 zeile.save(update_fields=["value_monetary"])
@@ -392,6 +401,8 @@ liste=$(lohnlauf zeigen) || { tail -n 5 "$ARBEIT/lohnlauf" >&2; schlecht "Lohnan
 [ "$(stand)|$(alle_fragen)" = "$vorher|$gefragt" ] || schlecht "zeigen ändert nichts und fragt Claude nicht"
 steht_unter "die Regeln finden einen Lohnanteil" KENNWORTNETTO
 steht_unter "die Regeln finden einen Lohnanteil" KENNWORTUNEINIG
+steht_unter "die Regeln finden einen Lohnanteil" KENNWORTLOHNSTUNDEN
+steht_unter "die Regeln finden keinen: kein Lohnanteil genannt" KENNWORTLOHNWARE
 steht_unter "die Regeln finden keinen: kein Lohnanteil genannt" KENNWORTNACHGELESEN
 steht_unter "die Regeln finden keinen: mehrere Rechnungen in einem Beleg" KENNWORTMEHRERE
 steht_unter "hat schon einen Lohnanteil, bleibt" KENNWORTLOHNVOLL
@@ -406,7 +417,7 @@ gut "zeigen zählt, was die Regeln finden und was warum bleibt, ändert nichts u
 abfrage=$(api 'saved_views/?page_size=100' | jq -r '.results[] | select(.name == "Handwerker ohne Lohnanteil") | .filter_rules[] | select(.rule_type == 42) | .value')
 in_ansicht() { api documents/ -G --data-urlencode "custom_field_query=$abfrage" --data-urlencode page_size=100 | jq -c '[.results[].id] | sort'; }
 nummern() { for wort; do nr "KENNWORT$wort"; done | jq -sc sort; }
-[ "$(in_ansicht)" = "$(nummern NETTO NACHGELESEN LOHNGROSS UNEINIG MEHRERE LOHNOFFEN LOHNHAND LOHNGELEERT LOHNGEPRUEFT STUMM)" ] || schlecht "die Ansicht zeigt genau die Rechnungen ohne Lohnanteil ($(in_ansicht))"
+[ "$(in_ansicht)" = "$(nummern NETTO NACHGELESEN LOHNGROSS LOHNSTUNDEN LOHNWARE LOHNUNKLAR UNEINIG MEHRERE LOHNOFFEN LOHNHAND LOHNGELEERT LOHNGEPRUEFT STUMM)" ] || schlecht "die Ansicht zeigt genau die Rechnungen ohne Lohnanteil ($(in_ansicht))"
 
 archiv stop vermittler 2>/dev/null
 if getan=$(lohnlauf eintragen); then schlecht "ohne Claude endet der Lauf mit einem Fehler"; fi
@@ -426,10 +437,13 @@ ist KENNWORTUNEINIG - "$WIDERSPRUCH" "bei einem Widerspruch bleibt der Lohnantei
 ist KENNWORTMEHRERE - "$SAMMELBELEG" "mehrere Rechnungen in einem Beleg ergeben keinen Lohnanteil"
 ist KENNWORTLOHNOFFEN - "$UNGEWISS" "ohne „netto“ im Beleg rechnet niemand"
 ist KENNWORTLOHNGROSS EUR1071.00 "$TAUSENDER" "auch ein Betrag über tausend Euro"
+ist KENNWORTLOHNSTUNDEN EUR803.25 "$REGELZEILEN" "aus den Arbeitszeilen, die die Regeln kennen"
+ist KENNWORTLOHNWARE EUR803.25 "$CLAUDEZEILEN" "auch wenn Claude die Ware zuordnet"
+ist KENNWORTLOHNUNKLAR - "$UNKLAREZEILE" "mit einer unklaren Position bleibt der Lohnanteil leer"
 ist KENNWORTLOHNVOLL EUR803.25 "" "Vorhandenes bleibt"
 for wort in $UNBERUEHRT; do ist "$wort" - "" "bleibt, wie es war"; done
 [ "$(uebriges)" = "$sonst" ] || schlecht "sonst ändert sich nichts"
-[ "$(in_ansicht)" = "$(nummern UNEINIG MEHRERE LOHNOFFEN LOHNHAND LOHNGELEERT LOHNGEPRUEFT STUMM)" ] || schlecht "Eingetragenes verlässt die Ansicht ($(in_ansicht))"
+[ "$(in_ansicht)" = "$(nummern UNEINIG MEHRERE LOHNOFFEN LOHNUNKLAR LOHNHAND LOHNGELEERT LOHNGEPRUEFT STUMM)" ] || schlecht "Eingetragenes verlässt die Ansicht ($(in_ansicht))"
 gut "eintragen füllt den Lohnanteil nach denselben Regeln wie bei neuen Belegen; Vorhandenes, Geprüftes und Geleertes bleibt"
 
 nachher=$(stand)
