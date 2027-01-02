@@ -77,6 +77,19 @@ def frage(text, ausgestellt, gelesen, *wahl):
         "steuerfelder", pruefen.auftrag(*wahl), pruefen.frage(text, ausgestellt, gelesen), pruefen.form(*wahl)), wahl[2])
 
 
+def vorbereitet(text, ausgestellt, felder, einstellung):
+    """Was „frage“ braucht: die Werte der Regeln und die Wahl aus Zahlungsarten, Steuerkategorien und Personen."""
+    arten, kategorien = auswahl(felder.get("Zahlungsart")), auswahl(felder.get("Steuerkategorie"))
+    schreibweisen = {e["person"]: e["namen"] for e in einstellung["personen"]} if einstellung else {}
+    personen = {wer: schreibweisen.get(wer, []) for wer in auswahl(felder[pruefen.PERSON])} if einstellung else {}
+    # Ob es ein Steuerbeleg ist, entscheidet sich erst beim Eintragen. Was dann nicht dazugehört, fällt dort weg.
+    gelesen = {f: w for f, w in regeln.lies(text, ausgestellt).items() if f in felder}
+    for feld, liste in (("Zahlungsart", arten), ("Steuerkategorie", kategorien)):
+        if gelesen.get(feld) not in liste:
+            gelesen.pop(feld, None)
+    return gelesen, (arten, kategorien, personen)
+
+
 def geht_spaeter(fehler):
     """Wie beim Einordnen: 400 steht für eine falsche Einstellung, etwa ein vertipptes Modell."""
     from django.db import InterfaceError, OperationalError
@@ -237,17 +250,10 @@ def lies_steuerfelder(nummer):
     felder = felder_im_archiv()
     if not AIConfig().ai_enabled or not text or not felder:
         return
-    arten, kategorien = auswahl(felder.get("Zahlungsart")), auswahl(felder.get("Steuerkategorie"))
     einstellung, hinweise = haushalt() if pruefen.PERSON in felder else (None, [])
-    schreibweisen = {e["person"]: e["namen"] for e in einstellung["personen"]} if einstellung else {}
-    personen = {wer: schreibweisen.get(wer, []) for wer in auswahl(felder[pruefen.PERSON])} if einstellung else {}
-    # Ob es ein Steuerbeleg ist, entscheidet sich erst beim Eintragen. Was dann nicht dazugehört, fällt dort weg.
-    gelesen = {f: w for f, w in regeln.lies(text, beleg.created).items() if f in felder}
-    for feld, liste in (("Zahlungsart", arten), ("Steuerkategorie", kategorien)):
-        if gelesen.get(feld) not in liste:
-            gelesen.pop(feld, None)
+    gelesen, wahl = vorbereitet(text, beleg.created, felder, einstellung)
     try:
-        antwort = frage(text, beleg.created, gelesen, arten, kategorien, personen)
+        antwort = frage(text, beleg.created, gelesen, *wahl)
     except Exception as fehler:
         spaeter = geht_spaeter(fehler)
         if not spaeter or vergeblich(nummer, fehler):

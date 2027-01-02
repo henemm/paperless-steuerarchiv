@@ -58,7 +58,7 @@ von_hand() {
             '{custom_fields: [.custom_fields[] | if .field == $feld then .value = $wert else . end]}')" >/dev/null || schlecht "„$2“ von Hand"
 }
 # Felder, Schlagwörter und Notizen aller Belege, ohne den Zeitpunkt der letzten Änderung.
-stand() { api 'documents/?page_size=100' | jq -S '[.results[] | {id, tags, custom_fields, notes: [.notes[].note]}] | sort_by(.id)'; }
+stand() { api 'documents/?page_size=1000' | jq -S '[.results[] | {id, tags, custom_fields, notes: [.notes[].note]}] | sort_by(.id)'; }
 
 mkdir "$ARBEIT/protokoll"
 (umask 077; echo schluessel-der-probe > "$DATEN/geheimnisse/ki")
@@ -86,7 +86,8 @@ if [ "$TEIL" = person ]; then
 fragt_nach_person() { jq -r '.auftrag[]' "$ARBEIT/protokoll/$1" | grep -q '"Person"'; }
 TEXT=$'Tom Beispiel\nWartung der Heizung\nRechnungsbetrag 1.143,00 EUR'
 declare -A TEXTE=([ALLES]=$'Dachrinne erneuert\nRechnungsbetrag 1.143,00 EUR' [NIEMAND]=$'Wartung der Heizung\nRechnungsbetrag 1.143,00 EUR'
-    [SPENDE]=$'Zuwendungsbestätigung\nTom Beispiel\nRechnungsbetrag 1.143,00 EUR')
+    [SPENDE]=$'Zuwendungsbestätigung\nTom Beispiel\nRechnungsbetrag 1.143,00 EUR'
+    [STUMM]=$'Wartung der Heizung\nRechnungsbetrag 1.143,00 EUR' [OHNESTRASSE]=$'Monatsabo Musterzeitung\nGartenstraße 1\nRechnungsbetrag 1.143,00 EUR')
 # lege_viele_ab <Name>...: in einem Aufruf, denn jeder einzelne dauert fast eine Minute. In welcher Reihenfolge, ist offen.
 lege_viele_ab() {
     local ordner ausgabe wort
@@ -94,7 +95,7 @@ lege_viele_ab() {
     for wort in "$@"; do echo "KENNWORT$wort"$'\n'"${TEXTE[$wort]:-$TEXT}" > "$ordner/$wort.txt"; done
     ausgabe=$(ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/importieren.sh "$ordner" 2>&1) || schlecht "Belege $* einlesen ($ausgabe)"
 }
-lege_viele_ab ALLES
+lege_viele_ab ALLES STUMM OHNESTRASSE
 erwarte KENNWORTALLES "$VOLL" "ohne die Einstellung stehen die anderen Felder am Beleg"
 if fragt_nach_person KENNWORTALLES; then schlecht "ohne die Einstellung fragt niemand nach der Person"; fi
 PERSONEN=$DATEN/konfiguration/steuerfach/personen.json
@@ -105,8 +106,8 @@ wem() {
     beleg "$1" | jq -r --argjson f "$(api 'custom_fields/?page_size=100' | jq '.results[] | select(.name == "Person")')" \
         '[.custom_fields[] | select(.field == $f.id) | .value as $w | $f.extra_data.select_options[] | select(.id == $w) | .label] | first // "-"'
 }
-# option <Person>: ihre Kennung in der Auswahl, als JSON
-option() { api 'custom_fields/?page_size=100' | jq --arg name "$1" '.results[] | select(.name == "Person") | .extra_data.select_options[] | select(.label == $name) | .id'; }
+# option <Wert> [<Feld>, sonst Person]: seine Kennung in der Auswahl, als JSON
+option() { api 'custom_fields/?page_size=100' | jq --arg name "$1" --arg feld "${2:-Person}" '.results[] | select(.name == $feld) | .extra_data.select_options[] | select(.label == $name) | .id'; }
 # erwarte_person <Kennwort> <Person> <Notiz ab der Person, leer für keine> <Prüfung>
 erwarte_person() {
     local anfang="Claude, Steuerfelder: Frist offen, unsicher gelesen: 28.03.2025"
@@ -140,6 +141,180 @@ lege_ab bruch <<< "KENNWORTBRUCH"$'\n'"$TEXT"
 erwarte_person KENNWORTBRUCH - "die Einstellung der Personen ist nicht lesbar" "eine kaputte Einstellung steht am Beleg"
 [ "$(felder KENNWORTBRUCH)" = "$VOLL" ] || schlecht "eine kaputte Einstellung hält die anderen Felder nicht auf ($(felder KENNWORTBRUCH))"
 gut "eine kaputte Einstellung der Personen hält nichts auf und fällt auf"
+
+# --- Person an vorhandenen Belegen nachtragen ---
+personen() { ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/personen.sh "$@" 2>"$ARBEIT/personenlauf"; }
+# So endet der Lauf, ohne etwas zu ändern: bricht_ab <Meldung> <Prüfung>
+bricht_ab() {
+    if personen eintragen >/dev/null; then schlecht "$2"; fi
+    grep -q "$1" "$ARBEIT/personenlauf" || { tail -n 5 "$ARBEIT/personenlauf" >&2; schlecht "$2: Der Grund wird genannt"; }
+    [ "$(stand)" = "$vorher" ] || schlecht "$2: Es ändert sich nichts"
+}
+# Person und Notiz des Nachtrags
+nachgelesen() { echo "$(wem "$1")|$(beleg "$1" | jq -r '[.notes[].note | select(startswith("Nachtrag: "))] | join(" / ")')"; }
+fragen() { wc -l < "$ARBEIT/protokoll/$1"; }
+alle_fragen() { find "$ARBEIT/protokoll" -name 'KENNWORT*' ! -name KENNWORTSTUMM -exec cat {} + | wc -l; }
+# Alles an den Belegen außer „Person“ und den Notizen
+uebriges() {
+    api 'documents/?page_size=1000' | jq -S --argjson person "$(kennung Person)" '[.results[]
+        | {id, title, content, created, correspondent, document_type, tags, felder: [.custom_fields[] | select(.field != $person)]}] | sort_by(.id)'
+}
+ohne_namen() { ! grep -qiE "Tom|Erika|gemeinsam|Beispiel|Musterfirma|Titel" <<< "$1" || schlecht "die Ausgabe nennt keine Namen ($1)"; }
+# Diese Belege liest Claude noch ohne die Einstellung, also ohne „Person“.
+rm "$PERSONEN"
+TEXTE[NACHSPENDE]=${TEXTE[SPENDE]}
+# Auf die Reihenfolge dieser vier Gruppen kommt es unten an, wenn Claude nicht erreichbar ist.
+GRUPPEN=("NACHSPENDE NACHEINIG" NACHGELEERT "NACHSTREIT NACHWAHL" NACHGEPRUEFT)
+# shellcheck disable=SC2086  # mehrere Namen je Gruppe
+for gruppe in "${GRUPPEN[@]}"; do lege_viele_ab $gruppe; done
+erwarte_person KENNWORTNACHSPENDE - "Steuerkategorie Spenden, Claude liest Handwerker und Haushaltshilfe" "ohne die Einstellung bleibt „Person“ leer"
+for wort in EINIG GELEERT STREIT WAHL GEPRUEFT; do erwarte_person "KENNWORTNACH$wort" - "" "ohne die Einstellung bleibt „Person“ leer"; done
+von_hand KENNWORTNACHGELEERT Person "$(option Erika)"
+von_hand KENNWORTNACHGELEERT Person null
+von_hand KENNWORTNACHGEPRUEFT geprüft true
+# Diesen Beleg hat Claude nicht lesen können, ein Fach bekommt er von Hand.
+erwarte_notiz KENNWORTSTUMM "Claude, Steuerfelder: nicht gelesen, Claude gab keine brauchbare Antwort." "eine unbrauchbare Antwort ist am Beleg sichtbar"
+von_hand KENNWORTSTUMM Steuerkategorie "$(option "Handwerker und Haushaltshilfe" Steuerkategorie)"
+vorher=$(stand)
+bricht_ab "personen.json fehlt" "ohne die Einstellung bricht der Nachtrag ab"
+(umask 077; echo '{"personen": [' > "$PERSONEN")
+bricht_ab "personen.json nicht lesbar, nichts geändert" "eine kaputte Einstellung bricht den Nachtrag ab"
+cat "$ARBEIT/personen" > "$PERSONEN"
+bricht_ab "fehlt jemand aus personen.json, nichts geändert" "wer in der Auswahl fehlt, bricht den Nachtrag ab"
+jq '.personen |= map(select(.person != "Mia"))' "$ARBEIT/personen" > "$PERSONEN"
+if personen eintragen "$(nr KENNWORTNACHEINIG)x" >/dev/null; then schlecht "nur Belegnummern sind erlaubt"; fi
+gut "mit einer fehlenden, kaputten oder unvollständigen Einstellung trägt der Nachtrag nichts ein und nennt den Grund"
+
+gefragt=$(alle_fragen)
+liste=$(personen zeigen) || { tail -n 5 "$ARBEIT/personenlauf" >&2; schlecht "Personen zeigen"; }
+[ "$(stand)|$(alle_fragen)" = "$vorher|$gefragt" ] || schlecht "zeigen ändert nichts und fragt Claude nicht"
+# steht_unter <Gruppe> <Kennwort>
+steht_unter() { grep -qE "^$1: [0-9]+ \(Beleg (.*, )?$(nr "$2")[,)]" <<< "$liste" || schlecht "$2 steht unter „$1“ ($liste)"; }
+steht_unter "würde eingetragen, laut Liste" KENNWORTNACHSPENDE
+steht_unter "Claude würde gefragt, die Regeln finden jemanden" KENNWORTNACHEINIG
+steht_unter "Claude würde gefragt, die Regeln finden niemanden" KENNWORTALLES
+steht_unter "hat schon eine Person, bleibt" KENNWORTEINIG
+steht_unter "schon gelesen und offen, bleibt" KENNWORTSTREIT
+steht_unter "von Hand geleert, bleibt" KENNWORTNACHGELEERT
+steht_unter "geprüft, bleibt" KENNWORTNACHGEPRUEFT
+steht_unter "ohne Steuerkategorie, bleibt" KENNWORTOHNESTRASSE
+ohne_namen "$liste"
+gut "zeigen zählt, was die Liste entscheidet und was Claude lesen müsste, ändert nichts und nennt keine Namen"
+
+archiv stop vermittler 2>/dev/null
+# Zwischen den Störungen liegt ein Beleg, für den Claude nicht gebraucht wird.
+nummern=()
+for gruppe in "${GRUPPEN[@]}"; do
+    # Innerhalb einer Gruppe ist die Reihenfolge offen.
+    mapfile -t -O "${#nummern[@]}" nummern < <(for wort in $gruppe; do nr "KENNWORT$wort"; done | sort -n)
+done
+[ "${#nummern[@]}" = 6 ] || schlecht "Vorbedingung: Alle sechs Belege liegen im Archiv"
+printf '%s\n' "${nummern[@]}" | sort -nc || schlecht "Vorbedingung: Die Belege liegen in dieser Reihenfolge im Archiv"
+if getan=$(personen eintragen "${nummern[@]}"); then schlecht "ohne Claude endet der Lauf mit einem Fehler"; fi
+grep -q "Claude ist nicht erreichbar, angehalten" "$ARBEIT/personenlauf" || schlecht "der Lauf sagt, warum er anhält ($getan)"
+! grep -qw "${nummern[5]}" <<< "$getan" || schlecht "nach drei Störungen ohne Antwort dazwischen geht es nicht weiter ($getan)"
+[ "$(nachgelesen KENNWORTNACHSPENDE)" = "gemeinsam|Nachtrag: Person gemeinsam laut Liste." ] || schlecht "die Liste braucht Claude nicht ($(nachgelesen KENNWORTNACHSPENDE))"
+if personen eintragen "$(nr KENNWORTNACHEINIG)" >/dev/null; then schlecht "auch eine einzelne Störung endet mit einem Fehler"; fi
+grep -q "Ein neuer Aufruf holt die offenen nach" "$ARBEIT/personenlauf" || schlecht "der Lauf sagt, dass noch etwas offen ist"
+for wort in EINIG STREIT WAHL; do [ "$(nachgelesen "KENNWORTNACH$wort")" = "-|" ] || schlecht "was Claude nicht gelesen hat, bleibt offen ($wort)"; done
+gut "ist Claude nicht erreichbar, hält der Lauf an, und was offen ist, bleibt ohne Notiz"
+
+archiv up -d --no-build --no-deps --wait --wait-timeout 60 vermittler 2>/dev/null || schlecht "der Vermittler startet"
+# warte_auf_frage <Zahl>: so oft wurde Claude nach KENNWORTNACHWAHL gefragt
+warte_auf_frage() {
+    for _ in $(seq 120); do [ "$(fragen KENNWORTNACHWAHL)" = "$1" ] && return; sleep 1; done
+    schlecht "Claude wird beim Nachtragen gefragt"
+}
+ARCHIV_CONTAINER=$PROJEKT-webserver-1 scripts/personen.sh eintragen "$(nr KENNWORTNACHWAHL)" >/dev/null 2>"$ARBEIT/abgebrochen" &
+lauf=$!
+warte_auf_frage 2
+if personen zeigen >/dev/null; then schlecht "zwei Läufe zugleich gibt es nicht"; fi
+grep -q "Es läuft schon ein Aufruf" "$ARBEIT/personenlauf" || schlecht "der zweite Lauf sagt, warum er nicht beginnt"
+kill "$lauf"
+if wait "$lauf"; then schlecht "ein Abbruch endet mit einem Fehler"; fi
+grep -q "Abgebrochen" "$ARBEIT/abgebrochen" || schlecht "der Abbruch wird gemeldet ($(cat "$ARBEIT/abgebrochen"))"
+touch "$ARBEIT/protokoll/nachwahl"
+sleep 5
+rm "$ARBEIT/protokoll/nachwahl"
+personen zeigen >/dev/null || schlecht "nach einem Abbruch läuft im Container nichts weiter ($(tail -n 1 "$ARBEIT/personenlauf"))"
+[ "$(nachgelesen KENNWORTNACHWAHL)" = "-|" ] || schlecht "nach einem Abbruch wird nichts mehr eingetragen ($(nachgelesen KENNWORTNACHWAHL))"
+gut "ein Abbruch hält auch das Programm im Container an, und zwei Läufe zugleich gibt es nicht"
+
+uebrig=$(uebriges)
+personen eintragen > "$ARBEIT/getan" &
+lauf=$!
+# Während Claude diesen Beleg liest, wählt ein Mensch selbst.
+warte_auf_frage 3
+von_hand KENNWORTNACHWAHL Person "$(option Erika)"
+touch "$ARBEIT/protokoll/nachwahl"
+wait "$lauf" || { tail -n 5 "$ARBEIT/personenlauf" >&2; schlecht "Personen eintragen"; }
+getan=$(cat "$ARBEIT/getan")
+[ "$(uebriges)" = "$uebrig" ] || schlecht "außer „Person“ und der Notiz ändert sich an keinem Beleg etwas"
+# nachtrag_ist <Kennwort> <Person>|<Notiz> <Prüfung>
+nachtrag_ist() { [ "$(nachgelesen "$1")" = "$2" ] || schlecht "$3 ($1: $(nachgelesen "$1"))"; }
+nachtrag_ist KENNWORTNACHEINIG "Tom|Nachtrag: Person Tom." "lesen Regeln und Claude dieselbe Person, wird sie nachgetragen"
+nachtrag_ist KENNWORTBRUCH "Tom|Nachtrag: Person Tom." "nachgeholt wird auch, was an der kaputten Einstellung hing"
+nachtrag_ist KENNWORTNACHSTREIT "-|Nachtrag: Person offen, gelesen: Erika, die Regeln lesen Tom." "bei einem Widerspruch bleibt die Person leer"
+nachtrag_ist KENNWORTALLES "-|Nachtrag: Person unklar." "nennt der Beleg niemanden, steht das am Beleg"
+nachtrag_ist KENNWORTNACHSPENDE "gemeinsam|Nachtrag: Person gemeinsam laut Liste." "Eingetragenes bekommt keine zweite Notiz"
+nachtrag_ist KENNWORTNACHWAHL "Erika|" "was ein Mensch wählt, während Claude liest, bleibt"
+nachtrag_ist KENNWORTNACHGELEERT "-|" "von Hand Geleertes bleibt leer"
+nachtrag_ist KENNWORTNACHGEPRUEFT "-|" "Geprüftes bleibt"
+nachtrag_ist KENNWORTSTUMM "-|" "ohne brauchbare Antwort bleibt der Beleg offen"
+grep -q "^Beleg $(nr KENNWORTSTUMM): offen, keine brauchbare Antwort" <<< "$getan" || schlecht "die Ausgabe nennt, was offen ist ($getan)"
+[ "$(felder KENNWORTNACHEINIG)" = "$VOLL" ] || schlecht "die anderen Felder bleiben ($(felder KENNWORTNACHEINIG))"
+ohne_namen "$getan"
+gut "eintragen füllt „Person“ nach Liste oder Regeln und Claude; Geprüftes und von Hand Geändertes bleibt"
+
+nachher=$(stand)
+gefragt=$(alle_fragen)
+personen eintragen >/dev/null || schlecht "zweiter Lauf"
+[ "$(stand)|$(alle_fragen)" = "$nachher|$gefragt" ] || schlecht "ein zweiter Lauf ändert nichts und fragt nur nach dem, was offen ist"
+personen eintragen "$(nr KENNWORTNACHSTREIT)" >/dev/null || schlecht "eintragen mit Nummer"
+[ "$(fragen KENNWORTNACHSTREIT)|$(alle_fragen)" = "3|$((gefragt + 1))" ] || schlecht "mit Nummer liest Claude genau diesen Beleg noch einmal"
+gut "ein zweiter Lauf ändert nichts mehr, mit Nummer liest Claude einen Beleg noch einmal"
+
+# --- Nachtrag an einem gefüllten Archiv ---
+# shellcheck disable=SC2016
+angelegt=$(archiv exec -T webserver bash -lc 'cd /usr/src/paperless/src && programm=$(cat) &&
+    exec s6-setuidgid paperless python3 manage.py shell --no-imports -c "$programm"' < tests/personen_viele.py) || schlecht "viele Belege anlegen"
+[ "$angelegt" = 400 ] || schlecht "Vorbedingung: 400 weitere Belege liegen im Archiv ($angelegt)"
+# Je Zeile: Anzahl, Kennwort, Person und Notiz des Nachtrags
+lage() {
+    api 'documents/?page_size=1000' | jq -r --argjson f "$(api 'custom_fields/?page_size=100' | jq '.results[] | select(.name == "Person")')" '
+        ($f.extra_data.select_options | map({(.id): .label}) | add) as $namen | .results[] | select(.content | startswith("KENNWORTVIELE"))
+        | [(.content | split("\n")[0] | ltrimstr("KENNWORTVIELE")), ([.custom_fields[] | select(.field == $f.id) | .value | values | $namen[.]] | first // "-"),
+           ([.notes[].note | select(startswith("Nachtrag: "))] | join(" / "))] | join("|")' | LC_ALL=C sort | uniq -c | sed 's/^ *//'
+}
+vorher=$(stand)
+uebrig=$(uebriges)
+gefragt=$(alle_fragen)
+SECONDS=0
+liste=$(personen zeigen) || { tail -n 5 "$ARBEIT/personenlauf" >&2; schlecht "Personen in einem gefüllten Archiv zeigen"; }
+echo "     Zeigen: $SECONDS Sekunden"
+[ "$(stand)|$(alle_fragen)" = "$vorher|$gefragt" ] || schlecht "zeigen ändert auch in einem gefüllten Archiv nichts"
+# KENNWORTSTUMM ist noch offen und zählt mit.
+for zeile in "würde eingetragen, laut Liste: 160" "Claude würde gefragt, die Regeln finden jemanden: 130" "Claude würde gefragt, die Regeln finden niemanden: 91"; do
+    grep -q "^$zeile (" <<< "$liste" || schlecht "zeigen zählt richtig: $zeile ($liste)"
+done
+SECONDS=0
+getan=$(personen eintragen) || { tail -n 5 "$ARBEIT/personenlauf" >&2; schlecht "Personen in einem gefüllten Archiv eintragen"; }
+echo "     Eintragen: $SECONDS Sekunden"
+erwartet='160 LISTE|gemeinsam|Nachtrag: Person gemeinsam laut Liste.
+110 EINIG|Tom|Nachtrag: Person Tom.
+60 CLAUDE|Erika|Nachtrag: Person Erika.
+30 NIEMAND|-|Nachtrag: Person unklar.
+20 STREIT|-|Nachtrag: Person offen, gelesen: Erika, die Regeln lesen Tom.
+10 GEPRUEFT|-|
+10 GELEERT|-|'
+diff <(sort <<< "$erwartet") <(lage | sort) >&2 || schlecht "jeder der vielen Belege bekommt genau das Richtige"
+[ "$(uebriges)" = "$uebrig" ] || schlecht "außer „Person“ und der Notiz ändert sich auch an vielen Belegen nichts"
+[ "$(alle_fragen)" = "$((gefragt + 220))" ] || schlecht "Claude liest jeden Beleg genau einmal ($gefragt, $(alle_fragen))"
+ohne_namen "$getan"
+nachher=$(stand)
+personen eintragen >/dev/null || schlecht "zweiter Lauf in einem gefüllten Archiv"
+[ "$(stand)|$(alle_fragen)" = "$nachher|$((gefragt + 220))" ] || schlecht "ein zweiter Lauf ändert auch in einem gefüllten Archiv nichts"
+gut "auch an 400 weiteren Belegen stimmt jede „Person“, und sonst ändert sich nichts"
 echo "Alle Prüfungen bestanden."
 exit
 fi
