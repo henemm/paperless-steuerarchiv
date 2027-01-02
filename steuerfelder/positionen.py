@@ -39,7 +39,7 @@ WARE = re.compile(r"(?:(?:klein|verbrauchs|befestigungs)?material\w*|ersatzteile
 DANEBEN = re.compile(
     r"material|(?:ersatz|klein|einzel|neu)teil|zubehör|\bbetrieb|\bliefer(?!datum)|geliefert|miete|\bleih|werkstatt|gerät|planung|beratung|gutacht|\b(?:inkl|incl|einschl)\w*\b(?!\W*(?:an|ab)?fahrt)", re.I)
 VERBUNDEN = re.compile(r",(?!\s*(?:für jede\w* (?:volle\w* und )?angefangene|\d+ ?mal\b))|(?:\bund\b|\bu\.|[+&])(?!\s*(?:(?:an|ab)?fahrt|angefangene|innen|außen))", re.I)
-TEILE = r"(?:material|ersatzteil|kleinteil)"
+TEILE = r"(?:material|(?:ersatz|klein|verschlei(?:ß|ss))teil|verbrauchsstoff)"
 MIT_MATERIAL = re.compile(
     rf"(?=.*{TEILE}).*(?:\b(?:inkl|incl|einschl|samt|nebst|mit|plus)\b|\b(?:inklusiv|inclusiv|einschließ|beinhalt|umfass|enth[aä]lt|inbegriffen|abgegolten|eingerechnet|einkalkuliert|einbezogen|berücksichtigt)|\bim \w*(?:preis|pauschale)\b)"
     rf"|\b(?:arbeit|lohn|montage)\w*-?\s*(?:pauschale?\s*)?(?:und|u\.|&|\+|/)\s*\w*{TEILE}", re.I)
@@ -53,7 +53,7 @@ OHNE_WARE = re.compile(
 INKLUSIVE = re.compile(r"\b(?:(?:inkl|incl|einschl)\w*\.?|samt|nebst|mit|plus|und|u\.)$", re.I)
 # Ein Satz darüber, was im Preis steckt. Nennt er mehr als HARMLOS, kann es eine Ware sein.
 STECKT_DRIN = re.compile(
-    r"\b(?:inkl|incl|einschl|samt\b|nebst\b|enth[aä]lt|inbegriffen|eingerechnet|einkalkuliert|einbezogen|berücksichtigt|abgegolten|beinhalt|umfass)|\b(?:im|in der) \w*(?:preis|pauschale)\b", re.I)
+    r"\b(?:inkl|incl|einschl|samt\b|nebst\b|enth[aä]lt|inbegriffen|eingerechnet|einkalkuliert|einbezogen|berücksichtigt|abgegolten|beinhalt|umfass)|\b(?:im|in de[rn]) \w*(?:preis|pauschale|stunden(?:satz|sätze|lohn|löhne)|arbeitszeit|arbeitslohn)", re.I)
 HARMLOS = re.compile(
     rf"{NEUTRAL.pattern}|{lohn.WORTE.pattern}|(?:inkl|incl|einschl|inbegriffen|eingerechnet|einkalkuliert|einbezogen|berücksichtigt|abgegolten|beinhalt|umfass)\w*|samt|nebst|alle[rn]?|bereits|schon|jeweils|werden|wurden?"
     r"|\w*(?:preise?n?|pauschalen?|stunden?|zeit(?:en)?)|arbeits\w+|lohn\w*|montage\w*|verstehen|sich|sie|ihre[rn]?"

@@ -447,6 +447,8 @@ for was, text, claude, soll in (
     *((f"auch nach Stunden abgerechnet sperrt jeder Satz zum Material: {z!r}", ANFAHRT + "\n" + z, None, None) for z in (
         "Material im Stundenlohn.", "Das Material steckt im Stundenlohn.", "Material ist im Stundensatz schon drin.", "Das Material\nist Teil der Arbeitszeit.", "Material wird nicht\ngesondert berechnet.", "Ersatzteile können nur kostenlos im Rahmen der Arbeitszeit gestellt werden.",
         "Material berechnen wir nicht gesondert.", "Material wurde nicht in Rechnung gestellt.", "Für Material entstehen keine Mehrkosten.", "Die Stundensätze decken auch das Material.")),
+    *((f"im Stundensatz steckt etwas Unbekanntes: {z!r}", ANFAHRT + "\n" + z, None, None) for z in (
+        "Materia1 im Stundensatz", "Mate-\nrial im Stundensatz", "Im Stundensatz: Ersatz-\nteile", "Ersatz- und Verschleißteile im Stundensatz", "Verbrauchsstoffe im Stundensatz", "Im Stundenlohn steckt auch das Silikon.", "Dübel sind in den Stundensätzen dabei")),
     *((f"Ersatzteile im Kleingedruckten sperren nicht: {z!r}", ANFAHRT + "\n" + z, None, "178.50") for z in (
         "Ersatzteile 0555-12345 teile@example.org", "rsatzteile 0555-12345 ersatzteile@example.org", "Ersatzteile können nur in Ausnahmefällen zurückgenommen werden.", "Material Bezeichnung Menge Einzelpreis Gesamtpreis")),
     *((f"die Ware steht gleich hinter der Floskel: {z!r}", text, None, None) for z in (
